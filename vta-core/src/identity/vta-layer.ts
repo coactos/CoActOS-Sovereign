@@ -37,6 +37,12 @@ import { rotationKeyPair, ROTATION_DERIVATION_SCHEME } from './seed-keys.js';
 import { createScidVhFromSeed } from './create-from-seed.js';
 import { appendRotationEntries, readRotationLog } from './rotation-log-rows.js';
 import { buildContextDelegation, delegationRootKeyVersion } from './delegation.js';
+import { verifyVtaLog } from './verify-log.js';
+import {
+  artifactDigest, buildSignatureCredential, credentialDigest, verifySignatureCredential,
+  type SignatureClaim, type VerifiedSignature,
+} from '../credentials/signature-credential.js';
+import { listSignatureCredentials, recordSignatureCredential } from '../credentials/signature-store.js';
 
 /** Platform secure storage (expo-secure-store on devices; in-memory in tests). */
 export interface SecretStore {
@@ -86,6 +92,26 @@ export interface AgentHost {
    */
   saveMembershipCredential(vc: DtgCredentialVc, status: 'issued' | 'revoked'): Promise<HeldCredential>;
   listCredentials(): Promise<HeldCredential[]>;
+  /** Sign an artifact the person has been shown (a Signature Credential under `contextId`'s key). */
+  signArtifact(contextId: string, request: SignatureRequest): Promise<DtgCredentialVc>;
+  /** Keep a copy of a signature (anyone's), verified against the signer's rotation log. */
+  keepSignature(vc: DtgCredentialVc, signerRotationLog: string[]): Promise<VerifiedSignature>;
+  listSignatures(artifactId?: string): Promise<Array<{ uuid: string; status: string; vc: DtgCredentialVc }>>;
+}
+
+/** What an app asks its VTA to sign. The digests are computed here, not trusted from the app. */
+export interface SignatureRequest {
+  artifactId: string;
+  artifact: unknown;
+  artifactType: string;
+  intent: SignatureClaim['intent'];
+  /** Community whose membership credential the signature is made under. */
+  community: string;
+  /** If given, the artifact must hash to this (what the instance expects). */
+  expectedDigest?: string;
+  signerCapacity?: { roleId: string };
+  taskContext?: string;
+  credentialStatus?: SignatureClaim['credentialStatus'];
 }
 
 const ROOT_SEED_KEY = 'vta.rootSeed';
@@ -319,6 +345,58 @@ export class EmbeddedVtaLayer implements AgentHost {
         issuerDid: vc.issuer, memberOf: s.memberOf ?? null, role: s.membershipRole ?? null, receivedAt: r.created_at ?? 0, vc,
       };
     });
+  }
+
+  async signArtifact(contextId: string, req: SignatureRequest): Promise<DtgCredentialVc> {
+    const signedDigest = artifactDigest(req.artifact);
+    if (req.expectedDigest && req.expectedDigest !== signedDigest) {
+      throw new VtaLayerError('What you were shown does not match what the organization expects you to sign.');
+    }
+    const vmc = (await this.listCredentials()).find((c) => c.status === 'issued' && c.memberOf === req.community);
+    if (!vmc) throw new VtaLayerError('This phone holds no membership credential for that community yet. Open the organization and try again.');
+    const bundle = await this.provisionContext(contextId);
+    const vc = buildSignatureCredential({
+      vtaDid: bundle.vtaDid,
+      delegation: bundle.delegation,
+      contextSigningPublicKey: bundle.signingKeyPair.publicKey,
+      contextSigningSecretKey: bundle.signingKeyPair.secretKey,
+      claim: {
+        artifactId: req.artifactId,
+        signedDigest,
+        artifactType: req.artifactType,
+        intent: req.intent,
+        community: req.community,
+        membershipDigest: credentialDigest(vmc.vc),
+        signerCapacity: req.signerCapacity,
+        taskContext: req.taskContext,
+        credentialStatus: req.credentialStatus,
+      },
+    });
+    const log = await this.rotationLog();
+    const verified = verifySignatureCredential(vc, { log, contextId });
+    const self = (await this.#self())!;
+    await recordSignatureCredential(this.#db, { vc, verified, signer: { id: self.identityId, uuid: self.identityUuid } });
+    return vc;
+  }
+
+  async keepSignature(vc: DtgCredentialVc, signerRotationLog: string[]): Promise<VerifiedSignature> {
+    const vta = verifyVtaLog(vc.issuer, signerRotationLog);
+    const verified = verifySignatureCredential(vc, { log: vta.log });
+    await this.#db.transaction(async (tx) => {
+      let signer = await identitiesRepo.findByRealDid(tx, vta.did);
+      if (!signer) {
+        const uuid = didToUuid(vta.did);
+        const id = await identitiesRepo.create(tx, { uuid, realDid: vta.did, role: 'vta', custody: 'remote', subjectKind: 'human' });
+        await didDocumentsRepo.create(tx, { identityId: id, identityUuid: uuid, did: vta.did, method: 'did:scid:vh', documentJson: JSON.stringify(vta.document), isPrimary: true });
+        signer = await identitiesRepo.findById(tx, id);
+      }
+      await recordSignatureCredential(tx, { vc, verified, signer: { id: signer!.id, uuid: signer!.uuid } });
+    });
+    return verified;
+  }
+
+  listSignatures(artifactId?: string) {
+    return listSignatureCredentials(this.#db, artifactId);
   }
 
   async #currentDelegation(identityId: number, contextId: string, rootKeyVersion: number, now: number): Promise<DtgCredentialVc | null> {

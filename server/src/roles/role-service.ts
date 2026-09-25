@@ -8,12 +8,18 @@
  * for org-wide roles). Fixed regardless of rules: only the person offered a
  * role answers the offer; holders may always step down; group roles can only
  * be offered to members of that group.
+ *
+ * Offers and acceptances are signed acts (Phase 6b): an offer is a draft until
+ * the person offering signs it (intent "assign") on their phone; the person
+ * offered accepts by signing the same artifact ("accept"). Declining,
+ * withdrawing, ending and archiving revoke those signatures.
  */
 import { randomBytes } from 'node:crypto';
 import type { Db } from '../db/pg.js';
 import { IdentityError } from '../identity/member-identity.js';
 import type { AuthedMember } from '../identity/member-service.js';
 import type { GovernanceService } from '../governance/governance-service.js';
+import type { SignatureService } from '../signatures/signature-service.js';
 
 export interface RoleSummary {
   id: string;
@@ -45,10 +51,20 @@ function list(v: unknown, field: string): string[] {
 export class RoleService {
   readonly #db: Db;
   readonly #gov: GovernanceService;
+  readonly #sig: SignatureService;
 
-  constructor(deps: { db: Db; governance: GovernanceService }) {
+  constructor(deps: { db: Db; governance: GovernanceService; signatures: SignatureService }) {
     this.#db = deps.db;
     this.#gov = deps.governance;
+    this.#sig = deps.signatures;
+    this.#sig.onSigned('role-assignment', async (c, signer) => {
+      if (signer.intent === 'assign') {
+        const a = (await this.#db.query("UPDATE app.role_assignments SET status = 'offered', offered_at = now() WHERE id = $1 AND status = 'draft' RETURNING role_id, identity_uuid", [c.subjectId])).rows[0];
+        if (a) await this.#db.query("UPDATE app.role_interests SET status = 'offered', responded_at = now() WHERE role_id = $1 AND identity_uuid = $2 AND status = 'open'", [a.role_id, a.identity_uuid]);
+      } else if (signer.intent === 'accept') {
+        await this.#db.query("UPDATE app.role_assignments SET status = 'accepted', responded_at = now() WHERE id = $1 AND status = 'offered'", [c.subjectId]);
+      }
+    });
   }
 
   // ── roles ───────────────────────────────────────────────────────────────
@@ -69,7 +85,7 @@ export class RoleService {
     const row = await this.#role(id);
     const perms = await this.#gov.permissions(m, row.circle_id);
     const assignments = await this.#db.query(
-      `SELECT a.id, a.status, a.offered_at, a.responded_at, a.ended_at, a.note, m.did, m.display_name, o.display_name AS offered_by
+      `SELECT a.id, a.status, a.offered_at, a.responded_at, a.ended_at, a.note, a.ceremony_id, m.did, m.display_name, o.display_name AS offered_by
          FROM app.role_assignments a JOIN app.members m ON m.identity_uuid = a.identity_uuid
          JOIN app.members o ON o.identity_uuid = a.offered_by
         WHERE a.role_id = $1 ORDER BY a.offered_at DESC`, [id],
@@ -79,12 +95,20 @@ export class RoleService {
          FROM app.role_interests i JOIN app.members m USING (identity_uuid)
         WHERE i.role_id = $1 ORDER BY i.created_at DESC`, [id],
     );
+    const ceremonies = new Map(await Promise.all(assignments.rows.filter((a) => a.ceremony_id)
+      .map(async (a) => [a.ceremony_id as string, await this.#sig.view(a.ceremony_id)] as const)));
     return {
       role: await this.#summary(row),
-      assignments: assignments.rows.map((a) => ({
-        id: a.id, status: a.status, did: a.did, displayName: a.display_name, offeredBy: a.offered_by,
-        offeredAt: a.offered_at, respondedAt: a.responded_at, endedAt: a.ended_at, note: a.note,
-      })),
+      assignments: assignments.rows.map((a) => {
+        const c = a.ceremony_id ? ceremonies.get(a.ceremony_id) : undefined;
+        return {
+          id: a.id, status: a.status, did: a.did, displayName: a.display_name, offeredBy: a.offered_by,
+          offeredAt: a.offered_at, respondedAt: a.responded_at, endedAt: a.ended_at, note: a.note,
+          ceremonyId: a.ceremony_id as string | null,
+          signatures: (c?.signers ?? []).map((x) => ({ displayName: x.displayName, intent: x.intent, signedAt: x.signedAt, revokedAt: x.revokedAt })),
+          waitingFor: c?.waitingFor ?? null,
+        };
+      }),
       interests: interests.rows.map((i) => ({
         id: i.id, status: i.status, did: i.did, displayName: i.display_name, message: i.message, response: i.response, createdAt: i.created_at,
       })),
@@ -132,6 +156,9 @@ export class RoleService {
   async archive(m: AuthedMember, id: string) {
     const row = await this.#role(id);
     await this.#gov.require(m, 'role.define', row.circle_id);
+    const open = (await this.#db.query("SELECT ceremony_id FROM app.role_assignments WHERE role_id = $1 AND status IN ('draft', 'offered', 'accepted') AND ceremony_id IS NOT NULL", [id])).rows;
+    for (const a of open) await this.#sig.revoke(a.ceremony_id, 'role archived');
+    await this.#db.query("UPDATE app.role_assignments SET status = 'withdrawn', ended_at = now(), ended_by = $2 WHERE role_id = $1 AND status = 'draft'", [id, m.identityUuid]);
     await this.#db.query("UPDATE app.role_assignments SET status = 'ended', ended_at = now(), ended_by = $2 WHERE role_id = $1 AND status IN ('offered', 'accepted')", [id, m.identityUuid]);
     await this.#db.query("UPDATE app.role_interests SET status = 'declined', responded_at = now(), response = 'Role archived' WHERE role_id = $1 AND status = 'open'", [id]);
     await this.#db.query('UPDATE app.roles SET archived_at = now(), updated_at = now() WHERE id = $1', [id]);
@@ -140,6 +167,11 @@ export class RoleService {
 
   // ── assignments ─────────────────────────────────────────────────────────
 
+  /**
+   * Prepare an offer: a draft assignment plus a signing ceremony. It becomes
+   * an offer once the person offering signs it on their phone; the person
+   * offered then accepts by signing too. Returns the ceremony to sign.
+   */
   async offer(m: AuthedMember, roleId: string, body: { did?: unknown; note?: unknown }) {
     const row = await this.#role(roleId);
     if (row.archived_at) throw new IdentityError('This role is archived.', 409);
@@ -149,29 +181,79 @@ export class RoleService {
       const inCircle = await this.#db.query('SELECT 1 FROM app.circle_members WHERE circle_id = $1 AND identity_uuid = $2', [row.circle_id, target.identity_uuid]);
       if (!inCircle.rowCount) throw new IdentityError(`${target.display_name} must be in this group to take one of its roles.`, 409);
     }
-    const open = await this.#db.query("SELECT status FROM app.role_assignments WHERE role_id = $1 AND identity_uuid = $2 AND status IN ('offered', 'accepted')", [roleId, target.identity_uuid]);
-    if (open.rowCount) throw new IdentityError(open.rows[0].status === 'accepted' ? `${target.display_name} already holds this role.` : 'This role has already been offered to them.', 409);
-    await this.#db.query(
-      "INSERT INTO app.role_assignments (id, role_id, identity_uuid, status, offered_by, note) VALUES ($1, $2, $3, 'offered', $4, $5)",
-      [newId(), roleId, target.identity_uuid, m.identityUuid, text(body.note, 'note', 1000)],
-    );
-    await this.#db.query("UPDATE app.role_interests SET status = 'offered', responded_at = now() WHERE role_id = $1 AND identity_uuid = $2 AND status = 'open'", [roleId, target.identity_uuid]);
-    return this.get(m, roleId);
+    const open = await this.#db.query("SELECT status FROM app.role_assignments WHERE role_id = $1 AND identity_uuid = $2 AND status IN ('draft', 'offered', 'accepted')", [roleId, target.identity_uuid]);
+    if (open.rowCount) {
+      const st = open.rows[0].status;
+      throw new IdentityError(st === 'accepted' ? `${target.display_name} already holds this role.` : st === 'draft' ? 'An offer to them is already waiting to be signed.' : 'This role has already been offered to them.', 409);
+    }
+    const note = text(body.note, 'note', 1000);
+    const org = (await this.#db.query('SELECT org_name, vtn_did FROM app.instance WHERE id = 1')).rows[0];
+    const circle = row.circle_id ? (await this.#db.query('SELECT id, name, vtc_did FROM app.circles WHERE id = $1', [row.circle_id])).rows[0] : null;
+    const assigner = (await this.#db.query('SELECT did, display_name FROM app.members WHERE identity_uuid = $1', [m.identityUuid])).rows[0];
+    const id = newId();
+    const artifact = {
+      type: 'role-assignment',
+      organization: { name: org.org_name, did: org.vtn_did },
+      role: {
+        id: row.id, name: row.name, purpose: row.purpose, responsibilities: row.responsibilities,
+        accountabilities: row.accountabilities, decisionRights: row.decision_rights,
+      },
+      group: circle ? { id: circle.id, name: circle.name, did: circle.vtc_did } : null,
+      assignee: { did: target.did, name: target.display_name },
+      assignedBy: { did: assigner.did, name: assigner.display_name },
+      note,
+      assignment: id,
+    };
+    const client = await this.#db.connect();
+    let ceremonyId: string;
+    try {
+      await client.query('BEGIN');
+      ceremonyId = await this.#sig.create(client, {
+        artifactType: 'role-assignment',
+        artifactId: `urn:coactos:${org.vtn_did}:role-assignment:${id}`,
+        artifact,
+        subjectId: id,
+        createdBy: m.identityUuid,
+        signers: [
+          { identityUuid: m.identityUuid, intent: 'assign', communityDid: await this.#communityFor(m.identityUuid, row.circle_id) },
+          { identityUuid: target.identity_uuid, intent: 'accept', communityDid: await this.#communityFor(target.identity_uuid, row.circle_id) },
+        ],
+      });
+      await client.query(
+        "INSERT INTO app.role_assignments (id, role_id, identity_uuid, status, offered_by, note, ceremony_id) VALUES ($1, $2, $3, 'draft', $4, $5, $6)",
+        [id, roleId, target.identity_uuid, m.identityUuid, note, ceremonyId],
+      );
+      await client.query('COMMIT');
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw err;
+    } finally {
+      client.release();
+    }
+    return { ...(await this.get(m, roleId)), offer: { assignmentId: id, ceremonyId } };
   }
 
   async respond(m: AuthedMember, assignmentId: string, accept: boolean) {
     const a = await this.#assignment(assignmentId);
     if (a.identity_uuid !== m.identityUuid) throw new IdentityError('Only the person it was offered to can answer.', 403);
-    if (a.status !== 'offered') throw new IdentityError('This offer has already been answered.', 409);
-    await this.#db.query('UPDATE app.role_assignments SET status = $2, responded_at = now() WHERE id = $1', [assignmentId, accept ? 'accepted' : 'declined']);
+    if (a.status !== 'offered') throw new IdentityError('This offer is not waiting for an answer.', 409);
+    if (accept) throw new IdentityError('Accept a role by signing it on your phone.', 409);
+    await this.#db.query("UPDATE app.role_assignments SET status = 'declined', responded_at = now() WHERE id = $1", [assignmentId]);
+    if (a.ceremony_id) await this.#sig.revoke(a.ceremony_id, 'offer declined');
     return this.get(m, a.role_id);
   }
 
   async end(m: AuthedMember, assignmentId: string) {
     const a = await this.#assignment(assignmentId);
-    if (a.status !== 'accepted' && a.status !== 'offered') throw new IdentityError('This assignment is not active.', 409);
-    if (a.identity_uuid !== m.identityUuid) await this.#gov.require(m, 'role.assign', (await this.#role(a.role_id)).circle_id);
-    await this.#db.query("UPDATE app.role_assignments SET status = 'ended', ended_at = now(), ended_by = $2 WHERE id = $1", [assignmentId, m.identityUuid]);
+    if (!['draft', 'offered', 'accepted'].includes(a.status)) throw new IdentityError('This assignment is not active.', 409);
+    const self = a.identity_uuid === m.identityUuid;
+    // Holders may always step down; the person offering may withdraw their own draft or offer.
+    if (!self && !(a.offered_by === m.identityUuid && a.status !== 'accepted')) {
+      await this.#gov.require(m, 'role.assign', (await this.#role(a.role_id)).circle_id);
+    }
+    const next = a.status === 'accepted' ? 'ended' : 'withdrawn';
+    await this.#db.query('UPDATE app.role_assignments SET status = $3, ended_at = now(), ended_by = $2 WHERE id = $1', [assignmentId, m.identityUuid, next]);
+    if (a.ceremony_id) await this.#sig.revoke(a.ceremony_id, a.status !== 'accepted' ? 'offer withdrawn' : self ? 'stepped down' : 'role ended');
     return this.get(m, a.role_id);
   }
 
@@ -197,6 +279,19 @@ export class RoleService {
     await this.#db.query('UPDATE app.role_interests SET status = $2, responded_at = now(), response = $3 WHERE id = $1',
       [interestId, action === 'withdraw' ? 'withdrawn' : 'declined', text(response, 'response', 1000)]);
     return this.get(m, i.role_id);
+  }
+
+  /** Someone left a group: their roles in it (and offers still in progress) end, with signatures revoked. */
+  async endAllInGroup(circleId: string, identityUuid: string, endedBy: string) {
+    const open = (await this.#db.query(
+      `SELECT a.id, a.status, a.ceremony_id FROM app.role_assignments a JOIN app.roles r ON r.id = a.role_id
+        WHERE r.circle_id = $1 AND a.identity_uuid = $2 AND a.status IN ('draft', 'offered', 'accepted')`, [circleId, identityUuid],
+    )).rows;
+    for (const a of open) {
+      await this.#db.query('UPDATE app.role_assignments SET status = $3, ended_at = now(), ended_by = $2 WHERE id = $1',
+        [a.id, endedBy, a.status === 'accepted' ? 'ended' : 'withdrawn']);
+      if (a.ceremony_id) await this.#sig.revoke(a.ceremony_id, 'left the group');
+    }
   }
 
   /** Roles the member holds or has been offered. */
@@ -252,8 +347,20 @@ export class RoleService {
 
   async #member(did: unknown) {
     if (typeof did !== 'string') throw new IdentityError('did is required');
-    const r = await this.#db.query('SELECT identity_uuid, display_name FROM app.members WHERE did = $1', [did]);
+    const r = await this.#db.query('SELECT identity_uuid, did, display_name FROM app.members WHERE did = $1', [did]);
     if (!r.rowCount) throw new IdentityError('That person is not a member of this organization.', 404);
-    return r.rows[0] as { identity_uuid: string; display_name: string };
+    return r.rows[0] as { identity_uuid: string; did: string; display_name: string };
+  }
+
+  /** The community a person signs under here: the group's VTC if it is formal and they are in it, else the org VTN. */
+  async #communityFor(identityUuid: string, circleId: string | null): Promise<string> {
+    if (circleId) {
+      const r = await this.#db.query(
+        `SELECT c.vtc_did FROM app.circles c JOIN app.circle_members cm ON cm.circle_id = c.id
+          WHERE c.id = $1 AND cm.identity_uuid = $2 AND c.formality = 'formal'`, [circleId, identityUuid],
+      );
+      if (r.rows[0]?.vtc_did) return r.rows[0].vtc_did;
+    }
+    return (await this.#db.query('SELECT vtn_did FROM app.instance WHERE id = 1')).rows[0].vtn_did;
   }
 }

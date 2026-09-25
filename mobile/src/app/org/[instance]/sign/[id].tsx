@@ -1,0 +1,110 @@
+/**
+ * Review and sign: shows exactly what a signing ceremony asks the person to
+ * sign, in plain words, then signs it with their identity on this phone.
+ * In a browser it only shows it (signing needs the phone).
+ */
+import { useState, type ReactNode } from 'react';
+import { Text, View } from 'react-native';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { artifactDigest } from '@coactos/vta-core';
+import { useOrg } from '../../../../org-context';
+import { useLoad } from '../../../../use-load';
+import { IS_WEB } from '../../../../session';
+import { getDevice } from '../../../../device';
+import { Badge, Body, Button, Card, ErrorText, Screen, SectionTitle, useTheme } from '../../../../ui';
+
+const INTENT_WORDS: Record<string, string> = {
+  assign: 'offers the role', accept: 'accepts the role', assent: 'agrees', 'attest-outcome': 'attests the outcome',
+};
+
+export default function Sign() {
+  const t = useTheme();
+  const router = useRouter();
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const { me } = useOrg();
+  const { data, error, act, session } = useLoad((s, tok) => s.api.ceremony(tok, id), [id]);
+  const [busy, setBusy] = useState(false);
+  const [signError, setSignError] = useState<string | null>(null);
+
+  if (!data) return <Screen title="Sign" onBack={() => router.back()}><ErrorText error={error} /></Screen>;
+  const a = data.artifact;
+  const mySlot = data.signers.find((s) => s.did === me?.did && !s.signedAt);
+  const myTurn = data.status === 'open' && data.waitingFor?.did === me?.did && mySlot;
+  const fingerprint = artifactDigest(a).slice(7, 23).replace(/(.{4})/g, '$1 ').trim();
+
+  const sign = async () => {
+    setBusy(true);
+    setSignError(null);
+    try {
+      await (await getDevice()).client.signRequest(session!.instance, id);
+      router.back();
+    } catch (e) {
+      setSignError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Screen title={myTurn ? 'Review and sign' : 'Signatures'} onBack={() => router.back()}>
+      {data.artifactType === 'role-assignment' ? <RoleAssignment a={a} intent={mySlot?.intent} /> : (
+        <Card><Text style={{ color: t.fg }} selectable>{JSON.stringify(a, null, 2)}</Text></Card>
+      )}
+
+      <SectionTitle>Signatures</SectionTitle>
+      {data.signers.map((s) => (
+        <View key={s.position} style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 6 }}>
+          <Text style={{ color: t.fg, flex: 1 }}>{s.displayName}{s.did === me?.did ? ' (you)' : ''} {INTENT_WORDS[s.intent] ?? s.intent}</Text>
+          {s.revokedAt ? <Badge label="Revoked" tone="danger" />
+            : s.signedAt ? <Badge label={`Signed ${new Date(s.signedAt).toLocaleDateString()}`} tone="ok" />
+            : <Badge label={data.status === 'open' ? 'Waiting' : 'Not signed'} />}
+        </View>
+      ))}
+      <Text style={{ color: t.muted, fontSize: 12, marginTop: 8 }}>Fingerprint of what is signed: {fingerprint}</Text>
+
+      <ErrorText error={signError ?? error} />
+      {myTurn ? (
+        IS_WEB ? (
+          <Body muted style={{ marginTop: 12 }}>Open the CoActOS app on your phone to sign this. Your identity stays on your phone.</Body>
+        ) : (
+          <>
+            <Body muted style={{ marginTop: 12 }}>
+              Signing uses your identity on this phone. Anyone can later check that you signed exactly this.
+            </Body>
+            <Button label="Sign with my identity" onPress={sign} busy={busy} />
+            {mySlot?.intent === 'accept' && typeof a.assignment === 'string' ? (
+              <Button label="Decline" kind="secondary"
+                onPress={() => void act((s, tok) => s.api.respondToRoleOffer(tok, a.assignment, false)).then((ok) => ok && router.back())} />
+            ) : null}
+          </>
+        )
+      ) : null}
+    </Screen>
+  );
+}
+
+function RoleAssignment({ a, intent }: { a: Record<string, any>; intent?: string }) {
+  const t = useTheme();
+  const line = (label: string, value: ReactNode) => (
+    <View style={{ marginTop: 8 }}>
+      <Text style={{ color: t.muted, fontSize: 12 }}>{label}</Text>
+      <Text style={{ color: t.fg, fontSize: 15 }}>{value}</Text>
+    </View>
+  );
+  const heading = intent === 'accept'
+    ? `${a.assignedBy?.name} offers you the role ${a.role?.name}`
+    : intent === 'assign'
+      ? `You offer the role ${a.role?.name} to ${a.assignee?.name}`
+      : `${a.assignedBy?.name} offered ${a.assignee?.name} the role ${a.role?.name}`;
+  return (
+    <Card>
+      <Text style={{ color: t.fg, fontSize: 17, fontWeight: '600' }}>{heading}</Text>
+      {line('Organization', `${a.organization?.name}${a.group ? ` · ${a.group.name}` : ''}`)}
+      {a.role?.purpose ? line('Purpose', a.role.purpose) : null}
+      {a.role?.responsibilities?.length ? line('Responsibilities', a.role.responsibilities.map((r: string) => `• ${r}`).join('\n')) : null}
+      {a.role?.accountabilities?.length ? line('Accountabilities', a.role.accountabilities.map((r: string) => `• ${r}`).join('\n')) : null}
+      {a.role?.decisionRights ? line('Decision rights', a.role.decisionRights) : null}
+      {a.note ? line('Note', `“${a.note}”`) : null}
+    </Card>
+  );
+}

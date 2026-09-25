@@ -1,4 +1,4 @@
-/** Roles: definition, offer → accept/decline, ending, interest, and permissions. */
+/** Roles: definition, offer → accept/decline (signed on the phone), ending, interest, and permissions. */
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { InstanceClient } from '@coactos/client-core';
@@ -15,6 +15,14 @@ let teamId: string;
 const api = () => new InstanceClient(inst.url);
 const tok = (d: Dev) => d.client.accessToken(inst.url);
 const status = (e: unknown) => (e as { status?: number }).status;
+
+/** Offer a role and sign the offer on the offering person's phone. */
+async function offer(by: Dev, roleId: string, to: Dev, note = '') {
+  const d = await api().offerRole(await tok(by), roleId, to.did, note);
+  await by.client.signRequest(inst.url, d.offer.ceremonyId);
+  return { ...d.offer, detail: await api().role(await tok(by), roleId) };
+}
+const accept = (d: Dev, ceremonyId: string) => d.client.signRequest(inst.url, ceremonyId);
 
 before(async () => {
   inst = await startInstance('roles.example.com');
@@ -45,13 +53,14 @@ test('a group admin defines a role; members can see it', async () => {
 
 test('offer → accept makes a holder; the holder or an admin can end it', async () => {
   const { role } = await api().createRole(await tok(grace), { circleId: teamId, name: 'Compost lead' });
-  const offered = await api().offerRole(await tok(grace), role.id, alan.did, 'You know compost');
-  const a = offered.assignments[0];
+  const offered = await offer(grace, role.id, alan, 'You know compost');
+  const a = offered.detail.assignments[0];
   assert.equal(a.status, 'offered');
   await assert.rejects(api().offerRole(await tok(grace), role.id, alan.did), (e) => status(e) === 409, 'no double offer');
-  await assert.rejects(api().respondToRoleOffer(await tok(grace), a.id, true), (e) => status(e) === 403, 'only the offeree answers');
+  await assert.rejects(accept(grace, offered.ceremonyId), (e) => status(e) === 403, 'only the offeree answers');
 
-  const accepted = await api().respondToRoleOffer(await tok(alan), a.id, true);
+  await accept(alan, offered.ceremonyId);
+  const accepted = await api().role(await tok(alan), role.id);
   assert.deepEqual(accepted.role.holders.map((h) => h.displayName), ['Alan']);
   assert.deepEqual((await api().myRoles(await tok(alan))).roles.map((r) => [r.name, r.status]), [['Compost lead', 'accepted']]);
   await assert.rejects(api().respondToRoleOffer(await tok(alan), a.id, false), (e) => status(e) === 409, 'already answered');
@@ -71,8 +80,8 @@ test('interest: a member asks, an admin offers or declines, the asker can withdr
   const asked = await api().expressRoleInterest(await tok(alan), role.id, 'I save seeds already');
   assert.equal(asked.interests[0].status, 'open');
   await assert.rejects(api().expressRoleInterest(await tok(alan), role.id), (e) => status(e) === 409);
-  const offered = await api().offerRole(await tok(grace), role.id, alan.did);
-  assert.equal(offered.interests[0].status, 'offered', 'offering closes the request');
+  const offered = await offer(grace, role.id, alan);
+  assert.equal(offered.detail.interests[0].status, 'offered', 'a signed offer closes the request');
 
   const { role: r2 } = await api().createRole(await tok(grace), { circleId: teamId, name: 'Bee keeper' });
   const i2 = (await api().expressRoleInterest(await tok(alan), r2.id)).interests[0];
@@ -84,8 +93,7 @@ test('interest: a member asks, an admin offers or declines, the asker can withdr
 
 test('archiving a role ends its assignments and open requests', async () => {
   const { role } = await api().createRole(await tok(grace), { circleId: teamId, name: 'Temporary' });
-  const a = (await api().offerRole(await tok(grace), role.id, alan.did)).assignments[0];
-  await api().respondToRoleOffer(await tok(alan), a.id, true);
+  await accept(alan, (await offer(grace, role.id, alan)).ceremonyId);
   const d = await api().archiveRole(await tok(grace), role.id);
   assert.equal(d.role.archived, true);
   assert.equal(d.role.holders.length, 0);

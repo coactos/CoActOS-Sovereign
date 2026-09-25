@@ -23,6 +23,7 @@ export default function OrgHome() {
   const [actionError, setActionError] = useState<string | null>(null);
   const base = session ? `/org/${orgParam(session.instance)}` : '';
   const myRoles = useLoad((s, tok) => s.api.myRoles(tok), []);
+  const toSign = useLoad((s, tok) => s.api.signatureRequests(tok), []);
   const [credentials, setCredentials] = useState<{ held: number; revoked: number } | null>(null);
   // Laptop-width browsers already have these sections in the sidebar.
   const { width } = useWindowDimensions();
@@ -96,6 +97,15 @@ export default function OrgHome() {
           {credentials.revoked ? ` (${credentials.revoked} revoked)` : ''}.
         </Body>
       ) : null}
+      {toSign.data?.requests.length ? (
+        <Card>
+          <Text style={{ color: t.fg, fontSize: 17, fontWeight: '600', marginBottom: 4 }}>Waiting for your signature</Text>
+          {IS_WEB ? <Body muted style={{ marginBottom: 4 }}>Sign these in the CoActOS app on your phone.</Body> : null}
+          {toSign.data.requests.map((r) => (
+            <Button key={r.ceremonyId} kind="link" label={requestLabel(r)} onPress={() => router.push(`${base}/sign/${r.ceremonyId}` as never)} />
+          ))}
+        </Card>
+      ) : null}
       {myRoles.data?.roles.length ? (
         <>
           <Text style={{ color: t.fg, fontSize: 18, fontWeight: '600', marginTop: 8, marginBottom: 8 }}>Your roles</Text>
@@ -134,4 +144,13 @@ export default function OrgHome() {
       ) : null}
     </Screen>
   );
+}
+
+function requestLabel(r: { artifactType: string; intent: string; artifact: Record<string, any> }): string {
+  if (r.artifactType === 'role-assignment') {
+    return r.intent === 'assign'
+      ? `Offer ${r.artifact.role?.name} to ${r.artifact.assignee?.name}`
+      : `Accept ${r.artifact.role?.name} (offered by ${r.artifact.assignedBy?.name})`;
+  }
+  return `Sign: ${r.artifactType}`;
 }

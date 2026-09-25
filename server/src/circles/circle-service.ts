@@ -65,6 +65,8 @@ export class CircleService {
   readonly #domain: string;
   readonly #keySecret: string;
   readonly #gov: GovernanceService;
+  /** Set by the app: what else ends when someone leaves a group (their roles in it). */
+  onMemberRemoved: (circleId: string, identityUuid: string, by: string) => Promise<void> = async () => {};
 
   constructor(deps: { db: Db; trust: TrustDb; domain: string; communityKeySecret: string; governance: GovernanceService }) {
     this.#db = deps.db;
@@ -241,6 +243,7 @@ export class CircleService {
       });
     }
     await this.#db.query('DELETE FROM app.circle_members WHERE circle_id = $1 AND identity_uuid = $2', [id, target.identity_uuid]);
+    await this.onMemberRemoved(id, target.identity_uuid, m.identityUuid);
     await event(this.#db, id, m.identityUuid, 'member_removed', { did: target.did, name: target.display_name });
     return { removed: true };
   }

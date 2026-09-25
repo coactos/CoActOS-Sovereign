@@ -12,7 +12,7 @@ import {
   type RotationLogEntry,
 } from '@coactos/vta-core';
 import { CONTEXT_ID, parseCoactosLink, signedStatement, type SignedPurpose } from './protocol.js';
-import { InstanceClient, type IdentityPresentation } from './instance-client.js';
+import { InstanceClient, type CeremonyView, type IdentityPresentation } from './instance-client.js';
 
 const b64 = (u: Uint8Array) => Buffer.from(u).toString('base64');
 /** Renew the access token this long before it expires. */
@@ -138,6 +138,46 @@ export class CoactosClient {
    * Copy the membership credentials this organization issued to the person
    * into their own VTA-layer store (verified there), including revocations.
    */
+  /**
+   * Sign what a ceremony is waiting for from this person: fetch the request,
+   * sign it with the VTA (which recomputes the digest and picks the membership
+   * credential itself), submit it, then keep verified copies of every
+   * signature in the ceremony so they can be checked offline later.
+   */
+  async signRequest(instance: string, ceremonyId: string) {
+    const api = this.client(instance);
+    const token = await this.accessToken(instance);
+    const req = await api.signingRequest(token, ceremonyId);
+    // The signature names one of the person's membership credentials; make sure the VTA holds the current ones.
+    await this.syncCredentials(instance);
+    const vc = await this.#agent.signArtifact(CONTEXT_ID, {
+      artifactId: req.artifactId,
+      artifact: req.artifact,
+      artifactType: req.artifactType,
+      intent: req.intent,
+      community: req.community,
+      expectedDigest: req.signedDigest,
+      taskContext: req.taskContext,
+      credentialStatus: req.credentialStatus,
+    });
+    const ceremony = await api.submitSignature(token, ceremonyId, vc);
+    await this.keepCeremonySignatures(instance, ceremony);
+    return ceremony;
+  }
+
+  /** Keep verified copies of a ceremony's signatures in the VTA's own store. */
+  async keepCeremonySignatures(instance: string, ceremony: CeremonyView): Promise<number> {
+    const api = this.client(instance);
+    let kept = 0;
+    for (const s of ceremony.signers) {
+      if (!s.vc) continue;
+      const { rotationLog } = await api.didLog(s.did);
+      await this.#agent.keepSignature(s.vc as never, rotationLog);
+      kept++;
+    }
+    return kept;
+  }
+
   async syncCredentials(instance: string): Promise<{ held: number; revoked: number }> {
     const api = this.client(instance);
     const { credentials } = await api.myCredentials(await this.accessToken(instance));

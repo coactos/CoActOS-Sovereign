@@ -13,6 +13,7 @@ import { DeviceService } from './identity/device-service.js';
 import { CircleService } from './circles/circle-service.js';
 import { RoleService } from './roles/role-service.js';
 import { GovernanceService } from './governance/governance-service.js';
+import { SignatureService } from './signatures/signature-service.js';
 import { IdentityError, storedLog } from './identity/member-identity.js';
 import { RateLimiter } from './rate-limit.js';
 import { readSecret } from './secrets.js';
@@ -63,7 +64,9 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     communityKeySecret: readSecret(deps.secretsDir, 'community_key_secret'),
     governance,
   });
-  const roles = new RoleService({ db: deps.db, governance });
+  const signatures = new SignatureService({ db: deps.db, trust: deps.trust });
+  const roles = new RoleService({ db: deps.db, governance, signatures });
+  circles.onMemberRemoved = (circleId, who, by) => roles.endAllInGroup(circleId, who, by);
   // Per-IP limits on unauthenticated endpoints that do crypto or DB work.
   const authLimiter = new RateLimiter(deps.authRequestsPerMinute ?? 120, 60_000);
   const lookupLimiter = new RateLimiter(20, 60_000);
@@ -214,6 +217,13 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.post<Id>(`${API}/role-interests/:id/withdraw`, { preHandler: requireMember }, async (req) => roles.closeInterest(req.member!, req.params.id, 'withdraw'));
   app.post<Id & { Body: { response?: string } }>(`${API}/role-interests/:id/decline`, { preHandler: requireMember }, async (req) =>
     roles.closeInterest(req.member!, req.params.id, 'decline', req.body?.response ?? ''));
+
+  // Signing ceremonies: what waits for the member's signature, and signing it (on their phone).
+  app.get(`${API}/me/signature-requests`, { preHandler: requireMember }, async (req) => signatures.pendingFor(req.member!));
+  app.get<Id>(`${API}/signature-ceremonies/:id`, { preHandler: requireMember }, async (req) => signatures.view(req.params.id));
+  app.post<Id>(`${API}/signature-ceremonies/:id/request`, { preHandler: requireMember }, async (req) => signatures.request(req.member!, req.params.id));
+  app.post<Id & { Body: { vc?: unknown } }>(`${API}/signature-ceremonies/:id/sign`, { preHandler: requireMember }, async (req) =>
+    signatures.sign(req.member!, req.params.id, req.body?.vc));
 
   // Governance rules: the organization's, and each group's overrides.
   type RuleBody = { Body: { condition?: unknown } };

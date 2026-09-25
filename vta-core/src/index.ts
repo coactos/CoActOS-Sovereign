@@ -59,6 +59,7 @@ export {
   type SecretStore,
   type VtaSummary,
   type HeldCredential,
+  type SignatureRequest,
 } from './identity/vta-layer.js';
 export { rotationKeyPair, rotationSeed, ROTATION_DERIVATION_SCHEME } from './identity/seed-keys.js';
 export { createScidVhFromSeed } from './identity/create-from-seed.js';
@@ -76,3 +77,13 @@ export { encodeEd25519Multikey, encodeX25519Multikey, decodeEd25519Multikey, dec
 export { encodeRotationLogEntry, decodeRotationLogEntry } from '../../src/did/rotation-codec.js';
 export { extractEd25519PublicKey, extractX25519PublicKey } from '../../src/relationship/key-extract.js';
 export type { RotationLogEntry } from '../../src/did/rotation-types.js';
+
+// ── signatures and VTA verification (Phase 6b) ─────────────────────────────
+export { verifyVtaLog, VtaVerificationError } from './identity/verify-log.js';
+export type { VerifiedVta } from './identity/verify-log.js';
+export {
+  SIGNATURE_CREDENTIAL, SignatureCredentialError, artifactDigest, credentialDigest, canonicalJson,
+  buildSignatureCredential, verifySignatureCredential,
+} from './credentials/signature-credential.js';
+export type { SignatureClaim, SignatureIntent, VerifiedSignature } from './credentials/signature-credential.js';
+export { recordSignatureCredential, listSignatureCredentials } from './credentials/signature-store.js';

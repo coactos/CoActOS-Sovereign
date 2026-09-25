@@ -61,8 +61,9 @@ test('a group overrides a rule for itself and the groups inside it', async () =>
   const kitchen = (await api().createCircle(await tok(grace), { name: 'Kitchen', kind: 'team' })).circle;
   await api().addCircleMember(await tok(grace), kitchen.id, alan.did);
   const coordinator = (await api().createRole(await tok(grace), { circleId: kitchen.id, name: 'Coordinator' })).role;
-  const offered = await api().offerRole(await tok(grace), coordinator.id, alan.did);
-  await api().respondToRoleOffer(await tok(alan), offered.assignments[0].id, true);
+  const { offer } = await api().offerRole(await tok(grace), coordinator.id, alan.did);
+  await grace.client.signRequest(inst.url, offer.ceremonyId);
+  await alan.client.signRequest(inst.url, offer.ceremonyId);
 
   // By default only group/org admins add members.
   await rejectsWith(api().addCircleMember(await tok(alan), kitchen.id, ada.did), 403, /group admins or organization admins/);

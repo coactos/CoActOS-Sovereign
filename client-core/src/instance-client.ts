@@ -94,9 +94,54 @@ export interface RoleSummary {
   archived: boolean;
 }
 
+export type SignatureIntent = 'assent' | 'attest-outcome' | 'assign' | 'accept';
+
+export interface SignatureRequestSummary {
+  ceremonyId: string;
+  artifactType: string;
+  intent: SignatureIntent;
+  artifact: Record<string, any>;
+  createdAt: string;
+}
+
+/** Exactly what the member is to sign now (from the instance; the phone recomputes the digest). */
+export interface SigningRequest {
+  ceremonyId: string;
+  artifactId: string;
+  artifactType: string;
+  artifact: Record<string, any>;
+  signedDigest: string;
+  intent: SignatureIntent;
+  community: string;
+  credentialStatus: { statusPurpose: 'revocation'; statusList: string; statusListIndex: number };
+  taskContext: string;
+}
+
+export interface CeremonyView {
+  id: string;
+  artifactType: string;
+  artifactId: string;
+  artifact: Record<string, any>;
+  artifactDigest: string;
+  status: 'open' | 'complete' | 'cancelled';
+  ordered: boolean;
+  createdAt: string;
+  signers: Array<{
+    position: number; did: string; displayName: string; intent: SignatureIntent; community: string;
+    signedAt: string | null; revokedAt: string | null; revokeReason: string | null; vc: Record<string, any> | null;
+  }>;
+  waitingFor: { did: string; displayName: string; intent: SignatureIntent } | null;
+}
+
 export interface RoleDetail {
   role: RoleSummary;
-  assignments: Array<{ id: string; status: 'offered' | 'accepted' | 'declined' | 'ended'; did: string; displayName: string; offeredBy: string; offeredAt: string; respondedAt: string | null; endedAt: string | null; note: string }>;
+  assignments: Array<{
+    id: string; status: 'draft' | 'offered' | 'accepted' | 'declined' | 'ended' | 'withdrawn'; did: string; displayName: string;
+    offeredBy: string; offeredAt: string; respondedAt: string | null; endedAt: string | null; note: string;
+    ceremonyId: string | null;
+    signatures: Array<{ displayName: string; intent: SignatureIntent; signedAt: string | null; revokedAt: string | null }>;
+    waitingFor: { did: string; displayName: string; intent: SignatureIntent } | null;
+  }>;
   interests: Array<{ id: string; status: 'open' | 'offered' | 'declined' | 'withdrawn'; did: string; displayName: string; message: string; response: string; createdAt: string }>;
   can: { define: boolean; assign: boolean };
 }
@@ -302,8 +347,9 @@ export class InstanceClient {
     return this.#call<RoleDetail>('POST', `/api/v1/roles/${encodeURIComponent(id)}/archive`, { token, body: {} });
   }
 
+  /** Prepare an offer; it is sent once the person offering signs it (see signatureRequest/sign). */
   offerRole(token: string, id: string, did: string, note = '') {
-    return this.#call<RoleDetail>('POST', `/api/v1/roles/${encodeURIComponent(id)}/offers`, { token, body: { did, note } });
+    return this.#call<RoleDetail & { offer: { assignmentId: string; ceremonyId: string } }>('POST', `/api/v1/roles/${encodeURIComponent(id)}/offers`, { token, body: { did, note } });
   }
 
   expressRoleInterest(token: string, id: string, message = '') {
@@ -360,6 +406,24 @@ export class InstanceClient {
 
   createInvite(token: string, opts: { maxUses?: number; expiresInDays?: number } = {}) {
     return this.#call<InviteCreated>('POST', '/api/v1/invites', { token, body: opts });
+  }
+
+  // ── signatures ──────────────────────────────────────────────────────────
+
+  signatureRequests(token: string) {
+    return this.#call<{ requests: SignatureRequestSummary[] }>('GET', '/api/v1/me/signature-requests', { token });
+  }
+
+  ceremony(token: string, id: string) {
+    return this.#call<CeremonyView>('GET', `/api/v1/signature-ceremonies/${encodeURIComponent(id)}`, { token });
+  }
+
+  signingRequest(token: string, id: string) {
+    return this.#call<SigningRequest>('POST', `/api/v1/signature-ceremonies/${encodeURIComponent(id)}/request`, { token, body: {} });
+  }
+
+  submitSignature(token: string, id: string, vc: unknown) {
+    return this.#call<CeremonyView>('POST', `/api/v1/signature-ceremonies/${encodeURIComponent(id)}/sign`, { token, body: { vc } });
   }
 
   // ── governance rules (groupId null = the organization) ──────────────────

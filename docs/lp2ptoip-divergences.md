@@ -24,6 +24,7 @@ Status: **active** = in the code now; **planned** = designed, not yet built.
 | D13 | `createCommunity`: schema-15 `createVtc` step for step (did:peer:4, same rows; parity-tested) but keeps the community and C-DID secret keys, encrypted with the instance's `community_key_secret` (UPSTREAM.md U6) | `server/src/trust/create-community.ts` | **active** | Retire at the sync (lp2ptoip already stores community keys encrypted) |
 | D14 | Async, row-compatible rotation-log reader/writer for devices (upstream `RotationLogStore` is sync `node:sqlite`; UPSTREAM.md U5) | `vta-core/src/identity/rotation-log-rows.ts` | **active** | Async `RotationLogStore` over `DataSource` in `src/` |
 | D15 | Formal-group hierarchy kept in the app DB: every group VTC is affiliated directly with the org VTN, whatever its place in the tree (UPSTREAM.md U8) | `server/src/circles/circle-service.ts` | **active** | VTC-under-VTC affiliation upstream |
+| D16 | Verified Signature Credential (`SignatureCredential`, plan §5): not a `CredentialKind` in schema 15, so stored as `custom_endorsement` with `claim.kind = 'SignatureCredential'` (issuer = subject = signer). Built on the device; the proof's `verificationMethod` is the context key as a `did:key`, with the VTA's delegation embedded as `credentialSubject.signerDelegation`, so it verifies from the signer's rotation log alone. Revocation uses a slot on the signer's community status list, allocated by the instance before signing | `vta-core/src/credentials/`, `server/src/signatures/` | **active** | Upstream kind + `vc_type` + holder-signed ingestion (R3); re-tag rows in place |
 
 ## Upstream requests (not divergences)
 
@@ -31,3 +32,4 @@ Status: **active** = in the code now; **planned** = designed, not yet built.
 |---|---|---|
 | R1 | Agent-app context-provisioning API + consent screen, reachable from web apps on the same machine | Lets the CoActOS web app on a laptop use the VTA already in the agent-app (`FPTS_HOME`), instead of linking through a phone |
 | R2 | Fix agent-app context derivation (UPSTREAM.md U4) | Prerequisite for R1 |
+| R3 | `SignatureCredential` in `CredentialKind` / `CREDENTIAL_REGISTRY` / `vc_type`, and a holder-signed ingestion path (`ingest(presignedVc)` → verify + store) in `CredentialFactory` | Devices hold the keys; the factory's `mint()` assumes a server-held key. Needed by any device-signed credential, not only VSCs (D16) |

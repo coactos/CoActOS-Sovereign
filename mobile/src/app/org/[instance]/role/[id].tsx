@@ -4,6 +4,7 @@ import { Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useOrg } from '../../../../org-context';
 import { useLoad } from '../../../../use-load';
+import { IS_WEB, orgParam } from '../../../../session';
 import { Badge, Body, Button, Card, ErrorText, Field, PersonPicker, Screen, SectionTitle, useTheme } from '../../../../ui';
 
 export default function Role() {
@@ -11,19 +12,31 @@ export default function Role() {
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id: string }>();
   const { me } = useOrg();
-  const { data, error, act } = useLoad(async (s, tok) => {
+  const { data, error, act, session } = useLoad(async (s, tok) => {
     const detail = await s.api.role(tok, id);
     const people = detail.role.circleId ? (await s.api.circle(tok, detail.role.circleId)).members : (await s.api.members(tok)).members;
     return { ...detail, people };
   }, [id]);
   const [offering, setOffering] = useState(false);
   const [message, setMessage] = useState('');
+  const [notice, setNotice] = useState<string | null>(null);
+  const base = session ? `/org/${orgParam(session.instance)}` : '';
+  const toSign = (ceremonyId: string) => router.push(`${base}/sign/${ceremonyId}` as never);
+
+  /** Prepare the offer; on the phone, go straight to signing it. */
+  const offer = (did: string) => void act(async (s, tok) => {
+    const d = await s.api.offerRole(tok, id, did);
+    setOffering(false);
+    if (IS_WEB) setNotice('Offer prepared. Sign it in the CoActOS app on your phone to send it.');
+    else toSign(d.offer.ceremonyId);
+  });
 
   if (!data) return <Screen title="Role" onBack={() => router.back()}><ErrorText error={error} /></Screen>;
   const { role, assignments, interests, can } = data;
-  const mine = assignments.find((a) => a.did === me?.did && (a.status === 'offered' || a.status === 'accepted'));
+  const mine = assignments.find((a) => a.did === me?.did && (a.status === 'draft' || a.status === 'offered' || a.status === 'accepted'));
   const myInterest = interests.find((i) => i.did === me?.did && i.status === 'open');
-  const open = assignments.filter((a) => a.status === 'offered' || a.status === 'accepted');
+  const open = assignments.filter((a) => a.status === 'draft' || a.status === 'offered' || a.status === 'accepted');
+  const signedBy = (a: (typeof assignments)[number]) => a.signatures.filter((x) => x.signedAt && !x.revokedAt).map((x) => x.displayName);
   const offerable = data.people.filter((p) => !open.some((a) => a.did === p.did));
 
   return (
@@ -46,8 +59,11 @@ export default function Role() {
         <Card>
           <Text style={{ color: t.fg, fontWeight: '600' }}>This role was offered to you by {mine.offeredBy}</Text>
           {mine.note ? <Body muted style={{ marginTop: 4 }}>“{mine.note}”</Body> : null}
+          <Body muted style={{ marginTop: 4, marginBottom: 0 }}>
+            {IS_WEB ? 'To accept, sign it in the CoActOS app on your phone.' : 'You accept by signing it with your identity.'}
+          </Body>
           <View style={{ flexDirection: 'row', gap: 12 }}>
-            <View style={{ flex: 1 }}><Button label="Accept" onPress={() => void act((s, tok) => s.api.respondToRoleOffer(tok, mine.id, true))} /></View>
+            {IS_WEB || !mine.ceremonyId ? null : <View style={{ flex: 1 }}><Button label="Review and sign" onPress={() => toSign(mine.ceremonyId!)} /></View>}
             <View style={{ flex: 1 }}><Button label="Decline" kind="secondary" onPress={() => void act((s, tok) => s.api.respondToRoleOffer(tok, mine.id, false))} /></View>
           </View>
         </Card>
@@ -59,21 +75,39 @@ export default function Role() {
         <View key={a.id} style={{ paddingVertical: 8, borderBottomWidth: 0.5, borderColor: t.border }}>
           <Text style={{ color: t.fg, fontSize: 16 }}>{a.displayName}{a.did === me?.did ? '  (you)' : ''}</Text>
           <Text style={{ color: t.muted, fontSize: 13 }}>since {new Date(a.respondedAt!).toLocaleDateString()}</Text>
+          {signedBy(a).length ? <Text style={{ color: t.ok, fontSize: 13 }}>✓ Signed by {signedBy(a).join(' and ')}</Text> : null}
           {can.assign || a.did === me?.did ? (
             <Button label={a.did === me?.did ? 'Step down' : 'End this assignment'} kind="link"
               onPress={() => void act((s, tok) => s.api.endRoleAssignment(tok, a.id))} />
           ) : null}
         </View>
       ))}
-      {assignments.filter((a) => a.status === 'offered' && a.did !== me?.did).map((a) => (
-        <Text key={a.id} style={{ color: t.muted, marginTop: 6 }}>Offered to {a.displayName}, waiting for an answer</Text>
-      ))}
+      {assignments.filter((a) => a.status === 'draft' || (a.status === 'offered' && a.did !== me?.did)).map((a) => {
+        const myTurn = a.waitingFor?.did === me?.did && a.ceremonyId;
+        return (
+          <View key={a.id} style={{ marginTop: 6 }}>
+            <Text style={{ color: t.muted }}>
+              {a.status === 'draft'
+                ? `Offer to ${a.did === me?.did ? 'you' : a.displayName} is waiting for ${myTurn ? 'your' : `${a.waitingFor?.displayName ?? a.offeredBy}’s`} signature`
+                : `Offered to ${a.displayName}, waiting for them to sign`}
+            </Text>
+            <View style={{ flexDirection: 'row', gap: 16 }}>
+              {myTurn && !IS_WEB ? <Button label="Sign the offer" kind="link" onPress={() => toSign(a.ceremonyId!)} /> : null}
+              {myTurn && IS_WEB ? <Text style={{ color: t.muted, fontSize: 13, marginTop: 4 }}>Sign it in the CoActOS app on your phone.</Text> : null}
+              {can.assign || a.offeredBy === me?.displayName ? (
+                <Button label="Withdraw" kind="link" onPress={() => void act((s, tok) => s.api.endRoleAssignment(tok, a.id))} />
+              ) : null}
+            </View>
+          </View>
+        );
+      })}
+      {notice ? <Body muted style={{ marginTop: 8 }}>{notice}</Body> : null}
 
       {can.assign && !role.archived ? (
         offering ? (
           <>
             <PersonPicker people={offerable} emptyText="Everyone eligible already holds or has been offered this role."
-              onPick={(did) => void act((s, tok) => s.api.offerRole(tok, id, did)).then(() => setOffering(false))} />
+              onPick={offer} />
             <Button label="Cancel" kind="link" onPress={() => setOffering(false)} />
           </>
         ) : <Button label="Offer this role to someone" kind="secondary" onPress={() => setOffering(true)} />
