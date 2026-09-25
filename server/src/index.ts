@@ -6,7 +6,8 @@
  *                  (the compose stack's one-shot `init` service)
  */
 import { loadConfig, trustDbPath } from './config.js';
-import { destroySetupCode, initSecrets, readOptionalSecret } from './secrets.js';
+import { destroySetupCode, initSecrets, readOptionalSecret, readSecret } from './secrets.js';
+import { backfillOrgCredentials } from './trust/membership-credentials.js';
 import { createPool, databaseUrl, migrate, waitForDatabase } from './db/pg.js';
 import { openTrustDb } from './trust/trust-db.js';
 import { buildApp } from './app.js';
@@ -26,6 +27,11 @@ async function main(command: string): Promise<void> {
   if (applied.length) console.log(`[app-db] applied ${applied.join(', ')}`);
 
   const trust = await openTrustDb(trustDbPath(config));
+  const org = (await db.query('SELECT vtn_identity_uuid FROM app.instance WHERE id = 1')).rows[0];
+  if (org) {
+    const n = await trust.ds.transaction((tx) => backfillOrgCredentials(tx, org.vtn_identity_uuid, readSecret(config.secretsDir, 'community_key_secret')));
+    if (n) console.log(`[trust] issued membership credentials to ${n} existing member(s)`);
+  }
   const app = await buildApp({
     db,
     trust,

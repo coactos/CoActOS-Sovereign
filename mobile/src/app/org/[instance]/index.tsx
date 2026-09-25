@@ -1,6 +1,6 @@
 /** Organization home: your membership, your display name here, and (admins) invitations. */
-import { useState } from 'react';
-import { Text, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { Text, View, useWindowDimensions } from 'react-native';
 import { useRouter } from 'expo-router';
 import * as Clipboard from 'expo-clipboard';
 import { SvgXml } from 'react-native-svg';
@@ -8,6 +8,8 @@ import QRCode from 'qrcode';
 import type { InviteCreated } from '@coactos/client-core';
 import { useOrg } from '../../../org-context';
 import { IS_WEB, orgParam } from '../../../session';
+import { getDevice } from '../../../device';
+import { useLoad } from '../../../use-load';
 import { Body, Button, Card, ErrorText, Field, Screen, shortDid, useTheme } from '../../../ui';
 
 export default function OrgHome() {
@@ -20,6 +22,17 @@ export default function OrgHome() {
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const base = session ? `/org/${orgParam(session.instance)}` : '';
+  const myRoles = useLoad((s, tok) => s.api.myRoles(tok), []);
+  const [credentials, setCredentials] = useState<{ held: number; revoked: number } | null>(null);
+  // Laptop-width browsers already have these sections in the sidebar.
+  const { width } = useWindowDimensions();
+  const hasSidebar = IS_WEB && width >= 900;
+
+  // Phone: keep this organization's membership credentials in the identity's own store.
+  useEffect(() => {
+    if (IS_WEB || !session) return;
+    void getDevice().then((d) => d.client.syncCredentials(session.instance)).then(setCredentials).catch(() => {});
+  }, [session]);
 
   const saveName = async () => {
     if (!session) return;
@@ -77,9 +90,31 @@ export default function OrgHome() {
           )}
         </Card>
       ) : null}
+      {credentials ? (
+        <Body muted style={{ fontSize: 13 }}>
+          {credentials.held} membership credential{credentials.held === 1 ? '' : 's'} from this organization kept with your identity on this phone
+          {credentials.revoked ? ` (${credentials.revoked} revoked)` : ''}.
+        </Body>
+      ) : null}
+      {myRoles.data?.roles.length ? (
+        <>
+          <Text style={{ color: t.fg, fontSize: 18, fontWeight: '600', marginTop: 8, marginBottom: 8 }}>Your roles</Text>
+          {myRoles.data.roles.map((r) => (
+            <Button key={r.assignmentId} kind="link"
+              label={`${r.name}${r.circleName ? ` · ${r.circleName}` : ''}${r.status === 'offered' ? ' — offered to you, tap to answer' : ''}`}
+              onPress={() => router.push(`${base}/role/${r.roleId}` as never)} />
+          ))}
+        </>
+      ) : null}
       <ErrorText error={actionError} />
-      <Button label="Members" kind="secondary" onPress={() => router.push(`${base}/members` as never)} />
-      <Button label={IS_WEB ? 'This browser' : 'Signed-in computers'} kind="secondary" onPress={() => router.push(`${base}/devices` as never)} />
+      {hasSidebar ? null : (
+        <>
+          <Button label="Teams & projects" kind="secondary" onPress={() => router.push(`${base}/groups` as never)} />
+          <Button label="Roles" kind="secondary" onPress={() => router.push(`${base}/roles` as never)} />
+          <Button label="Members" kind="secondary" onPress={() => router.push(`${base}/members` as never)} />
+          <Button label={IS_WEB ? 'This browser' : 'Signed-in computers'} kind="secondary" onPress={() => router.push(`${base}/devices` as never)} />
+        </>
+      )}
       {me?.isOrgAdmin ? (
         invite ? (
           <Card>

@@ -1,0 +1,384 @@
+/**
+ * Teams and projects ("circles").
+ *
+ * Informal: an app record; members are verified org members added by the
+ * circle's admins. Formal: additionally a VTC affiliated with the org VTN;
+ * members hold a VMC issued by it, revoked when they leave.
+ *
+ * Default permissions until Phase 6's governance rules replace them:
+ *   create informal circle ...... any member
+ *   formalize a circle .......... an org admin who is also an admin of the circle
+ *   manage members / details .... circle admins and org admins
+ */
+import { randomBytes } from 'node:crypto';
+import type pg from 'pg';
+import { signedStatement } from '@coactos/client-core/protocol';
+import type { Db } from '../db/pg.js';
+import type { TrustDb } from '../trust/trust-db.js';
+import { createCommunity } from '../trust/create-community.js';
+import { admitWithCredential, identityByUuid, removeWithRevocation } from '../trust/membership-credentials.js';
+import { IdentityError, verifyContextSignature } from '../identity/member-identity.js';
+import type { AuthedMember } from '../identity/member-service.js';
+
+export type CircleKind = 'team' | 'project';
+export type CircleStatus = 'planning' | 'active' | 'on_hold' | 'completed' | 'cancelled';
+
+export interface CircleSummary {
+  id: string;
+  name: string;
+  description: string;
+  kind: CircleKind;
+  teamType: 'functional' | 'project' | null;
+  status: CircleStatus;
+  startDate: string | null;
+  endDate: string | null;
+  parentId: string | null;
+  formality: 'informal' | 'formal';
+  vtcDid: string | null;
+  formalizedAt: Date | null;
+  memberCount: number;
+  youAreMember: boolean;
+  youAreAdmin: boolean;
+  archived: boolean;
+}
+
+export interface CircleMember {
+  did: string;
+  displayName: string;
+  isAdmin: boolean;
+  joinedAt: Date;
+}
+
+const KINDS = new Set(['team', 'project']);
+const STATUSES = new Set(['planning', 'active', 'on_hold', 'completed', 'cancelled']);
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** What the circle's founding admin signs to make it a formal group (a VTC). */
+export function formalizeNonce(nonce: string, circleId: string): string {
+  return `${nonce}:${circleId}`;
+}
+
+export class CircleService {
+  readonly #db: Db;
+  readonly #trust: TrustDb;
+  readonly #domain: string;
+  readonly #keySecret: string;
+
+  constructor(deps: { db: Db; trust: TrustDb; domain: string; communityKeySecret: string }) {
+    this.#db = deps.db;
+    this.#trust = deps.trust;
+    this.#domain = deps.domain;
+    this.#keySecret = deps.communityKeySecret;
+  }
+
+  // ── reading ─────────────────────────────────────────────────────────────
+
+  async list(m: AuthedMember, opts: { includeArchived?: boolean } = {}): Promise<{ circles: CircleSummary[] }> {
+    const r = await this.#db.query(
+      `SELECT c.*,
+              (SELECT count(*) FROM app.circle_members x WHERE x.circle_id = c.id)::int AS member_count,
+              me.identity_uuid IS NOT NULL AS you_are_member,
+              coalesce(me.is_admin, false) AS you_are_admin
+         FROM app.circles c
+         LEFT JOIN app.circle_members me ON me.circle_id = c.id AND me.identity_uuid = $1
+        WHERE $2 OR c.archived_at IS NULL
+        ORDER BY c.archived_at NULLS FIRST, lower(c.name)`,
+      [m.identityUuid, Boolean(opts.includeArchived)],
+    );
+    return { circles: r.rows.map(toSummary) };
+  }
+
+  async get(m: AuthedMember, id: string) {
+    const c = await this.#row(id);
+    const members = await this.#db.query(
+      `SELECT m.did, m.display_name, cm.is_admin, cm.joined_at
+         FROM app.circle_members cm JOIN app.members m USING (identity_uuid)
+        WHERE cm.circle_id = $1 ORDER BY cm.is_admin DESC, lower(m.display_name)`, [id],
+    );
+    const children = await this.#db.query('SELECT id, name, kind, formality FROM app.circles WHERE parent_circle_id = $1 AND archived_at IS NULL ORDER BY lower(name)', [id]);
+    const history = await this.#db.query(
+      `SELECT e.at, e.kind, e.detail, m.display_name AS actor
+         FROM app.circle_events e LEFT JOIN app.members m ON m.identity_uuid = e.actor
+        WHERE e.circle_id = $1 ORDER BY e.at DESC LIMIT 50`, [id],
+    );
+    const summary = toSummary({
+      ...c,
+      member_count: members.rowCount,
+      you_are_member: members.rows.some((x) => x.did === m.did),
+      you_are_admin: members.rows.some((x) => x.did === m.did && x.is_admin),
+    });
+    return {
+      circle: summary,
+      members: members.rows.map((x): CircleMember => ({ did: x.did, displayName: x.display_name, isAdmin: x.is_admin, joinedAt: x.joined_at })),
+      children: children.rows.map((x) => ({ id: x.id, name: x.name, kind: x.kind, formality: x.formality })),
+      history: history.rows.map((x) => ({ at: x.at, kind: x.kind, actor: x.actor, detail: x.detail })),
+    };
+  }
+
+  // ── writing ─────────────────────────────────────────────────────────────
+
+  async create(m: AuthedMember, body: {
+    name?: unknown; description?: unknown; kind?: unknown; teamType?: unknown; parentId?: unknown;
+    status?: unknown; startDate?: unknown; endDate?: unknown;
+  }) {
+    const name = cleanText(body.name, 'name', 1, 120);
+    const description = body.description === undefined ? '' : cleanText(body.description, 'description', 0, 4000);
+    const kind = String(body.kind ?? '');
+    if (!KINDS.has(kind)) throw new IdentityError('kind must be "team" or "project"');
+    const teamType = body.teamType === undefined || body.teamType === null ? null : String(body.teamType);
+    if (teamType !== null && teamType !== 'functional' && teamType !== 'project') throw new IdentityError('teamType must be "functional" or "project"');
+    const status = body.status === undefined ? 'active' : String(body.status);
+    if (!STATUSES.has(status)) throw new IdentityError('invalid status');
+    const startDate = optionalDate(body.startDate, 'startDate');
+    const endDate = optionalDate(body.endDate, 'endDate');
+    const parentId = typeof body.parentId === 'string' && body.parentId ? body.parentId : null;
+    if (parentId) {
+      const parent = await this.#row(parentId);
+      if (parent.archived_at) throw new IdentityError('The parent group is archived.', 409);
+    }
+
+    const id = randomBytes(9).toString('base64url');
+    const client = await this.#db.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(
+        `INSERT INTO app.circles (id, name, description, kind, team_type, status, start_date, end_date, parent_circle_id, created_by)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+        [id, name, description, kind, teamType, status, startDate, endDate, parentId, m.identityUuid],
+      );
+      await client.query('INSERT INTO app.circle_members (circle_id, identity_uuid, is_admin) VALUES ($1, $2, true)', [id, m.identityUuid]);
+      await event(client, id, m.identityUuid, 'created', { name, kind, parentId });
+      await client.query('COMMIT');
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw err;
+    } finally {
+      client.release();
+    }
+    return this.get(m, id);
+  }
+
+  async update(m: AuthedMember, id: string, body: { name?: unknown; description?: unknown; status?: unknown; startDate?: unknown; endDate?: unknown }) {
+    const c = await this.#row(id);
+    await this.#requireAdmin(m, id);
+    if (c.archived_at) throw new IdentityError('This group is archived.', 409);
+    const sets: string[] = [];
+    const vals: unknown[] = [];
+    const set = (col: string, v: unknown) => { vals.push(v); sets.push(`${col} = $${vals.length + 1}`); };
+    if (body.name !== undefined) set('name', cleanText(body.name, 'name', 1, 120));
+    if (body.description !== undefined) set('description', cleanText(body.description, 'description', 0, 4000));
+    if (body.status !== undefined) {
+      if (!STATUSES.has(String(body.status))) throw new IdentityError('invalid status');
+      set('status', String(body.status));
+    }
+    if (body.startDate !== undefined) set('start_date', optionalDate(body.startDate, 'startDate'));
+    if (body.endDate !== undefined) set('end_date', optionalDate(body.endDate, 'endDate'));
+    if (!sets.length) return this.get(m, id);
+    await this.#db.query(`UPDATE app.circles SET ${sets.join(', ')}, updated_at = now() WHERE id = $1`, [id, ...vals]);
+    await event(this.#db, id, m.identityUuid, 'updated', Object.fromEntries(Object.entries(body).filter(([, v]) => v !== undefined)));
+    return this.get(m, id);
+  }
+
+  async archive(m: AuthedMember, id: string) {
+    await this.#row(id);
+    await this.#requireAdmin(m, id);
+    await this.#db.query('UPDATE app.circles SET archived_at = now(), updated_at = now() WHERE id = $1 AND archived_at IS NULL', [id]);
+    await event(this.#db, id, m.identityUuid, 'archived', {});
+    return this.get(m, id);
+  }
+
+  async addMember(m: AuthedMember, id: string, body: { did?: unknown; isAdmin?: unknown }) {
+    const c = await this.#row(id);
+    await this.#requireAdmin(m, id);
+    if (c.archived_at) throw new IdentityError('This group is archived.', 409);
+    const target = await this.#orgMember(body.did);
+    const isAdmin = body.isAdmin === true;
+    const exists = await this.#db.query('SELECT 1 FROM app.circle_members WHERE circle_id = $1 AND identity_uuid = $2', [id, target.identity_uuid]);
+    if (exists.rowCount) throw new IdentityError(`${target.display_name} is already in this group.`, 409);
+    if (c.formality === 'formal') {
+      await this.#trust.ds.transaction(async (tx) => {
+        await admitWithCredential(tx, {
+          community: await identityByUuid(tx, c.vtc_identity_uuid),
+          member: await identityByUuid(tx, target.identity_uuid),
+          memberDid: target.did,
+          role: isAdmin ? 'admin' : 'member',
+          passphrase: this.#keySecret,
+        });
+      });
+    }
+    await this.#db.query('INSERT INTO app.circle_members (circle_id, identity_uuid, is_admin) VALUES ($1, $2, $3)', [id, target.identity_uuid, isAdmin]);
+    await event(this.#db, id, m.identityUuid, 'member_added', { did: target.did, name: target.display_name, isAdmin });
+    return this.get(m, id);
+  }
+
+  async removeMember(m: AuthedMember, id: string, did: string) {
+    const c = await this.#row(id);
+    const target = await this.#orgMember(did);
+    // Members may leave on their own; otherwise circle/org admins remove them.
+    if (target.identity_uuid !== m.identityUuid) await this.#requireAdmin(m, id);
+    const cm = (await this.#db.query('SELECT is_admin FROM app.circle_members WHERE circle_id = $1 AND identity_uuid = $2', [id, target.identity_uuid])).rows[0];
+    if (!cm) throw new IdentityError(`${target.display_name} is not in this group.`, 404);
+    if (cm.is_admin) {
+      const admins = (await this.#db.query('SELECT count(*)::int AS n FROM app.circle_members WHERE circle_id = $1 AND is_admin', [id])).rows[0].n;
+      if (admins <= 1) throw new IdentityError('A group needs at least one admin. Make someone else an admin first.', 409);
+    }
+    if (c.formality === 'formal') {
+      await this.#trust.ds.transaction(async (tx) => {
+        await removeWithRevocation(tx, {
+          community: await identityByUuid(tx, c.vtc_identity_uuid),
+          member: await identityByUuid(tx, target.identity_uuid),
+          reason: target.identity_uuid === m.identityUuid ? 'left the group' : 'removed from the group',
+        });
+      });
+    }
+    await this.#db.query('DELETE FROM app.circle_members WHERE circle_id = $1 AND identity_uuid = $2', [id, target.identity_uuid]);
+    await event(this.#db, id, m.identityUuid, 'member_removed', { did: target.did, name: target.display_name });
+    return { removed: true };
+  }
+
+  async setAdmin(m: AuthedMember, id: string, did: string, isAdmin: boolean) {
+    await this.#row(id);
+    await this.#requireAdmin(m, id);
+    const target = await this.#orgMember(did);
+    if (!isAdmin) {
+      const admins = (await this.#db.query('SELECT count(*)::int AS n FROM app.circle_members WHERE circle_id = $1 AND is_admin', [id])).rows[0].n;
+      if (admins <= 1) throw new IdentityError('A group needs at least one admin.', 409);
+    }
+    const r = await this.#db.query('UPDATE app.circle_members SET is_admin = $3 WHERE circle_id = $1 AND identity_uuid = $2', [id, target.identity_uuid, isAdmin]);
+    if (!r.rowCount) throw new IdentityError(`${target.display_name} is not in this group.`, 404);
+    await event(this.#db, id, m.identityUuid, isAdmin ? 'admin_granted' : 'admin_revoked', { did: target.did, name: target.display_name });
+    return this.get(m, id);
+  }
+
+  /**
+   * Make a circle formal: a VTC under the org VTN, founded by the signer, with
+   * VMCs issued to its current members. The signer proves intent with a
+   * `coactos-formalize/v1` statement signed by their CoActOS context key over a
+   * fresh challenge nonce bound to this circle.
+   */
+  async formalize(m: AuthedMember, id: string, body: { nonce?: unknown; signature?: unknown }) {
+    if (m.deviceId) throw new IdentityError('Making a group formal needs your phone.', 403);
+    if (!m.isOrgAdmin) throw new IdentityError('Only organization admins can make a group formal.', 403);
+    const c = await this.#row(id);
+    await this.#requireAdmin(m, id, { circleAdminOnly: true });
+    if (c.archived_at) throw new IdentityError('This group is archived.', 409);
+    if (c.formality === 'formal') throw new IdentityError('This group is already formal.', 409);
+    if (c.parent_circle_id) {
+      const parent = await this.#row(c.parent_circle_id);
+      if (parent.formality !== 'formal') {
+        throw new IdentityError('A formal group can only sit under the organization or another formal group. Make the parent formal first.', 409);
+      }
+    }
+    if (typeof body.nonce !== 'string') throw new IdentityError('nonce is required');
+
+    const used = await this.#db.query(
+      `UPDATE app.auth_challenges SET used_at = now()
+        WHERE nonce = $1 AND did = $2 AND used_at IS NULL AND expires_at > now() RETURNING nonce`, [body.nonce, m.did],
+    );
+    if (!used.rowCount) throw new IdentityError('That challenge is invalid or expired. Try again.', 401);
+    const ctx = (await this.#db.query(
+      'SELECT signing_public_key FROM app.member_contexts WHERE identity_uuid = $1 AND revoked_at IS NULL', [m.identityUuid],
+    )).rows[0];
+    if (!ctx) throw new IdentityError('Sign in again on your phone.', 401);
+    const statement = signedStatement('formalize', this.#domain, formalizeNonce(body.nonce, id), m.did);
+    verifyContextSignature(new Uint8Array(ctx.signing_public_key), statement, body.signature);
+
+    const org = (await this.#db.query('SELECT vtn_identity_uuid FROM app.instance WHERE id = 1')).rows[0];
+    const members = (await this.#db.query(
+      'SELECT cm.identity_uuid, cm.is_admin, m.did FROM app.circle_members cm JOIN app.members m USING (identity_uuid) WHERE cm.circle_id = $1', [id],
+    )).rows as Array<{ identity_uuid: string; is_admin: boolean; did: string }>;
+
+    const vtc = await this.#trust.ds.transaction(async (tx) => {
+      const vtn = await identityByUuid(tx, org.vtn_identity_uuid);
+      const founder = await identityByUuid(tx, m.identityUuid);
+      // Community names are unique in the trust DB; the id suffix keeps same-named groups apart.
+      const created = await createCommunity(tx, {
+        name: `${c.name} · ${id.slice(0, 6)}`,
+        kind: 'vtc',
+        adminIdentityIds: [founder.id],
+        parentCommunityId: vtn.id,
+        keyPassphrase: this.#keySecret,
+      });
+      for (const x of members) {
+        await admitWithCredential(tx, {
+          community: created.identity,
+          member: x.identity_uuid === m.identityUuid ? founder : await identityByUuid(tx, x.identity_uuid),
+          memberDid: x.did,
+          role: x.identity_uuid === m.identityUuid ? 'founding_admin' : x.is_admin ? 'admin' : 'member',
+          passphrase: this.#keySecret,
+        });
+      }
+      return created;
+    });
+
+    await this.#db.query(
+      `UPDATE app.circles SET formality = 'formal', vtc_identity_uuid = $2, vtc_did = $3, formalized_at = now(), updated_at = now() WHERE id = $1`,
+      [id, vtc.identity.uuid, vtc.did],
+    );
+    await event(this.#db, id, m.identityUuid, 'formalized', {
+      vtcDid: vtc.did, statement, signature: body.signature, membersCredentialed: members.length,
+    });
+    return this.get(m, id);
+  }
+
+  // ── helpers ─────────────────────────────────────────────────────────────
+
+  async #row(id: string) {
+    const r = await this.#db.query('SELECT * FROM app.circles WHERE id = $1', [id]);
+    if (!r.rowCount) throw new IdentityError('No such group.', 404);
+    return r.rows[0];
+  }
+
+  async #requireAdmin(m: AuthedMember, id: string, opts: { circleAdminOnly?: boolean } = {}) {
+    if (m.isOrgAdmin && !opts.circleAdminOnly) return;
+    const r = await this.#db.query('SELECT is_admin FROM app.circle_members WHERE circle_id = $1 AND identity_uuid = $2', [id, m.identityUuid]);
+    if (!r.rows[0]?.is_admin) throw new IdentityError('Only this group’s admins can do that.', 403);
+  }
+
+  async #orgMember(did: unknown) {
+    if (typeof did !== 'string') throw new IdentityError('did is required');
+    const r = await this.#db.query('SELECT identity_uuid, did, display_name FROM app.members WHERE did = $1', [did]);
+    if (!r.rowCount) throw new IdentityError('That person is not a member of this organization.', 404);
+    return r.rows[0] as { identity_uuid: string; did: string; display_name: string };
+  }
+}
+
+function toSummary(r: Record<string, any>): CircleSummary {
+  return {
+    id: r.id,
+    name: r.name,
+    description: r.description,
+    kind: r.kind,
+    teamType: r.team_type,
+    status: r.status,
+    startDate: r.start_date ? toIsoDate(r.start_date) : null,
+    endDate: r.end_date ? toIsoDate(r.end_date) : null,
+    parentId: r.parent_circle_id,
+    formality: r.formality,
+    vtcDid: r.vtc_did,
+    formalizedAt: r.formalized_at,
+    memberCount: Number(r.member_count ?? 0),
+    youAreMember: Boolean(r.you_are_member),
+    youAreAdmin: Boolean(r.you_are_admin),
+    archived: Boolean(r.archived_at),
+  };
+}
+
+const toIsoDate = (d: Date | string) => (typeof d === 'string' ? d.slice(0, 10) : d.toISOString().slice(0, 10));
+
+function cleanText(v: unknown, field: string, min: number, max: number): string {
+  const s = typeof v === 'string' ? v.trim() : '';
+  if (s.length < min || s.length > max) throw new IdentityError(`${field} must be ${min}–${max} characters.`);
+  return s;
+}
+
+function optionalDate(v: unknown, field: string): string | null {
+  if (v === undefined || v === null || v === '') return null;
+  if (typeof v !== 'string' || !DATE_RE.test(v)) throw new IdentityError(`${field} must be YYYY-MM-DD`);
+  return v;
+}
+
+async function event(q: { query: pg.Pool['query'] } | pg.PoolClient, circleId: string, actor: string, kind: string, detail: object) {
+  await q.query('INSERT INTO app.circle_events (circle_id, actor, kind, detail) VALUES ($1, $2, $3, $4)', [circleId, actor, kind, JSON.stringify(detail)]);
+}
+

@@ -58,6 +58,7 @@ export {
   type AppContextBundle,
   type SecretStore,
   type VtaSummary,
+  type HeldCredential,
 } from './identity/vta-layer.js';
 export { rotationKeyPair, rotationSeed, ROTATION_DERIVATION_SCHEME } from './identity/seed-keys.js';
 export { createScidVhFromSeed } from './identity/create-from-seed.js';

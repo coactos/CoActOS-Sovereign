@@ -107,3 +107,60 @@ export const styles = StyleSheet.create({
   button: { borderWidth: 1.5, borderRadius: 10, paddingVertical: 13, alignItems: 'center', marginTop: 8 },
   input: { borderWidth: 1, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 10, fontSize: 16 },
 });
+
+export function Badge({ label, tone = 'muted' }: { label: string; tone?: 'muted' | 'accent' | 'ok' | 'danger' }) {
+  const t = useTheme();
+  const color = tone === 'accent' ? t.accent : tone === 'ok' ? t.ok : tone === 'danger' ? t.danger : t.muted;
+  return (
+    <Text style={{ color, borderColor: color, borderWidth: 1, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 1, fontSize: 12, marginRight: 6, overflow: 'hidden' }}>
+      {label}
+    </Text>
+  );
+}
+
+export function Segmented<T extends string>({ label, value, options, onChange }: {
+  label: string; value: T; options: Array<[T, string]>; onChange: (v: T) => void;
+}) {
+  const t = useTheme();
+  return (
+    <View style={{ marginBottom: 12 }}>
+      <Text style={{ color: t.fg, fontWeight: '600', marginBottom: 4 }}>{label}</Text>
+      <View style={{ flexDirection: 'row', borderWidth: 1, borderColor: t.border, borderRadius: 8, overflow: 'hidden' }}>
+        {options.map(([v, text]) => (
+          <Pressable
+            key={v}
+            onPress={() => onChange(v)}
+            accessibilityRole="button"
+            accessibilityState={{ selected: v === value }}
+            style={{ flex: 1, paddingVertical: 10, alignItems: 'center', backgroundColor: v === value ? t.accent : 'transparent' }}
+          >
+            <Text style={{ color: v === value ? t.onAccent : t.fg, fontWeight: v === value ? '600' : '400' }}>{text}</Text>
+          </Pressable>
+        ))}
+      </View>
+    </View>
+  );
+}
+
+/** Tap-to-pick list of people (e.g. to add to a group or offer a role). */
+export function PersonPicker({ people, onPick, emptyText }: {
+  people: Array<{ did: string; displayName: string }>; onPick: (did: string) => void; emptyText: string;
+}) {
+  const t = useTheme();
+  if (!people.length) return <Text style={{ color: t.muted, marginVertical: 8 }}>{emptyText}</Text>;
+  return (
+    <View style={{ borderWidth: 1, borderColor: t.border, borderRadius: 8, marginVertical: 8 }}>
+      {people.map((p, i) => (
+        <Pressable key={p.did} onPress={() => onPick(p.did)} accessibilityRole="button"
+          style={{ padding: 12, borderTopWidth: i ? 0.5 : 0, borderColor: t.border }}>
+          <Text style={{ color: t.accent }}>{p.displayName}</Text>
+        </Pressable>
+      ))}
+    </View>
+  );
+}
+
+export function SectionTitle({ children }: { children: ReactNode }) {
+  const t = useTheme();
+  return <Text style={{ color: t.fg, fontSize: 18, fontWeight: '600', marginTop: 16, marginBottom: 8 }}>{children}</Text>;
+}

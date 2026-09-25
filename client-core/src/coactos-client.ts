@@ -122,6 +122,33 @@ export class CoactosClient {
     return api.approveLink(await this.accessToken(instance), sessionId, signature);
   }
 
+  /**
+   * Make a team/project formal (a VTC under the organization), signing the
+   * founding statement with this device's CoActOS key. Phone only.
+   */
+  async formalizeGroup(instance: string, circleId: string) {
+    const api = this.client(instance);
+    const bundle = await this.#context();
+    const ch = await api.challenge(bundle.vtaDid);
+    const signature = this.#sign(bundle, 'formalize', ch.domain, `${ch.nonce}:${circleId}`);
+    return api.formalizeCircle(await this.accessToken(instance), circleId, { nonce: ch.nonce, signature });
+  }
+
+  /**
+   * Copy the membership credentials this organization issued to the person
+   * into their own VTA-layer store (verified there), including revocations.
+   */
+  async syncCredentials(instance: string): Promise<{ held: number; revoked: number }> {
+    const api = this.client(instance);
+    const { credentials } = await api.myCredentials(await this.accessToken(instance));
+    let revoked = 0;
+    for (const c of credentials) {
+      await this.#agent.saveMembershipCredential(c.vc as never, c.revoked ? 'revoked' : 'issued');
+      if (c.revoked) revoked++;
+    }
+    return { held: credentials.length - revoked, revoked };
+  }
+
   forgetTokens(): void {
     this.#tokens.clear();
   }

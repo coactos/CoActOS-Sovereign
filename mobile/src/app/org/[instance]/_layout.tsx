@@ -44,6 +44,8 @@ function Sidebar({ instance }: { instance: string }) {
   const base = `/org/${orgParam(instance)}`;
   const items: Array<[string, string]> = [
     ['Home', base],
+    ['Teams & projects', `${base}/groups`],
+    ['Roles', `${base}/roles`],
     ['Members', `${base}/members`],
     ['This browser', `${base}/devices`],
   ];

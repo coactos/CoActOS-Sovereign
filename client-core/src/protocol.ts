@@ -6,7 +6,7 @@
 /** The app context CoActOS provisions on a person's VTA. */
 export const CONTEXT_ID = 'coactos';
 
-export type SignedPurpose = 'setup' | 'join' | 'login' | 'link';
+export type SignedPurpose = 'setup' | 'join' | 'login' | 'link' | 'formalize';
 
 /**
  * The exact text a device signs with its CoActOS context key. Binding the

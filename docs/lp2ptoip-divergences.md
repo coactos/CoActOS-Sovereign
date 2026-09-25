@@ -23,6 +23,7 @@ Status: **active** = in the code now; **planned** = designed, not yet built.
 | D12 | Bundled SQLite migrator for devices (ledger-compatible with `src/db/migrate.ts`, fixes UPSTREAM.md U2) | `vta-core/src/db/run-bundled-migrations.ts` | **active** | Async, filesystem-free migrator in `src/`; fix U2/U3 |
 | D13 | `createCommunity`: schema-15 `createVtc` step for step (did:peer:4, same rows; parity-tested) but keeps the community and C-DID secret keys, encrypted with the instance's `community_key_secret` (UPSTREAM.md U6) | `server/src/trust/create-community.ts` | **active** | Retire at the sync (lp2ptoip already stores community keys encrypted) |
 | D14 | Async, row-compatible rotation-log reader/writer for devices (upstream `RotationLogStore` is sync `node:sqlite`; UPSTREAM.md U5) | `vta-core/src/identity/rotation-log-rows.ts` | **active** | Async `RotationLogStore` over `DataSource` in `src/` |
+| D15 | Formal-group hierarchy kept in the app DB: every group VTC is affiliated directly with the org VTN, whatever its place in the tree (UPSTREAM.md U8) | `server/src/circles/circle-service.ts` | **active** | VTC-under-VTC affiliation upstream |
 
 ## Upstream requests (not divergences)
 

@@ -36,7 +36,7 @@ export default function MemberProfile() {
           <Text style={{ color: t.fg, fontSize: 12 }} selectable>{member.did}</Text>
         </Card>
       ) : null}
-      <Body muted>Roles, teams and projects will appear here once they arrive (Phase 5).</Body>
+      <Body muted>Teams, projects and roles for each person will appear on their profile in a later update.</Body>
     </Screen>
   );
 }

@@ -28,7 +28,9 @@ import * as didDocumentsRepo from '../../../src/db/repositories/did-documents-re
 import * as keysRepo from '../../../src/db/repositories/keys-repo.js';
 import * as credentialsRepo from '../../../src/db/repositories/credentials-repo.js';
 import { didToUuid } from '../../../src/db/uuid-helpers.js';
-import type { DtgCredentialVc } from '../../../src/services/dtg-credential.js';
+import { verifyDtgProof, type DtgCredentialVc } from '../../../src/services/dtg-credential.js';
+import { resolveDidPeer4 } from '../../../src/did/resolve.js';
+import { sha256 } from '../../../src/crypto/primitives.js';
 import { runBundledTrustMigrations } from '../db/run-bundled-migrations.js';
 import { deriveContextAgreementKey, deriveContextSigningKey } from '../context/derive.js';
 import { rotationKeyPair, ROTATION_DERIVATION_SCHEME } from './seed-keys.js';
@@ -61,11 +63,29 @@ export interface AppContextBundle {
   delegation: DtgCredentialVc;
 }
 
+/** A credential held in the person's own VTA-layer store. */
+export interface HeldCredential {
+  uuid: string;
+  kind: 'membership';
+  status: 'issued' | 'revoked';
+  issuerDid: string;
+  memberOf: string | null;
+  role: string | null;
+  receivedAt: number;
+  vc: DtgCredentialVc;
+}
+
 /** Implemented by this embedded layer now, and by the mobile agent app later. */
 export interface AgentHost {
   getVta(): Promise<VtaSummary | null>;
   rotationLog(): Promise<RotationLogEntry[]>;
   provisionContext(contextId: string): Promise<AppContextBundle>;
+  /**
+   * Keep a membership credential issued to this VTA (verified before storing).
+   * `status` updates an already-held credential (e.g. revoked by its issuer).
+   */
+  saveMembershipCredential(vc: DtgCredentialVc, status: 'issued' | 'revoked'): Promise<HeldCredential>;
+  listCredentials(): Promise<HeldCredential[]>;
 }
 
 const ROOT_SEED_KEY = 'vta.rootSeed';
@@ -242,6 +262,63 @@ export class EmbeddedVtaLayer implements AgentHost {
       });
     }
     return { contextId, vtaDid: vta.did, signingKeyPair, agreementKeyPair, delegation };
+  }
+
+  async saveMembershipCredential(vc: DtgCredentialVc, status: 'issued' | 'revoked'): Promise<HeldCredential> {
+    const self = await this.#self();
+    if (!self) throw new VtaLayerError('No VTA on this device.');
+    if (!Array.isArray(vc?.type) || !vc.type.includes('MembershipCredential')) throw new VtaLayerError('Not a membership credential.');
+    if ((vc.credentialSubject as { id?: string }).id !== self.did) throw new VtaLayerError('This credential was issued to someone else.');
+    if (typeof vc.issuer !== 'string' || !vc.issuer.startsWith('did:peer:4')) throw new VtaLayerError('Unsupported credential issuer.');
+    const issuerDoc = resolveDidPeer4(vc.issuer);
+    if (!verifyDtgProof(vc, extractEd25519PublicKey(issuerDoc))) throw new VtaLayerError('The credential’s signature does not verify.');
+
+    const json = JSON.stringify(vc);
+    const digest = Buffer.from(sha256(new TextEncoder().encode(json))).toString('hex');
+    const existing = await this.#db.get<{ id: number; status: string }>('SELECT id, status FROM credentials WHERE credential_digest = ?', digest);
+    if (existing) {
+      if (existing.status !== status && status === 'revoked') await credentialsRepo.updateStatus(this.#db, existing.id, 'revoked');
+    } else {
+      await this.#db.transaction(async (tx) => {
+        let issuer = await identitiesRepo.findByRealDid(tx, vc.issuer);
+        if (!issuer) {
+          const issuerUuid = didToUuid(vc.issuer);
+          const issuerId = await identitiesRepo.create(tx, { uuid: issuerUuid, realDid: vc.issuer, role: 'vtc', custody: 'remote', subjectKind: 'organization' });
+          await didDocumentsRepo.create(tx, { identityId: issuerId, identityUuid: issuerUuid, did: vc.issuer, method: 'did:peer:4', documentJson: JSON.stringify(issuerDoc), isPrimary: true });
+          issuer = await identitiesRepo.findById(tx, issuerId);
+        }
+        const subject = (vc.credentialSubject as Record<string, unknown>);
+        await credentialsRepo.create(tx, {
+          vcType: 'vmc',
+          issuerIdentityId: issuer!.id,
+          issuerIdentityUuid: issuer!.uuid,
+          subjectIdentityId: self.identityId,
+          subjectIdentityUuid: self.identityUuid,
+          w3cVcJson: json,
+          claim: JSON.stringify({ memberOf: subject.memberOf ?? null, membershipRole: subject.membershipRole ?? null }),
+          status,
+          validFrom: Math.floor(Date.parse(vc.validFrom) / 1000),
+          credentialDigest: digest,
+        });
+      });
+    }
+    return (await this.listCredentials()).find((c) => JSON.stringify(c.vc) === json)!;
+  }
+
+  async listCredentials(): Promise<HeldCredential[]> {
+    const self = await this.#self();
+    if (!self) return [];
+    const rows = await this.#db.all<{ uuid: string; status: string; w3c_vc_json: string; created_at: number | null }>(
+      "SELECT uuid, status, w3c_vc_json, created_at FROM credentials WHERE vc_type = 'vmc' AND subject_identity_id = ? ORDER BY id", self.identityId,
+    );
+    return rows.map((r) => {
+      const vc = JSON.parse(r.w3c_vc_json) as DtgCredentialVc;
+      const s = vc.credentialSubject as { memberOf?: string; membershipRole?: string };
+      return {
+        uuid: r.uuid, kind: 'membership' as const, status: r.status === 'revoked' ? 'revoked' as const : 'issued' as const,
+        issuerDid: vc.issuer, memberOf: s.memberOf ?? null, role: s.membershipRole ?? null, receivedAt: r.created_at ?? 0, vc,
+      };
+    });
   }
 
   async #currentDelegation(identityId: number, contextId: string, rootKeyVersion: number, now: number): Promise<DtgCredentialVc | null> {

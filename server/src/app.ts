@@ -10,6 +10,8 @@ import { SetupError, SetupService } from './setup/setup-service.js';
 import { configuredPage, setupPage } from './setup/setup-page.js';
 import { MemberService, type AuthedMember } from './identity/member-service.js';
 import { DeviceService } from './identity/device-service.js';
+import { CircleService } from './circles/circle-service.js';
+import { RoleService } from './roles/role-service.js';
 import { IdentityError, storedLog } from './identity/member-identity.js';
 import { RateLimiter } from './rate-limit.js';
 import { readSecret } from './secrets.js';
@@ -51,7 +53,13 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     domain: deps.domain,
     publicUrl: deps.publicUrl,
     sessionSecret: readSecret(deps.secretsDir, 'session_secret'),
+    communityKeySecret: readSecret(deps.secretsDir, 'community_key_secret'),
   });
+  const circles = new CircleService({
+    db: deps.db, trust: deps.trust, domain: deps.domain,
+    communityKeySecret: readSecret(deps.secretsDir, 'community_key_secret'),
+  });
+  const roles = new RoleService({ db: deps.db });
   // Per-IP limits on unauthenticated endpoints that do crypto or DB work.
   const authLimiter = new RateLimiter(deps.authRequestsPerMinute ?? 120, 60_000);
   const lookupLimiter = new RateLimiter(20, 60_000);
@@ -160,8 +168,48 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     members.createInvite(req.member!, req.body ?? {}));
   app.patch<{ Body: { displayName?: string } }>(`${API}/me`, { preHandler: requireMember }, async (req) =>
     members.updateProfile(req.member!, req.body ?? {}));
+  app.get(`${API}/me/credentials`, { preHandler: requireMember }, async (req) => members.myCredentials(req.member!));
   app.get<{ Params: { did: string } }>(`${API}/org/members/:did`, { preHandler: requireMember }, async (req) =>
     members.member(req.params.did));
+
+  // ── teams & projects ────────────────────────────────────────────────────
+  type Id = { Params: { id: string } };
+  app.get<{ Querystring: { archived?: string } }>(`${API}/circles`, { preHandler: requireMember }, async (req) =>
+    circles.list(req.member!, { includeArchived: req.query.archived === '1' }));
+  app.post<{ Body: Record<string, unknown> }>(`${API}/circles`, { preHandler: requireMember }, async (req) =>
+    circles.create(req.member!, req.body ?? {}));
+  app.get<Id>(`${API}/circles/:id`, { preHandler: requireMember }, async (req) => circles.get(req.member!, req.params.id));
+  app.patch<Id & { Body: Record<string, unknown> }>(`${API}/circles/:id`, { preHandler: requireMember }, async (req) =>
+    circles.update(req.member!, req.params.id, req.body ?? {}));
+  app.post<Id>(`${API}/circles/:id/archive`, { preHandler: requireMember }, async (req) => circles.archive(req.member!, req.params.id));
+  app.post<Id & { Body: Record<string, unknown> }>(`${API}/circles/:id/members`, { preHandler: requireMember }, async (req) =>
+    circles.addMember(req.member!, req.params.id, req.body ?? {}));
+  app.post<Id & { Body: { did?: string } }>(`${API}/circles/:id/members/remove`, { preHandler: requireMember }, async (req) =>
+    circles.removeMember(req.member!, req.params.id, String(req.body?.did ?? '')));
+  app.post<Id & { Body: { did?: string; isAdmin?: boolean } }>(`${API}/circles/:id/admins`, { preHandler: requireMember }, async (req) =>
+    circles.setAdmin(req.member!, req.params.id, String(req.body?.did ?? ''), req.body?.isAdmin === true));
+  app.post<Id & { Body: Record<string, unknown> }>(`${API}/circles/:id/formalize`, { preHandler: requireMember }, async (req) =>
+    circles.formalize(req.member!, req.params.id, req.body ?? {}));
+
+  // ── roles ───────────────────────────────────────────────────────────────
+  app.get<{ Querystring: { circleId?: string; archived?: string } }>(`${API}/roles`, { preHandler: requireMember }, async (req) =>
+    roles.list({ circleId: req.query.circleId === 'org' ? null : req.query.circleId, includeArchived: req.query.archived === '1' }));
+  app.post<{ Body: Record<string, unknown> }>(`${API}/roles`, { preHandler: requireMember }, async (req) => roles.create(req.member!, req.body ?? {}));
+  app.get(`${API}/me/roles`, { preHandler: requireMember }, async (req) => roles.mine(req.member!));
+  app.get<Id>(`${API}/roles/:id`, { preHandler: requireMember }, async (req) => roles.get(req.params.id));
+  app.patch<Id & { Body: Record<string, unknown> }>(`${API}/roles/:id`, { preHandler: requireMember }, async (req) =>
+    roles.update(req.member!, req.params.id, req.body ?? {}));
+  app.post<Id>(`${API}/roles/:id/archive`, { preHandler: requireMember }, async (req) => roles.archive(req.member!, req.params.id));
+  app.post<Id & { Body: { did?: string; note?: string } }>(`${API}/roles/:id/offers`, { preHandler: requireMember }, async (req) =>
+    roles.offer(req.member!, req.params.id, req.body ?? {}));
+  app.post<Id & { Body: { message?: string } }>(`${API}/roles/:id/interest`, { preHandler: requireMember }, async (req) =>
+    roles.expressInterest(req.member!, req.params.id, req.body ?? {}));
+  app.post<Id>(`${API}/role-assignments/:id/accept`, { preHandler: requireMember }, async (req) => roles.respond(req.member!, req.params.id, true));
+  app.post<Id>(`${API}/role-assignments/:id/decline`, { preHandler: requireMember }, async (req) => roles.respond(req.member!, req.params.id, false));
+  app.post<Id>(`${API}/role-assignments/:id/end`, { preHandler: requireMember }, async (req) => roles.end(req.member!, req.params.id));
+  app.post<Id>(`${API}/role-interests/:id/withdraw`, { preHandler: requireMember }, async (req) => roles.closeInterest(req.member!, req.params.id, 'withdraw'));
+  app.post<Id & { Body: { response?: string } }>(`${API}/role-interests/:id/decline`, { preHandler: requireMember }, async (req) =>
+    roles.closeInterest(req.member!, req.params.id, 'decline', req.body?.response ?? ''));
 
   // ── linked browsers ─────────────────────────────────────────────────────
   app.post<{ Body: { publicKey?: string; label?: string } }>(`${API}/link/sessions`, { preHandler: limit(authLimiter) }, async (req) =>

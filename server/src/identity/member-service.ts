@@ -15,7 +15,7 @@ import { buildCoactosLink, signedStatement } from '@coactos/client-core/protocol
 import type { Db } from '../db/pg.js';
 import type { TrustDb } from '../trust/trust-db.js';
 import * as identitiesRepo from '../../../src/db/repositories/identities-repo.js';
-import * as membershipsRepo from '../../../src/db/repositories/memberships-repo.js';
+import { admitWithCredential, isRevoked } from '../trust/membership-credentials.js';
 import {
   IdentityError,
   identityUuidOf,
@@ -39,6 +39,7 @@ export interface MemberServiceDeps {
   domain: string;
   publicUrl: string;
   sessionSecret: string;
+  communityKeySecret: string;
   devices: DeviceService;
 }
 
@@ -152,14 +153,7 @@ export class MemberService {
         const identity = await registerIdentity(tx, p, displayName, this.routingHandle(identityUuid));
         const vtn = await identitiesRepo.findByUuid(tx, org.vtn_identity_uuid);
         if (!vtn) throw new Error('org VTN missing from trust DB');
-        if (!(await membershipsRepo.findByPair(tx, identity.id, vtn.id))) {
-          const id = await membershipsRepo.create(tx, {
-            memberIdentityId: identity.id, memberIdentityUuid: identity.uuid,
-            communityIdentityId: vtn.id, communityIdentityUuid: vtn.uuid,
-            role: 'member', status: 'pending',
-          });
-          await membershipsRepo.approve(tx, id, null); // VMC issuance comes in Phase 5
-        }
+        await admitWithCredential(tx, { community: vtn, member: identity, memberDid: p.vta.did, role: 'member', passphrase: this.deps.communityKeySecret });
       });
 
       await client.query('INSERT INTO app.members (identity_uuid, did, display_name) VALUES ($1, $2, $3)', [identityUuid, p.vta.did, displayName]);
@@ -257,6 +251,20 @@ export class MemberService {
     const displayName = cleanName(body.displayName);
     await this.deps.db.query('UPDATE app.members SET display_name = $2 WHERE identity_uuid = $1', [m.identityUuid, displayName]);
     return this.me({ ...m, displayName });
+  }
+
+  /** The member's own membership credentials (org and groups), to keep on their device. */
+  async myCredentials(m: AuthedMember) {
+    const rows = await this.deps.trust.ds.all<{ id: number; uuid: string; w3c_vc_json: string; issuer_identity_uuid: string }>(
+      `SELECT c.id, c.uuid, c.w3c_vc_json, c.issuer_identity_uuid FROM credentials c
+         JOIN identities s ON s.id = c.subject_identity_id
+        WHERE s.uuid = ? AND c.vc_type = 'vmc' ORDER BY c.id`, m.identityUuid,
+    );
+    const out = [];
+    for (const r of rows) {
+      out.push({ uuid: r.uuid, communityIdentityUuid: r.issuer_identity_uuid, revoked: await isRevoked(this.deps.trust.ds, r.id), vc: JSON.parse(r.w3c_vc_json) });
+    }
+    return { credentials: out };
   }
 
   async member(did: string) {

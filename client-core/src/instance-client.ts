@@ -27,6 +27,71 @@ export interface Me {
   signedInWith: 'coactos-key' | 'linked-browser';
 }
 
+export interface CircleSummary {
+  id: string;
+  name: string;
+  description: string;
+  kind: 'team' | 'project';
+  teamType: 'functional' | 'project' | null;
+  status: 'planning' | 'active' | 'on_hold' | 'completed' | 'cancelled';
+  startDate: string | null;
+  endDate: string | null;
+  parentId: string | null;
+  formality: 'informal' | 'formal';
+  vtcDid: string | null;
+  formalizedAt: string | null;
+  memberCount: number;
+  youAreMember: boolean;
+  youAreAdmin: boolean;
+  archived: boolean;
+}
+
+export interface CircleDetail {
+  circle: CircleSummary;
+  members: Array<{ did: string; displayName: string; isAdmin: boolean; joinedAt: string }>;
+  children: Array<{ id: string; name: string; kind: 'team' | 'project'; formality: 'informal' | 'formal' }>;
+  history: Array<{ at: string; kind: string; actor: string | null; detail: Record<string, unknown> }>;
+}
+
+export interface NewCircle {
+  name: string;
+  description?: string;
+  kind: 'team' | 'project';
+  teamType?: 'functional' | 'project';
+  parentId?: string;
+  status?: CircleSummary['status'];
+  startDate?: string;
+  endDate?: string;
+}
+
+export interface RoleSummary {
+  id: string;
+  circleId: string | null;
+  circleName: string | null;
+  name: string;
+  purpose: string;
+  responsibilities: string[];
+  accountabilities: string[];
+  decisionRights: string;
+  holders: Array<{ did: string; displayName: string; since: string }>;
+  archived: boolean;
+}
+
+export interface RoleDetail {
+  role: RoleSummary;
+  assignments: Array<{ id: string; status: 'offered' | 'accepted' | 'declined' | 'ended'; did: string; displayName: string; offeredBy: string; offeredAt: string; respondedAt: string | null; endedAt: string | null; note: string }>;
+  interests: Array<{ id: string; status: 'open' | 'offered' | 'declined' | 'withdrawn'; did: string; displayName: string; message: string; response: string; createdAt: string }>;
+}
+
+export interface NewRole {
+  circleId?: string;
+  name: string;
+  purpose?: string;
+  responsibilities?: string[];
+  accountabilities?: string[];
+  decisionRights?: string;
+}
+
 export interface LinkSessionStatus {
   status: 'pending' | 'approved' | 'expired';
   label: string;
@@ -155,6 +220,102 @@ export class InstanceClient {
 
   updateProfile(token: string, body: { displayName: string }) {
     return this.#call<Me>('PATCH', '/api/v1/me', { token, body });
+  }
+
+  // ── teams & projects ──────────────────────────────────────────────────
+  circles(token: string, opts: { archived?: boolean } = {}) {
+    return this.#call<{ circles: CircleSummary[] }>('GET', `/api/v1/circles${opts.archived ? '?archived=1' : ''}`, { token });
+  }
+
+  circle(token: string, id: string) {
+    return this.#call<CircleDetail>('GET', `/api/v1/circles/${encodeURIComponent(id)}`, { token });
+  }
+
+  createCircle(token: string, body: NewCircle) {
+    return this.#call<CircleDetail>('POST', '/api/v1/circles', { token, body });
+  }
+
+  updateCircle(token: string, id: string, body: Partial<Pick<NewCircle, 'name' | 'description' | 'status' | 'startDate' | 'endDate'>>) {
+    return this.#call<CircleDetail>('PATCH', `/api/v1/circles/${encodeURIComponent(id)}`, { token, body });
+  }
+
+  archiveCircle(token: string, id: string) {
+    return this.#call<CircleDetail>('POST', `/api/v1/circles/${encodeURIComponent(id)}/archive`, { token, body: {} });
+  }
+
+  addCircleMember(token: string, id: string, did: string, isAdmin = false) {
+    return this.#call<CircleDetail>('POST', `/api/v1/circles/${encodeURIComponent(id)}/members`, { token, body: { did, isAdmin } });
+  }
+
+  removeCircleMember(token: string, id: string, did: string) {
+    return this.#call<{ removed: true }>('POST', `/api/v1/circles/${encodeURIComponent(id)}/members/remove`, { token, body: { did } });
+  }
+
+  setCircleAdmin(token: string, id: string, did: string, isAdmin: boolean) {
+    return this.#call<CircleDetail>('POST', `/api/v1/circles/${encodeURIComponent(id)}/admins`, { token, body: { did, isAdmin } });
+  }
+
+  formalizeCircle(token: string, id: string, body: { nonce: string; signature: string }) {
+    return this.#call<CircleDetail>('POST', `/api/v1/circles/${encodeURIComponent(id)}/formalize`, { token, body });
+  }
+
+  // ── roles ─────────────────────────────────────────────────────────────
+  /** `circleId`: a group's roles; 'org' for organization-wide roles; omitted for all. */
+  roles(token: string, opts: { circleId?: string; archived?: boolean } = {}) {
+    const q = new URLSearchParams();
+    if (opts.circleId) q.set('circleId', opts.circleId);
+    if (opts.archived) q.set('archived', '1');
+    return this.#call<{ roles: RoleSummary[] }>('GET', `/api/v1/roles${q.size ? `?${q}` : ''}`, { token });
+  }
+
+  role(token: string, id: string) {
+    return this.#call<RoleDetail>('GET', `/api/v1/roles/${encodeURIComponent(id)}`, { token });
+  }
+
+  createRole(token: string, body: NewRole) {
+    return this.#call<RoleDetail>('POST', '/api/v1/roles', { token, body });
+  }
+
+  updateRole(token: string, id: string, body: Partial<Omit<NewRole, 'circleId'>>) {
+    return this.#call<RoleDetail>('PATCH', `/api/v1/roles/${encodeURIComponent(id)}`, { token, body });
+  }
+
+  archiveRole(token: string, id: string) {
+    return this.#call<RoleDetail>('POST', `/api/v1/roles/${encodeURIComponent(id)}/archive`, { token, body: {} });
+  }
+
+  offerRole(token: string, id: string, did: string, note = '') {
+    return this.#call<RoleDetail>('POST', `/api/v1/roles/${encodeURIComponent(id)}/offers`, { token, body: { did, note } });
+  }
+
+  expressRoleInterest(token: string, id: string, message = '') {
+    return this.#call<RoleDetail>('POST', `/api/v1/roles/${encodeURIComponent(id)}/interest`, { token, body: { message } });
+  }
+
+  respondToRoleOffer(token: string, assignmentId: string, accept: boolean) {
+    return this.#call<RoleDetail>('POST', `/api/v1/role-assignments/${encodeURIComponent(assignmentId)}/${accept ? 'accept' : 'decline'}`, { token, body: {} });
+  }
+
+  endRoleAssignment(token: string, assignmentId: string) {
+    return this.#call<RoleDetail>('POST', `/api/v1/role-assignments/${encodeURIComponent(assignmentId)}/end`, { token, body: {} });
+  }
+
+  withdrawRoleInterest(token: string, interestId: string) {
+    return this.#call<RoleDetail>('POST', `/api/v1/role-interests/${encodeURIComponent(interestId)}/withdraw`, { token, body: {} });
+  }
+
+  declineRoleInterest(token: string, interestId: string, response = '') {
+    return this.#call<RoleDetail>('POST', `/api/v1/role-interests/${encodeURIComponent(interestId)}/decline`, { token, body: { response } });
+  }
+
+  myRoles(token: string) {
+    return this.#call<{ roles: Array<{ assignmentId: string; status: 'offered' | 'accepted'; roleId: string; name: string; circleId: string | null; circleName: string | null; offeredAt: string; respondedAt: string | null }> }>(
+      'GET', '/api/v1/me/roles', { token });
+  }
+
+  myCredentials(token: string) {
+    return this.#call<{ credentials: Array<{ uuid: string; communityIdentityUuid: string; revoked: boolean; vc: Record<string, any> }> }>(
+      'GET', '/api/v1/me/credentials', { token });
   }
 
   // ── linked browsers ───────────────────────────────────────────────────
