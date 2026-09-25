@@ -165,6 +165,12 @@ export class CoactosClient {
     return ceremony;
   }
 
+  /** Sign the version of an agreement that is waiting for this person's signature. */
+  async signAgreement(instance: string, agreementId: string) {
+    const { ceremonyId } = await this.client(instance).requestAgreementSignature(await this.accessToken(instance), agreementId);
+    return this.signRequest(instance, ceremonyId);
+  }
+
   /** Keep verified copies of a ceremony's signatures in the VTA's own store. */
   async keepCeremonySignatures(instance: string, ceremony: CeremonyView): Promise<number> {
     const api = this.client(instance);

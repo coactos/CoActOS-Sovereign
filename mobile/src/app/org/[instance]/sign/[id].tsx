@@ -11,11 +11,24 @@ import { useOrg } from '../../../../org-context';
 import { useLoad } from '../../../../use-load';
 import { IS_WEB } from '../../../../session';
 import { getDevice } from '../../../../device';
-import { Badge, Body, Button, Card, ErrorText, Screen, SectionTitle, useTheme } from '../../../../ui';
+import { Badge, Body, Button, Card, ErrorText, Markdown, Screen, SectionTitle, useTheme } from '../../../../ui';
 
 const INTENT_WORDS: Record<string, string> = {
-  assign: 'offers the role', accept: 'accepts the role', assent: 'agrees', 'attest-outcome': 'attests this is what was decided',
+  assign: 'offers the role', accept: 'accepts the role', assent: 'agrees to it', 'attest-outcome': 'attests this is what was decided',
 };
+
+function AgreementText({ a }: { a: Record<string, any> }) {
+  const t = useTheme();
+  return (
+    <Card>
+      <Text style={{ color: t.fg, fontSize: 17, fontWeight: '600' }}>You agree to: {a.title}</Text>
+      <Text style={{ color: t.muted, fontSize: 13, marginTop: 2 }}>
+        {a.organization?.name}{a.group ? ` · ${a.group.name}` : ''} · version {a.version}{a.changeNote ? ` · ${a.changeNote}` : ''}
+      </Text>
+      <View style={{ marginTop: 10 }}><Markdown text={a.content} /></View>
+    </Card>
+  );
+}
 
 function DecisionRecord({ a }: { a: Record<string, any> }) {
   const t = useTheme();
@@ -73,7 +86,8 @@ export default function Sign() {
   return (
     <Screen title={myTurn ? 'Review and sign' : 'Signatures'} onBack={() => router.back()}>
       {data.artifactType === 'role-assignment' ? <RoleAssignment a={a} intent={mySlot?.intent} />
-        : data.artifactType === 'decision-record' ? <DecisionRecord a={a} /> : (
+        : data.artifactType === 'decision-record' ? <DecisionRecord a={a} />
+        : data.artifactType === 'agreement' ? <AgreementText a={a} /> : (
         <Card><Text style={{ color: t.fg }} selectable>{JSON.stringify(a, null, 2)}</Text></Card>
       )}
 

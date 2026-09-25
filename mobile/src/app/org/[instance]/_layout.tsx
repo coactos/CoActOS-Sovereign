@@ -47,6 +47,7 @@ function Sidebar({ instance }: { instance: string }) {
     ['Decisions', `${base}/decisions`],
     ['Votes', `${base}/votes`],
     ['Tensions', `${base}/tensions`],
+    ['Agreements', `${base}/agreements`],
     ['Teams & projects', `${base}/groups`],
     ['Roles', `${base}/roles`],
     ['Members', `${base}/members`],

@@ -178,3 +178,30 @@ export function Checkbox({ label, checked, onChange }: { label: string; checked:
     </Pressable>
   );
 }
+
+/** Light markdown for agreement texts: # and ## headings, - bullets, numbered lines, **bold**. */
+export function Markdown({ text }: { text: string }) {
+  const t = useTheme();
+  const inline = (s: string, key: string) => s.split(/(\*\*[^*]+\*\*)/g).map((part, i) =>
+    part.startsWith('**') && part.endsWith('**')
+      ? <Text key={`${key}-${i}`} style={{ fontWeight: '700' }}>{part.slice(2, -2)}</Text>
+      : part);
+  return (
+    <View>
+      {text.split('\n').map((line, i) => {
+        const key = String(i);
+        if (!line.trim()) return <View key={key} style={{ height: 8 }} />;
+        const h = /^(#{1,3})\s+(.*)$/.exec(line);
+        if (h) {
+          const size = h[1].length === 1 ? 20 : h[1].length === 2 ? 17 : 15;
+          return <Text key={key} style={{ color: t.fg, fontSize: size, fontWeight: '700', marginTop: 6, marginBottom: 2 }}>{inline(h[2], key)}</Text>;
+        }
+        const b = /^\s*[-*]\s+(.*)$/.exec(line);
+        if (b) return <Text key={key} style={{ color: t.fg, fontSize: 15, lineHeight: 22, paddingLeft: 12 }}>•  {inline(b[1], key)}</Text>;
+        const n = /^\s*(\d+)\.\s+(.*)$/.exec(line);
+        if (n) return <Text key={key} style={{ color: t.fg, fontSize: 15, lineHeight: 22, paddingLeft: 12 }}>{n[1]}.  {inline(n[2], key)}</Text>;
+        return <Text key={key} style={{ color: t.fg, fontSize: 15, lineHeight: 22 }}>{inline(line, key)}</Text>;
+      })}
+    </View>
+  );
+}

@@ -17,6 +17,7 @@ import { SignatureService } from './signatures/signature-service.js';
 import { DecisionService } from './decisions/decision-service.js';
 import { VoteService } from './decisions/vote-service.js';
 import { TensionService } from './decisions/tension-service.js';
+import { AgreementService } from './agreements/agreement-service.js';
 import { IdentityError, storedLog } from './identity/member-identity.js';
 import { RateLimiter } from './rate-limit.js';
 import { readSecret } from './secrets.js';
@@ -69,7 +70,11 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   });
   const signatures = new SignatureService({ db: deps.db, trust: deps.trust });
   const roles = new RoleService({ db: deps.db, governance, signatures });
-  circles.onMemberRemoved = (circleId, who, by) => roles.endAllInGroup(circleId, who, by);
+  const agreements = new AgreementService({ db: deps.db, governance, signatures });
+  circles.onMemberRemoved = async (circleId, who, by) => {
+    await roles.endAllInGroup(circleId, who, by);
+    await agreements.recheckGroup(circleId);
+  };
   const decisions = new DecisionService({ db: deps.db, governance, signatures });
   const votes = new VoteService({ db: deps.db, governance });
   const tensions = new TensionService({ db: deps.db, governance, decisions });
@@ -262,6 +267,17 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.get<Id>(`${API}/tensions/:id`, auth, async (req) => tensions.get(req.member!, req.params.id));
   app.patch<Id & Body>(`${API}/tensions/:id`, auth, async (req) => tensions.update(req.member!, req.params.id, req.body ?? {}));
   app.post<Id & Body>(`${API}/tensions/:id/proposal`, auth, async (req) => tensions.toProposal(req.member!, req.params.id, req.body ?? {}));
+
+  app.get<Scope>(`${API}/agreements`, auth, async (req) => agreements.list(req.member!, { circleId: scopeOf(req.query) }));
+  app.get(`${API}/me/agreements-to-sign`, auth, async (req) => agreements.toSign(req.member!));
+  app.post<Body>(`${API}/agreements`, auth, async (req) => agreements.create(req.member!, req.body ?? {}));
+  app.get<Id>(`${API}/agreements/:id`, auth, async (req) => agreements.get(req.member!, req.params.id));
+  app.patch<Id & Body>(`${API}/agreements/:id/draft`, auth, async (req) => agreements.editDraft(req.member!, req.params.id, req.body ?? {}));
+  app.post<Id>(`${API}/agreements/:id/publish`, auth, async (req) => agreements.publish(req.member!, req.params.id));
+  app.post<Id>(`${API}/agreements/:id/new-version`, auth, async (req) => agreements.newVersion(req.member!, req.params.id));
+  app.post<Id>(`${API}/agreements/:id/retire`, auth, async (req) => agreements.retire(req.member!, req.params.id));
+  app.post<Id>(`${API}/agreements/:id/sign`, auth, async (req) => agreements.requestSignature(req.member!, req.params.id));
+  app.post<Id & Body>(`${API}/agreements/:id/withdraw-signature`, auth, async (req) => agreements.withdrawSignature(req.member!, req.params.id, req.body ?? {}));
 
   // Signing ceremonies: what waits for the member's signature, and signing it (on their phone).
   app.get(`${API}/me/signature-requests`, { preHandler: requireMember }, async (req) => signatures.pendingFor(req.member!));

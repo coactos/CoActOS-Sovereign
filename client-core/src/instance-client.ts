@@ -1,5 +1,6 @@
 /** Typed HTTP client for one CoActOS instance. Pure fetch; runs on devices and in Node. */
 import type { GovernedAction, RuleCondition, RuleSource } from './governance.js';
+import type { AgreementKind, RatifyThreshold, SignerScope } from './agreements.js';
 import type { DecisionType, Position, PositionKind, ProcessMode, VoteOption, VoteResults, VoteType } from './decisions.js';
 
 /** What the governance rules let the signed-in member do in a scope. */
@@ -198,6 +199,32 @@ export interface TensionSummary {
 
 export interface NewTension {
   circleId?: string | null; title: string; description?: string; kind?: string; visibility?: 'private' | 'group'; aboutDid?: string;
+}
+
+// ── agreements ─────────────────────────────────────────────────────────────
+
+export interface AgreementSummary {
+  id: string; circleId: string | null; circleName: string | null; kind: AgreementKind; title: string; retired: boolean;
+  activeVersion: number | null; pendingVersion: number | null; hasDraft: boolean; youNeedToSign: boolean;
+}
+
+export interface AgreementDetail {
+  agreement: {
+    id: string; circleId: string | null; circleName: string | null; kind: AgreementKind; signerScope: SignerScope; threshold: RatifyThreshold;
+    namedSigners: Person[]; retired: boolean; createdAt: string;
+  };
+  versions: Array<{
+    version: number; title: string; content: string; changeNote: string; status: 'draft' | 'pending' | 'active' | 'superseded' | 'retired';
+    publishedAt: string | null; ratifiedAt: string | null; artifactId: string | null; artifact: Record<string, any> | null;
+    signers: Array<Person & { status: 'signed' | 'withdrawn' | 'outstanding'; signedAt: string | null; ceremonyId: string | null; currentMember: boolean; ratifier: boolean }>;
+    ratification: { required: number; signed: number; needed: number; ratified: boolean } | null;
+  }>;
+  focusVersion: number | null;
+  you: { canManage: boolean; isSigner: boolean; needToSign: boolean; signature: { signedAt: string | null; ceremonyId: string } | null };
+}
+
+export interface NewAgreement {
+  circleId?: string | null; kind: AgreementKind; title: string; content: string; signerScope?: SignerScope; people?: string[]; threshold?: RatifyThreshold;
 }
 
 export interface RoleDetail {
@@ -541,6 +568,35 @@ export class InstanceClient {
   }
   decisionRecords(token: string, id: string) {
     return this.#call<{ recordsDigest: string; currentDigest: string; unchanged: boolean; records: Record<string, any>; record: Record<string, any> }>('GET', `/api/v1/decisions/${encodeURIComponent(id)}/records`, { token });
+  }
+
+  // ── agreements ──────────────────────────────────────────────────────────
+
+  agreements(token: string, opts: { circleId?: string | null } = {}) {
+    return this.#call<{ agreements: AgreementSummary[] }>('GET', `/api/v1/agreements${scopeQuery(opts)}`, { token });
+  }
+  agreementsToSign(token: string) {
+    return this.#call<{ agreements: AgreementSummary[] }>('GET', '/api/v1/me/agreements-to-sign', { token });
+  }
+  agreement(token: string, id: string) {
+    return this.#call<AgreementDetail>('GET', `/api/v1/agreements/${encodeURIComponent(id)}`, { token });
+  }
+  createAgreement(token: string, body: NewAgreement) {
+    return this.#call<AgreementDetail>('POST', '/api/v1/agreements', { token, body });
+  }
+  editAgreementDraft(token: string, id: string, body: Partial<Pick<NewAgreement, 'title' | 'content' | 'signerScope' | 'people' | 'threshold'>> & { changeNote?: string }) {
+    return this.#call<AgreementDetail>('PATCH', `/api/v1/agreements/${encodeURIComponent(id)}/draft`, { token, body });
+  }
+  /** publish | new-version | retire */
+  agreementAction(token: string, id: string, action: 'publish' | 'new-version' | 'retire') {
+    return this.#call<AgreementDetail>('POST', `/api/v1/agreements/${encodeURIComponent(id)}/${action}`, { token, body: {} });
+  }
+  /** Prepare this member's signature; sign the returned ceremony on the phone. */
+  requestAgreementSignature(token: string, id: string) {
+    return this.#call<{ ceremonyId: string; version: number }>('POST', `/api/v1/agreements/${encodeURIComponent(id)}/sign`, { token, body: {} });
+  }
+  withdrawAgreementSignature(token: string, id: string, reason = '') {
+    return this.#call<AgreementDetail>('POST', `/api/v1/agreements/${encodeURIComponent(id)}/withdraw-signature`, { token, body: { reason } });
   }
 
   // ── quick votes ─────────────────────────────────────────────────────────

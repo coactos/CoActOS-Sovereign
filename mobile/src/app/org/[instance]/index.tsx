@@ -24,6 +24,7 @@ export default function OrgHome() {
   const base = session ? `/org/${orgParam(session.instance)}` : '';
   const myRoles = useLoad((s, tok) => s.api.myRoles(tok), []);
   const toSign = useLoad((s, tok) => s.api.signatureRequests(tok), []);
+  const agreementsToSign = useLoad((s, tok) => s.api.agreementsToSign(tok), []);
   const [credentials, setCredentials] = useState<{ held: number; revoked: number } | null>(null);
   // Laptop-width browsers already have these sections in the sidebar.
   const { width } = useWindowDimensions();
@@ -106,6 +107,14 @@ export default function OrgHome() {
           ))}
         </Card>
       ) : null}
+      {agreementsToSign.data?.agreements.length ? (
+        <Card>
+          <Text style={{ color: t.fg, fontSize: 17, fontWeight: '600', marginBottom: 4 }}>Agreements for you to sign</Text>
+          {agreementsToSign.data.agreements.map((a) => (
+            <Button key={a.id} kind="link" label={`${a.title}${a.circleName ? ` · ${a.circleName}` : ''}`} onPress={() => router.push(`${base}/agreement/${a.id}` as never)} />
+          ))}
+        </Card>
+      ) : null}
       {myRoles.data?.roles.length ? (
         <>
           <Text style={{ color: t.fg, fontSize: 18, fontWeight: '600', marginTop: 8, marginBottom: 8 }}>Your roles</Text>
@@ -122,6 +131,7 @@ export default function OrgHome() {
           <Button label="Decisions" kind="secondary" onPress={() => router.push(`${base}/decisions` as never)} />
           <Button label="Quick votes" kind="secondary" onPress={() => router.push(`${base}/votes` as never)} />
           <Button label="Tensions" kind="secondary" onPress={() => router.push(`${base}/tensions` as never)} />
+          <Button label="Agreements" kind="secondary" onPress={() => router.push(`${base}/agreements` as never)} />
           <Button label="Teams & projects" kind="secondary" onPress={() => router.push(`${base}/groups` as never)} />
           <Button label="Roles" kind="secondary" onPress={() => router.push(`${base}/roles` as never)} />
           <Button label="Members" kind="secondary" onPress={() => router.push(`${base}/members` as never)} />
@@ -155,6 +165,7 @@ function requestLabel(r: { artifactType: string; intent: string; artifact: Recor
       ? `Offer ${r.artifact.role?.name} to ${r.artifact.assignee?.name}`
       : `Accept ${r.artifact.role?.name} (offered by ${r.artifact.assignedBy?.name})`;
   }
+  if (r.artifactType === 'agreement') return `Sign the agreement: ${r.artifact.title} (v${r.artifact.version})`;
   if (r.artifactType === 'decision-record') return `Sign the decision record: ${r.artifact.decision?.title}`;
   return `Sign: ${r.artifactType}`;
 }
