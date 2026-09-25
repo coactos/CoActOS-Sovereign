@@ -13,16 +13,14 @@ export default function Role() {
   const { me } = useOrg();
   const { data, error, act } = useLoad(async (s, tok) => {
     const detail = await s.api.role(tok, id);
-    const circle = detail.role.circleId ? await s.api.circle(tok, detail.role.circleId) : null;
-    const people = circle ? circle.members : (await s.api.members(tok)).members;
-    return { ...detail, circle, people };
+    const people = detail.role.circleId ? (await s.api.circle(tok, detail.role.circleId)).members : (await s.api.members(tok)).members;
+    return { ...detail, people };
   }, [id]);
   const [offering, setOffering] = useState(false);
   const [message, setMessage] = useState('');
 
   if (!data) return <Screen title="Role" onBack={() => router.back()}><ErrorText error={error} /></Screen>;
-  const { role, assignments, interests, circle } = data;
-  const canManage = Boolean(me?.isOrgAdmin) || Boolean(circle?.circle.youAreAdmin);
+  const { role, assignments, interests, can } = data;
   const mine = assignments.find((a) => a.did === me?.did && (a.status === 'offered' || a.status === 'accepted'));
   const myInterest = interests.find((i) => i.did === me?.did && i.status === 'open');
   const open = assignments.filter((a) => a.status === 'offered' || a.status === 'accepted');
@@ -61,7 +59,7 @@ export default function Role() {
         <View key={a.id} style={{ paddingVertical: 8, borderBottomWidth: 0.5, borderColor: t.border }}>
           <Text style={{ color: t.fg, fontSize: 16 }}>{a.displayName}{a.did === me?.did ? '  (you)' : ''}</Text>
           <Text style={{ color: t.muted, fontSize: 13 }}>since {new Date(a.respondedAt!).toLocaleDateString()}</Text>
-          {canManage || a.did === me?.did ? (
+          {can.assign || a.did === me?.did ? (
             <Button label={a.did === me?.did ? 'Step down' : 'End this assignment'} kind="link"
               onPress={() => void act((s, tok) => s.api.endRoleAssignment(tok, a.id))} />
           ) : null}
@@ -71,7 +69,7 @@ export default function Role() {
         <Text key={a.id} style={{ color: t.muted, marginTop: 6 }}>Offered to {a.displayName}, waiting for an answer</Text>
       ))}
 
-      {canManage && !role.archived ? (
+      {can.assign && !role.archived ? (
         offering ? (
           <>
             <PersonPicker people={offerable} emptyText="Everyone eligible already holds or has been offered this role."
@@ -96,7 +94,7 @@ export default function Role() {
         )
       ) : null}
 
-      {canManage && interests.some((i) => i.status === 'open') ? (
+      {can.assign && interests.some((i) => i.status === 'open') ? (
         <>
           <SectionTitle>Interested people</SectionTitle>
           {interests.filter((i) => i.status === 'open').map((i) => (
@@ -112,7 +110,7 @@ export default function Role() {
         </>
       ) : null}
 
-      {canManage && !role.archived ? (
+      {can.define && !role.archived ? (
         <Button label="Archive this role" kind="link" onPress={() => void act((s, tok) => s.api.archiveRole(tok, id))} />
       ) : null}
     </Screen>

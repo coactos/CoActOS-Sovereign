@@ -1,4 +1,19 @@
 /** Typed HTTP client for one CoActOS instance. Pure fetch; runs on devices and in Node. */
+import type { GovernedAction, RuleCondition, RuleSource } from './governance.js';
+
+/** What the governance rules let the signed-in member do in a scope. */
+export type Permissions = Record<GovernedAction, boolean>;
+
+export interface GovernanceView {
+  group: { id: string; name: string } | null;
+  canEdit: boolean;
+  rules: Array<{
+    action: GovernedAction; label: string; description: string; orgOnly: boolean; inGroup: boolean;
+    condition: RuleCondition; summary: string; source: RuleSource; setHere: boolean; allowedForYou: boolean;
+  }>;
+  roles: Array<{ id: string; name: string; groupName: string | null }>;
+  history: Array<{ at: string; action: GovernedAction; label: string; actor: string; from: string | null; to: string | null }>;
+}
 
 export class InstanceError extends Error {
   readonly status: number;
@@ -25,6 +40,7 @@ export interface Me {
   joinedAt: string;
   org: { name: string; vtnDid: string; domain: string };
   signedInWith: 'coactos-key' | 'linked-browser';
+  can: Permissions;
 }
 
 export interface CircleSummary {
@@ -51,6 +67,7 @@ export interface CircleDetail {
   members: Array<{ did: string; displayName: string; isAdmin: boolean; joinedAt: string }>;
   children: Array<{ id: string; name: string; kind: 'team' | 'project'; formality: 'informal' | 'formal' }>;
   history: Array<{ at: string; kind: string; actor: string | null; detail: Record<string, unknown> }>;
+  can: Permissions;
 }
 
 export interface NewCircle {
@@ -81,6 +98,7 @@ export interface RoleDetail {
   role: RoleSummary;
   assignments: Array<{ id: string; status: 'offered' | 'accepted' | 'declined' | 'ended'; did: string; displayName: string; offeredBy: string; offeredAt: string; respondedAt: string | null; endedAt: string | null; note: string }>;
   interests: Array<{ id: string; status: 'open' | 'offered' | 'declined' | 'withdrawn'; did: string; displayName: string; message: string; response: string; createdAt: string }>;
+  can: { define: boolean; assign: boolean };
 }
 
 export interface NewRole {
@@ -145,7 +163,7 @@ export class InstanceClient {
     this.#fetch = fetchImpl;
   }
 
-  async #call<T>(method: 'GET' | 'POST' | 'PATCH', path: string, opts: { body?: unknown; token?: string } = {}): Promise<T> {
+  async #call<T>(method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE', path: string, opts: { body?: unknown; token?: string } = {}): Promise<T> {
     let res: Response;
     try {
       res = await this.#fetch(`${this.baseUrl}${path}`, {
@@ -342,6 +360,20 @@ export class InstanceClient {
 
   createInvite(token: string, opts: { maxUses?: number; expiresInDays?: number } = {}) {
     return this.#call<InviteCreated>('POST', '/api/v1/invites', { token, body: opts });
+  }
+
+  // ── governance rules (groupId null = the organization) ──────────────────
+
+  governance(token: string, groupId: string | null = null) {
+    return this.#call<GovernanceView>('GET', groupId ? `/api/v1/circles/${encodeURIComponent(groupId)}/governance` : '/api/v1/governance', { token });
+  }
+
+  /** Set this scope's rule, or pass `null` to go back to the inherited one. */
+  setRule(token: string, groupId: string | null, action: GovernedAction, condition: RuleCondition | null) {
+    const path = `${groupId ? `/api/v1/circles/${encodeURIComponent(groupId)}` : '/api/v1'}/governance/rules/${encodeURIComponent(action)}`;
+    return condition
+      ? this.#call<GovernanceView>('PUT', path, { token, body: { condition } })
+      : this.#call<GovernanceView>('DELETE', path, { token });
   }
 
   // ── identity resolution (the instance as a did:scid:vh anchor) ─────────

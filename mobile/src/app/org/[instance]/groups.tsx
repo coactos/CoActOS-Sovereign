@@ -3,6 +3,7 @@ import type { ReactElement } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import type { CircleSummary } from '@coactos/client-core';
+import { useOrg } from '../../../org-context';
 import { useLoad } from '../../../use-load';
 import { orgParam } from '../../../session';
 import { Badge, Body, Button, ErrorText, Screen, SectionTitle, useTheme } from '../../../ui';
@@ -10,6 +11,7 @@ import { Badge, Body, Button, ErrorText, Screen, SectionTitle, useTheme } from '
 export default function Groups() {
   const t = useTheme();
   const router = useRouter();
+  const { me } = useOrg();
   const { data, error, session } = useLoad((s, tok) => s.api.circles(tok), []);
   const base = session ? `/org/${orgParam(session.instance)}` : '';
   const circles = data?.circles ?? [];
@@ -37,7 +39,7 @@ export default function Groups() {
   return (
     <Screen title="Teams & projects" onBack={() => router.back()}>
       <ErrorText error={error} />
-      <Button label="New team or project" onPress={() => router.push(`${base}/new-group` as never)} />
+      {me?.can['group.create'] ? <Button label="New team or project" onPress={() => router.push(`${base}/new-group` as never)} /> : null}
       <SectionTitle>All groups</SectionTitle>
       {data && !circles.length ? <Body muted>No teams or projects yet.</Body> : null}
       {byParent(null).map((c) => row(c, 0))}

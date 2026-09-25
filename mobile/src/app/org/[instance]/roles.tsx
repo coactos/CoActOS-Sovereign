@@ -19,7 +19,7 @@ export default function Roles() {
   return (
     <Screen title="Roles" onBack={() => router.back()}>
       <ErrorText error={error} />
-      {me?.isOrgAdmin ? <Button label="Define an organization-wide role" kind="secondary" onPress={() => router.push(`${base}/new-role` as never)} /> : null}
+      {me?.can['role.define'] ? <Button label="Define an organization-wide role" kind="secondary" onPress={() => router.push(`${base}/new-role` as never)} /> : null}
       {data && !roles.length ? <Body muted>No roles yet. Define them inside a team or project.</Body> : null}
       {groups.map((g) => (
         <Fragment key={g || 'org'}>

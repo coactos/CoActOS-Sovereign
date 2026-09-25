@@ -47,6 +47,7 @@ function Sidebar({ instance }: { instance: string }) {
     ['Teams & projects', `${base}/groups`],
     ['Roles', `${base}/roles`],
     ['Members', `${base}/members`],
+    ['Rules', `${base}/rules`],
     ['This browser', `${base}/devices`],
   ];
   const active = (href: string) => (href === base ? pathname === base : pathname.startsWith(href));

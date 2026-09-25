@@ -5,10 +5,10 @@
  * circle's admins. Formal: additionally a VTC affiliated with the org VTN;
  * members hold a VMC issued by it, revoked when they leave.
  *
- * Default permissions until Phase 6's governance rules replace them:
- *   create informal circle ...... any member
- *   formalize a circle .......... an org admin who is also an admin of the circle
- *   manage members / details .... circle admins and org admins
+ * Who may do what is decided by the governance rules (GovernanceService):
+ * group.create / edit / members / admins / formalize. Fixed regardless of
+ * rules: anyone may leave; a group keeps at least one admin; making a group
+ * formal is signed on the phone and needs a formal (or no) parent.
  */
 import { randomBytes } from 'node:crypto';
 import type pg from 'pg';
@@ -19,6 +19,7 @@ import { createCommunity } from '../trust/create-community.js';
 import { admitWithCredential, identityByUuid, removeWithRevocation } from '../trust/membership-credentials.js';
 import { IdentityError, verifyContextSignature } from '../identity/member-identity.js';
 import type { AuthedMember } from '../identity/member-service.js';
+import type { GovernanceService, Permissions } from '../governance/governance-service.js';
 
 export type CircleKind = 'team' | 'project';
 export type CircleStatus = 'planning' | 'active' | 'on_hold' | 'completed' | 'cancelled';
@@ -63,9 +64,11 @@ export class CircleService {
   readonly #trust: TrustDb;
   readonly #domain: string;
   readonly #keySecret: string;
+  readonly #gov: GovernanceService;
 
-  constructor(deps: { db: Db; trust: TrustDb; domain: string; communityKeySecret: string }) {
+  constructor(deps: { db: Db; trust: TrustDb; domain: string; communityKeySecret: string; governance: GovernanceService }) {
     this.#db = deps.db;
+    this.#gov = deps.governance;
     this.#trust = deps.trust;
     this.#domain = deps.domain;
     this.#keySecret = deps.communityKeySecret;
@@ -88,7 +91,10 @@ export class CircleService {
     return { circles: r.rows.map(toSummary) };
   }
 
-  async get(m: AuthedMember, id: string) {
+  async get(m: AuthedMember, id: string): Promise<{
+    circle: CircleSummary; members: CircleMember[]; children: Array<{ id: string; name: string; kind: CircleKind; formality: string }>;
+    history: Array<{ at: Date; kind: string; actor: string | null; detail: unknown }>; can: Permissions;
+  }> {
     const c = await this.#row(id);
     const members = await this.#db.query(
       `SELECT m.did, m.display_name, cm.is_admin, cm.joined_at
@@ -112,6 +118,7 @@ export class CircleService {
       members: members.rows.map((x): CircleMember => ({ did: x.did, displayName: x.display_name, isAdmin: x.is_admin, joinedAt: x.joined_at })),
       children: children.rows.map((x) => ({ id: x.id, name: x.name, kind: x.kind, formality: x.formality })),
       history: history.rows.map((x) => ({ at: x.at, kind: x.kind, actor: x.actor, detail: x.detail })),
+      can: await this.#gov.permissions(m, id),
     };
   }
 
@@ -132,6 +139,7 @@ export class CircleService {
     const startDate = optionalDate(body.startDate, 'startDate');
     const endDate = optionalDate(body.endDate, 'endDate');
     const parentId = typeof body.parentId === 'string' && body.parentId ? body.parentId : null;
+    await this.#gov.require(m, 'group.create', parentId);
     if (parentId) {
       const parent = await this.#row(parentId);
       if (parent.archived_at) throw new IdentityError('The parent group is archived.', 409);
@@ -160,7 +168,7 @@ export class CircleService {
 
   async update(m: AuthedMember, id: string, body: { name?: unknown; description?: unknown; status?: unknown; startDate?: unknown; endDate?: unknown }) {
     const c = await this.#row(id);
-    await this.#requireAdmin(m, id);
+    await this.#gov.require(m, 'group.edit', id);
     if (c.archived_at) throw new IdentityError('This group is archived.', 409);
     const sets: string[] = [];
     const vals: unknown[] = [];
@@ -181,7 +189,7 @@ export class CircleService {
 
   async archive(m: AuthedMember, id: string) {
     await this.#row(id);
-    await this.#requireAdmin(m, id);
+    await this.#gov.require(m, 'group.edit', id);
     await this.#db.query('UPDATE app.circles SET archived_at = now(), updated_at = now() WHERE id = $1 AND archived_at IS NULL', [id]);
     await event(this.#db, id, m.identityUuid, 'archived', {});
     return this.get(m, id);
@@ -189,7 +197,8 @@ export class CircleService {
 
   async addMember(m: AuthedMember, id: string, body: { did?: unknown; isAdmin?: unknown }) {
     const c = await this.#row(id);
-    await this.#requireAdmin(m, id);
+    await this.#gov.require(m, 'group.members', id);
+    if (body.isAdmin === true) await this.#gov.require(m, 'group.admins', id);
     if (c.archived_at) throw new IdentityError('This group is archived.', 409);
     const target = await this.#orgMember(body.did);
     const isAdmin = body.isAdmin === true;
@@ -214,8 +223,8 @@ export class CircleService {
   async removeMember(m: AuthedMember, id: string, did: string) {
     const c = await this.#row(id);
     const target = await this.#orgMember(did);
-    // Members may leave on their own; otherwise circle/org admins remove them.
-    if (target.identity_uuid !== m.identityUuid) await this.#requireAdmin(m, id);
+    // Members may always leave on their own; removing others follows the rules.
+    if (target.identity_uuid !== m.identityUuid) await this.#gov.require(m, 'group.members', id);
     const cm = (await this.#db.query('SELECT is_admin FROM app.circle_members WHERE circle_id = $1 AND identity_uuid = $2', [id, target.identity_uuid])).rows[0];
     if (!cm) throw new IdentityError(`${target.display_name} is not in this group.`, 404);
     if (cm.is_admin) {
@@ -238,7 +247,7 @@ export class CircleService {
 
   async setAdmin(m: AuthedMember, id: string, did: string, isAdmin: boolean) {
     await this.#row(id);
-    await this.#requireAdmin(m, id);
+    await this.#gov.require(m, 'group.admins', id);
     const target = await this.#orgMember(did);
     if (!isAdmin) {
       const admins = (await this.#db.query('SELECT count(*)::int AS n FROM app.circle_members WHERE circle_id = $1 AND is_admin', [id])).rows[0].n;
@@ -258,9 +267,8 @@ export class CircleService {
    */
   async formalize(m: AuthedMember, id: string, body: { nonce?: unknown; signature?: unknown }) {
     if (m.deviceId) throw new IdentityError('Making a group formal needs your phone.', 403);
-    if (!m.isOrgAdmin) throw new IdentityError('Only organization admins can make a group formal.', 403);
     const c = await this.#row(id);
-    await this.#requireAdmin(m, id, { circleAdminOnly: true });
+    await this.#gov.require(m, 'group.formalize', id);
     if (c.archived_at) throw new IdentityError('This group is archived.', 409);
     if (c.formality === 'formal') throw new IdentityError('This group is already formal.', 409);
     if (c.parent_circle_id) {
@@ -327,12 +335,6 @@ export class CircleService {
     const r = await this.#db.query('SELECT * FROM app.circles WHERE id = $1', [id]);
     if (!r.rowCount) throw new IdentityError('No such group.', 404);
     return r.rows[0];
-  }
-
-  async #requireAdmin(m: AuthedMember, id: string, opts: { circleAdminOnly?: boolean } = {}) {
-    if (m.isOrgAdmin && !opts.circleAdminOnly) return;
-    const r = await this.#db.query('SELECT is_admin FROM app.circle_members WHERE circle_id = $1 AND identity_uuid = $2', [id, m.identityUuid]);
-    if (!r.rows[0]?.is_admin) throw new IdentityError('Only this group’s admins can do that.', 403);
   }
 
   async #orgMember(did: unknown) {

@@ -29,6 +29,7 @@ import {
 import { issueAccessToken, verifyAccessToken, type AccessClaims } from './tokens.js';
 import { DelegationError } from '@coactos/vta-core';
 import type { DeviceService } from './device-service.js';
+import type { GovernanceService } from '../governance/governance-service.js';
 
 const CHALLENGE_TTL_S = 5 * 60;
 const sha256hex = (s: string) => createHash('sha256').update(s).digest('hex');
@@ -41,6 +42,7 @@ export interface MemberServiceDeps {
   sessionSecret: string;
   communityKeySecret: string;
   devices: DeviceService;
+  governance: GovernanceService;
 }
 
 export interface AuthedMember {
@@ -96,7 +98,7 @@ export class MemberService {
   // ── invites ─────────────────────────────────────────────────────────────
 
   async createInvite(admin: AuthedMember, opts: { maxUses?: unknown; expiresInDays?: unknown }) {
-    if (!admin.isOrgAdmin) throw new IdentityError('Only organization admins can invite people.', 403);
+    await this.deps.governance.require(admin, 'org.invite', null);
     const maxUses = opts.maxUses === undefined ? 1 : Number(opts.maxUses);
     const days = opts.expiresInDays === undefined ? 7 : Number(opts.expiresInDays);
     if (!Number.isInteger(maxUses) || maxUses < 1 || maxUses > 500) throw new IdentityError('maxUses must be 1–500');
@@ -244,6 +246,8 @@ export class MemberService {
       did: m.did, displayName: m.displayName, isOrgAdmin: m.isOrgAdmin, joinedAt: joined.joined_at,
       org: { name: org.org_name, vtnDid: org.vtn_did, domain: org.domain },
       signedInWith: m.deviceId ? 'linked-browser' : 'coactos-key',
+      /** What the governance rules let this member do at organization level. */
+      can: await this.deps.governance.permissions(m, null),
     };
   }
 

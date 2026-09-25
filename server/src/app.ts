@@ -12,6 +12,7 @@ import { MemberService, type AuthedMember } from './identity/member-service.js';
 import { DeviceService } from './identity/device-service.js';
 import { CircleService } from './circles/circle-service.js';
 import { RoleService } from './roles/role-service.js';
+import { GovernanceService } from './governance/governance-service.js';
 import { IdentityError, storedLog } from './identity/member-identity.js';
 import { RateLimiter } from './rate-limit.js';
 import { readSecret } from './secrets.js';
@@ -46,8 +47,10 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const app = Fastify({ logger: deps.logger ?? false, trustProxy: true, bodyLimit: 256 * 1024 });
   const setup = new SetupService(deps);
   const devices = new DeviceService({ db: deps.db, domain: deps.domain, publicUrl: deps.publicUrl });
+  const governance = new GovernanceService({ db: deps.db });
   const members = new MemberService({
     devices,
+    governance,
     db: deps.db,
     trust: deps.trust,
     domain: deps.domain,
@@ -58,8 +61,9 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const circles = new CircleService({
     db: deps.db, trust: deps.trust, domain: deps.domain,
     communityKeySecret: readSecret(deps.secretsDir, 'community_key_secret'),
+    governance,
   });
-  const roles = new RoleService({ db: deps.db });
+  const roles = new RoleService({ db: deps.db, governance });
   // Per-IP limits on unauthenticated endpoints that do crypto or DB work.
   const authLimiter = new RateLimiter(deps.authRequestsPerMinute ?? 120, 60_000);
   const lookupLimiter = new RateLimiter(20, 60_000);
@@ -196,7 +200,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     roles.list({ circleId: req.query.circleId === 'org' ? null : req.query.circleId, includeArchived: req.query.archived === '1' }));
   app.post<{ Body: Record<string, unknown> }>(`${API}/roles`, { preHandler: requireMember }, async (req) => roles.create(req.member!, req.body ?? {}));
   app.get(`${API}/me/roles`, { preHandler: requireMember }, async (req) => roles.mine(req.member!));
-  app.get<Id>(`${API}/roles/:id`, { preHandler: requireMember }, async (req) => roles.get(req.params.id));
+  app.get<Id>(`${API}/roles/:id`, { preHandler: requireMember }, async (req) => roles.get(req.member!, req.params.id));
   app.patch<Id & { Body: Record<string, unknown> }>(`${API}/roles/:id`, { preHandler: requireMember }, async (req) =>
     roles.update(req.member!, req.params.id, req.body ?? {}));
   app.post<Id>(`${API}/roles/:id/archive`, { preHandler: requireMember }, async (req) => roles.archive(req.member!, req.params.id));
@@ -210,6 +214,19 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.post<Id>(`${API}/role-interests/:id/withdraw`, { preHandler: requireMember }, async (req) => roles.closeInterest(req.member!, req.params.id, 'withdraw'));
   app.post<Id & { Body: { response?: string } }>(`${API}/role-interests/:id/decline`, { preHandler: requireMember }, async (req) =>
     roles.closeInterest(req.member!, req.params.id, 'decline', req.body?.response ?? ''));
+
+  // Governance rules: the organization's, and each group's overrides.
+  type RuleBody = { Body: { condition?: unknown } };
+  app.get(`${API}/governance`, { preHandler: requireMember }, async (req) => governance.view(req.member!, null));
+  app.put<{ Params: { action: string } } & RuleBody>(`${API}/governance/rules/:action`, { preHandler: requireMember }, async (req) =>
+    governance.setRule(req.member!, null, req.params.action, req.body?.condition ?? null));
+  app.delete<{ Params: { action: string } }>(`${API}/governance/rules/:action`, { preHandler: requireMember }, async (req) =>
+    governance.setRule(req.member!, null, req.params.action, null));
+  app.get<Id>(`${API}/circles/:id/governance`, { preHandler: requireMember }, async (req) => governance.view(req.member!, req.params.id));
+  app.put<{ Params: { id: string; action: string } } & RuleBody>(`${API}/circles/:id/governance/rules/:action`, { preHandler: requireMember }, async (req) =>
+    governance.setRule(req.member!, req.params.id, req.params.action, req.body?.condition ?? null));
+  app.delete<{ Params: { id: string; action: string } }>(`${API}/circles/:id/governance/rules/:action`, { preHandler: requireMember }, async (req) =>
+    governance.setRule(req.member!, req.params.id, req.params.action, null));
 
   // ── linked browsers ─────────────────────────────────────────────────────
   app.post<{ Body: { publicKey?: string; label?: string } }>(`${API}/link/sessions`, { preHandler: limit(authLimiter) }, async (req) =>

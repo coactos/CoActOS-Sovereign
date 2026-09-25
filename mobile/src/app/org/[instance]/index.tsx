@@ -113,9 +113,10 @@ export default function OrgHome() {
           <Button label="Roles" kind="secondary" onPress={() => router.push(`${base}/roles` as never)} />
           <Button label="Members" kind="secondary" onPress={() => router.push(`${base}/members` as never)} />
           <Button label={IS_WEB ? 'This browser' : 'Signed-in computers'} kind="secondary" onPress={() => router.push(`${base}/devices` as never)} />
+          <Button label="Rules" kind="secondary" onPress={() => router.push(`${base}/rules` as never)} />
         </>
       )}
-      {me?.isOrgAdmin ? (
+      {me?.can['org.invite'] ? (
         invite ? (
           <Card>
             <Text style={{ color: t.fg, fontWeight: '600', marginBottom: 8 }}>

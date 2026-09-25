@@ -164,3 +164,17 @@ export function SectionTitle({ children }: { children: ReactNode }) {
   const t = useTheme();
   return <Text style={{ color: t.fg, fontSize: 18, fontWeight: '600', marginTop: 16, marginBottom: 8 }}>{children}</Text>;
 }
+
+export function Checkbox({ label, checked, onChange }: { label: string; checked: boolean; onChange: (v: boolean) => void }) {
+  const t = useTheme();
+  return (
+    <Pressable onPress={() => onChange(!checked)} accessibilityRole="checkbox" accessibilityState={{ checked }}
+      style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 8 }}>
+      <View style={{ width: 22, height: 22, borderRadius: 5, borderWidth: 1.5, borderColor: checked ? t.accent : t.border,
+        backgroundColor: checked ? t.accent : 'transparent', alignItems: 'center', justifyContent: 'center', marginRight: 10 }}>
+        {checked ? <Text style={{ color: t.onAccent, fontSize: 14, fontWeight: '700' }}>✓</Text> : null}
+      </View>
+      <Text style={{ color: t.fg, fontSize: 15, flexShrink: 1 }}>{label}</Text>
+    </Pressable>
+  );
+}

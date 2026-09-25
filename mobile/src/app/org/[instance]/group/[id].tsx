@@ -33,9 +33,9 @@ export default function Group() {
   const base = session ? `/org/${orgParam(session.instance)}` : '';
 
   if (!data) return <Screen title="Group" onBack={() => router.back()}><ErrorText error={error} /></Screen>;
-  const { circle, members, children, history, roles } = data;
-  const canManage = circle.youAreAdmin || Boolean(me?.isOrgAdmin);
-  const canFormalize = circle.formality === 'informal' && circle.youAreAdmin && Boolean(me?.isOrgAdmin) && !circle.archived;
+  const { circle, members, children, history, roles, can } = data;
+  const live = !circle.archived;
+  const canFormalize = circle.formality === 'informal' && can['group.formalize'] && live;
   const notInGroup = data.orgMembers.filter((m) => !members.some((x) => x.did === m.did));
 
   const formalize = async () => {
@@ -68,15 +68,15 @@ export default function Group() {
       {members.map((m) => (
         <View key={m.did} style={{ paddingVertical: 10, borderBottomWidth: 0.5, borderColor: t.border }}>
           <Text style={{ color: t.fg, fontSize: 16 }}>{m.displayName}{m.did === me?.did ? '  (you)' : ''}{m.isAdmin ? '  · admin' : ''}</Text>
-          {canManage && !circle.archived ? (
+          {live && (can['group.admins'] || can['group.members']) ? (
             <View style={{ flexDirection: 'row', gap: 16 }}>
-              <Button label={m.isAdmin ? 'Remove admin' : 'Make admin'} kind="link" onPress={() => void act((s, tok) => s.api.setCircleAdmin(tok, id, m.did, !m.isAdmin))} />
-              <Button label="Remove" kind="link" onPress={() => void act((s, tok) => s.api.removeCircleMember(tok, id, m.did))} />
+              {can['group.admins'] ? <Button label={m.isAdmin ? 'Remove admin' : 'Make admin'} kind="link" onPress={() => void act((s, tok) => s.api.setCircleAdmin(tok, id, m.did, !m.isAdmin))} /> : null}
+              {can['group.members'] ? <Button label="Remove" kind="link" onPress={() => void act((s, tok) => s.api.removeCircleMember(tok, id, m.did))} /> : null}
             </View>
           ) : null}
         </View>
       ))}
-      {canManage && !circle.archived ? (
+      {can['group.members'] && live ? (
         adding ? (
           <>
             <PersonPicker people={notInGroup} emptyText="Everyone in the organization is already in this group."
@@ -98,7 +98,7 @@ export default function Group() {
           <Text style={{ color: t.muted, fontSize: 13 }}>{r.holders.length ? r.holders.map((h) => h.displayName).join(', ') : 'Nobody holds this role yet'}</Text>
         </Pressable>
       ))}
-      {canManage && !circle.archived ? (
+      {can['role.define'] && live ? (
         <Button label="Define a role" kind="secondary" onPress={() => router.push(`${base}/new-role?circleId=${id}` as never)} />
       ) : null}
 
@@ -112,7 +112,7 @@ export default function Group() {
           ))}
         </>
       ) : null}
-      {!circle.archived ? (
+      {can['group.create'] && live ? (
         <Button label="Add a group inside this one" kind="link" onPress={() => router.push(`${base}/new-group?parentId=${id}` as never)} />
       ) : null}
 
@@ -128,7 +128,9 @@ export default function Group() {
             : <Button label="Make formal" onPress={formalize} busy={busy} />}
         </Card>
       ) : null}
-      {canManage && !circle.archived ? (
+      <Button label={can['rules.edit'] ? 'Rules for this group' : 'How this group decides who does what'} kind="link"
+        onPress={() => router.push(`${base}/rules?group=${id}` as never)} />
+      {can['group.edit'] && live ? (
         <Button label="Archive this group" kind="link" onPress={() => void act((s, tok) => s.api.archiveCircle(tok, id))} />
       ) : null}
 
