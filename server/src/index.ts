@@ -32,6 +32,7 @@ async function main(command: string): Promise<void> {
     secretsDir: config.secretsDir,
     domain: config.domain,
     publicUrl: config.publicUrl,
+    webDir: config.webDir,
     logger: true,
   });
 

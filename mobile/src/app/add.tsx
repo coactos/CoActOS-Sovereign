@@ -1,0 +1,148 @@
+/**
+ * Scan or paste a coactos:// link:
+ *   setup → become an organization's founding admin
+ *   join  → join by invitation
+ *   link  → approve a computer's browser to sign in as you
+ */
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { View } from 'react-native';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { CameraView, useCameraPermissions } from 'expo-camera';
+import { buildCoactosLink, parseCoactosLink, type CoactosLink } from '@coactos/client-core';
+import { getDevice } from '../device';
+import { orgParam } from '../session';
+import { Body, Button, Card, ErrorText, Field, Screen } from '../ui';
+
+interface Preview {
+  link: CoactosLink;
+  orgName: string;
+  /** For browser links: what the browser said it is, and its key fingerprint. */
+  label?: string;
+  fingerprint?: string;
+}
+
+export default function Add() {
+  const router = useRouter();
+  const params = useLocalSearchParams<{ link?: string }>();
+  const [permission, requestPermission] = useCameraPermissions();
+  const [scanning, setScanning] = useState(false);
+  const [raw, setRaw] = useState(params.link ?? '');
+  const [preview, setPreview] = useState<Preview | null>(null);
+  const [displayName, setDisplayName] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const handled = useRef(false);
+
+  const inspect = useCallback(async (value: string) => {
+    setError(null);
+    setScanning(false);
+    handled.current = true;
+    try {
+      const link = parseCoactosLink(value);
+      const d = await getDevice();
+      const api = d.client.client(link.instance);
+      if (link.kind === 'link') {
+        const s = await api.linkSession(link.token);
+        if (s.status !== 'pending') throw new Error(s.status === 'expired' ? 'This sign-in request expired. Reload the page on your computer.' : 'That browser is already linked.');
+        setPreview({ link, orgName: s.orgName, label: s.label, fingerprint: s.fingerprint });
+      } else {
+        const orgName = link.kind === 'setup' ? (await api.setupChallenge(link.token)).orgName : (await api.inviteInfo(link.token)).orgName;
+        setPreview({ link, orgName });
+        setDisplayName((await d.vta.getVta())?.name ?? '');
+      }
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }, []);
+
+  useEffect(() => { if (params.link) void inspect(params.link); }, [params.link, inspect]);
+
+  const confirm = async () => {
+    if (!preview) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const d = await getDevice();
+      const { link } = preview;
+      if (link.kind === 'link') {
+        await d.client.approveLink(link.instance, link.token);
+        router.replace(`/org/${orgParam(link.instance)}/devices`);
+      } else {
+        const joined = await d.client.useLink(buildCoactosLink(link), displayName);
+        await d.instances.save({ url: joined.instance, orgName: joined.orgName, role: joined.role });
+        router.replace(`/org/${orgParam(joined.instance)}`);
+      }
+    } catch (e) {
+      setError((e as Error).message);
+      setBusy(false);
+    }
+  };
+
+  if (preview) {
+    const { link } = preview;
+    const host = new URL(link.instance).host;
+    if (link.kind === 'link') {
+      return (
+        <Screen title="Sign in on a computer?" onBack={() => setPreview(null)}>
+          <Card>
+            <Body style={{ fontWeight: '600', marginBottom: 4 }}>{preview.label}</Body>
+            <Body muted style={{ marginBottom: 0 }}>{preview.orgName} · {host}</Body>
+          </Card>
+          <Body>Check that your computer shows this code:</Body>
+          <Card><Body style={{ fontSize: 22, fontWeight: '700', letterSpacing: 2, textAlign: 'center', marginBottom: 0 }}>{preview.fingerprint}</Body></Card>
+          <Body muted>
+            That browser will be able to act as you in {preview.orgName} for 30 days. It does not receive your identity or keys,
+            and you can sign it out any time from this phone.
+          </Body>
+          <ErrorText error={error} />
+          <Button label="Allow this browser" onPress={confirm} busy={busy} />
+          <Button label="Cancel" kind="secondary" onPress={() => router.back()} />
+        </Screen>
+      );
+    }
+    return (
+      <Screen title={link.kind === 'setup' ? 'Set up organization' : 'Join organization'} onBack={() => setPreview(null)}>
+        <Card>
+          <Body style={{ fontWeight: '600', marginBottom: 4 }}>{preview.orgName}</Body>
+          <Body muted style={{ marginBottom: 0 }}>{host}</Body>
+        </Card>
+        <Body muted>
+          {link.kind === 'setup'
+            ? 'You will become this organization’s founding admin. Your identity stays on this phone; the organization only receives your public keys.'
+            : 'The organization will receive your public keys and a delegation that lets CoActOS act for your identity here. Nothing else leaves this phone.'}
+        </Body>
+        <Field label="Your name in this organization" value={displayName} onChangeText={setDisplayName} autoCapitalize="words" maxLength={80} />
+        <ErrorText error={error} />
+        <Button label={link.kind === 'setup' ? 'Set up and become admin' : 'Join'} onPress={confirm} busy={busy} disabled={!displayName.trim()} />
+      </Screen>
+    );
+  }
+
+  return (
+    <Screen title="Scan or paste a link" onBack={() => router.back()}>
+      {scanning && permission?.granted ? (
+        <View style={{ height: 320, borderRadius: 12, overflow: 'hidden', marginBottom: 12 }}>
+          <CameraView
+            style={{ flex: 1 }}
+            facing="back"
+            barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
+            onBarcodeScanned={({ data }) => { if (!handled.current) void inspect(data); }}
+          />
+        </View>
+      ) : (
+        <Button
+          label="Scan a QR code"
+          onPress={async () => {
+            const p = permission?.granted ? permission : await requestPermission();
+            if (p.granted) { handled.current = false; setScanning(true); }
+            else setError('Camera access is off. You can paste the link instead.');
+          }}
+        />
+      )}
+      <Body muted style={{ marginTop: 16 }}>Or paste the link you were sent:</Body>
+      <Field label="Invitation, setup or sign-in link" value={raw} onChangeText={setRaw} autoCapitalize="none" autoCorrect={false} placeholder="coactos://…" />
+      <ErrorText error={error} />
+      <Button label="Continue" kind="secondary" onPress={() => void inspect(raw)} disabled={!raw.trim()} />
+    </Screen>
+  );
+}

@@ -5,8 +5,13 @@
 **/*.db-wal
 **/*.db-shm
 .git
-mobile/*
-!mobile/package.json
+mobile/dist
+mobile/.expo
+mobile/ios
+mobile/android
+mobile/AGENTS.md
+mobile/CLAUDE.md
+mobile/.claude
 docs
 test
 vta-core/test

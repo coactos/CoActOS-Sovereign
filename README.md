@@ -15,7 +15,7 @@ is one app context on it. See [docs/coactos-sovereign-plan.md](docs/coactos-sove
 | `server/` | Hosted instance server (Fastify; Postgres app DB; SQLite instance trust DB) |
 | `deploy/` | Docker Compose stack for operators ([deploy/README.md](deploy/README.md)) |
 | `client-core/` | CoActOS app context on the device: instance protocol, `coactos://` links, API client, sign-in |
-| `mobile/` | Expo app: identity onboarding (create/restore VTA, recovery phrase), join/set up organizations, members; Diagnostics runs the device probe |
+| `mobile/` | Expo app for iOS, Android **and web** (Expo Router). Phone: identity (create/restore VTA, recovery phrase), join/set up organizations, approve linked browsers. Web: sign in by scanning with the phone; the instance serves it at its own domain |
 | `docs/` | Plan and [divergences from lp2ptoip](docs/lp2ptoip-divergences.md) |
 | `scripts/sync-trust-stack.sh` | Re-vendor `src/` from upstream and re-verify |
 

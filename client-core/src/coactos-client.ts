@@ -107,6 +107,21 @@ export class CoactosClient {
     return res.accessToken;
   }
 
+  /**
+   * Approve a browser that asked to be linked (coactos://link?… scanned on the
+   * phone). Check `fingerprint` matches what the browser shows before calling.
+   */
+  async approveLink(instance: string, sessionId: string): Promise<{ deviceId: string; label: string; expiresAt: string }> {
+    const api = this.client(instance);
+    const session = await api.linkSession(sessionId);
+    if (session.status !== 'pending') throw new Error(session.status === 'expired' ? 'This link request expired.' : 'This browser is already linked.');
+    const bundle = await this.#context();
+    const info = await api.info();
+    const nonce = `${sessionId}:${session.fingerprint.replace(/ /g, '')}`;
+    const signature = this.#sign(bundle, 'link', info.domain, nonce);
+    return api.approveLink(await this.accessToken(instance), sessionId, signature);
+  }
+
   forgetTokens(): void {
     this.#tokens.clear();
   }

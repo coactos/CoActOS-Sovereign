@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { buildCoactosLink, parseCoactosLink, signedStatement } from '../src/protocol.ts';
 
 test('setup and join links round-trip', () => {
-  for (const kind of ['setup', 'join'] as const) {
+  for (const kind of ['setup', 'join', 'link'] as const) {
     const link = { kind, instance: 'https://org.example.com', token: 'abc-_123' };
     assert.deepEqual(parseCoactosLink(buildCoactosLink(link)), link);
   }

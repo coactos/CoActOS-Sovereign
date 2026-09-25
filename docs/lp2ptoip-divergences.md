@@ -23,3 +23,10 @@ Status: **active** = in the code now; **planned** = designed, not yet built.
 | D12 | Bundled SQLite migrator for devices (ledger-compatible with `src/db/migrate.ts`, fixes UPSTREAM.md U2) | `vta-core/src/db/run-bundled-migrations.ts` | **active** | Async, filesystem-free migrator in `src/`; fix U2/U3 |
 | D13 | `createCommunity`: schema-15 `createVtc` step for step (did:peer:4, same rows; parity-tested) but keeps the community and C-DID secret keys, encrypted with the instance's `community_key_secret` (UPSTREAM.md U6) | `server/src/trust/create-community.ts` | **active** | Retire at the sync (lp2ptoip already stores community keys encrypted) |
 | D14 | Async, row-compatible rotation-log reader/writer for devices (upstream `RotationLogStore` is sync `node:sqlite`; UPSTREAM.md U5) | `vta-core/src/identity/rotation-log-rows.ts` | **active** | Async `RotationLogStore` over `DataSource` in `src/` |
+
+## Upstream requests (not divergences)
+
+| # | Request | Why |
+|---|---|---|
+| R1 | Agent-app context-provisioning API + consent screen, reachable from web apps on the same machine | Lets the CoActOS web app on a laptop use the VTA already in the agent-app (`FPTS_HOME`), instead of linking through a phone |
+| R2 | Fix agent-app context derivation (UPSTREAM.md U4) | Prerequisite for R1 |

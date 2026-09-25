@@ -28,6 +28,7 @@ import {
 } from './member-identity.js';
 import { issueAccessToken, verifyAccessToken, type AccessClaims } from './tokens.js';
 import { DelegationError } from '@coactos/vta-core';
+import type { DeviceService } from './device-service.js';
 
 const CHALLENGE_TTL_S = 5 * 60;
 const sha256hex = (s: string) => createHash('sha256').update(s).digest('hex');
@@ -38,6 +39,7 @@ export interface MemberServiceDeps {
   domain: string;
   publicUrl: string;
   sessionSecret: string;
+  devices: DeviceService;
 }
 
 export interface AuthedMember {
@@ -45,6 +47,8 @@ export interface AuthedMember {
   did: string;
   displayName: string;
   isOrgAdmin: boolean;
+  /** Set when signed in from a linked browser rather than with the CoActOS context key. */
+  deviceId?: string;
 }
 
 export class MemberService {
@@ -173,12 +177,27 @@ export class MemberService {
 
   // ── sign-in ─────────────────────────────────────────────────────────────
 
-  async login(body: { did?: unknown; nonce?: unknown; signature?: unknown; delegation?: unknown }) {
+  async login(body: { did?: unknown; nonce?: unknown; signature?: unknown; delegation?: unknown; deviceId?: unknown }) {
     const did = body.did;
     if (typeof did !== 'string') throw new IdentityError('did is required');
     const identityUuid = identityUuidOf(did);
     const member = (await this.deps.db.query('SELECT display_name FROM app.members WHERE identity_uuid = $1', [identityUuid])).rows[0];
     if (!member) throw new IdentityError('You are not a member of this organization.', 403);
+
+    // A linked browser signs in with its own key (never the context key).
+    if (body.deviceId !== undefined) {
+      const live = await this.deps.db.query(
+        'SELECT 1 FROM app.member_contexts WHERE identity_uuid = $1 AND revoked_at IS NULL AND valid_until > now()', [identityUuid],
+      );
+      if (!live.rowCount) throw new IdentityError('Your CoActOS access has been revoked or has expired.', 401);
+      const key = await this.deps.devices.activeDeviceKey(body.deviceId, identityUuid);
+      await this.#consumeChallenge(this.deps.db, did, body.nonce);
+      verifyContextSignature(key, signedStatement('login', this.deps.domain, body.nonce as string, did), body.signature);
+      const { token, expiresAt } = issueAccessToken(this.deps.sessionSecret, {
+        sub: identityUuid, did, aud: this.deps.domain, dev: body.deviceId as string,
+      });
+      return { accessToken: token, expiresAt };
+    }
 
     // A device may present a fresher delegation (renewal); accept it if the current root key signed it.
     if (body.delegation !== undefined) {
@@ -217,8 +236,11 @@ export class MemberService {
         WHERE m.identity_uuid = $1 AND c.revoked_at IS NULL`, [claims.sub],
     );
     if (!r.rowCount) throw new IdentityError('Sign in required.', 401);
+    if (claims.dev && !(await this.deps.devices.isActive(claims.dev))) {
+      throw new IdentityError('This browser is no longer linked. Link it again with your phone.', 401);
+    }
     const m = r.rows[0];
-    return { identityUuid: m.identity_uuid, did: m.did, displayName: m.display_name, isOrgAdmin: m.is_org_admin };
+    return { identityUuid: m.identity_uuid, did: m.did, displayName: m.display_name, isOrgAdmin: m.is_org_admin, deviceId: claims.dev };
   }
 
   async me(m: AuthedMember) {
@@ -227,7 +249,21 @@ export class MemberService {
     return {
       did: m.did, displayName: m.displayName, isOrgAdmin: m.isOrgAdmin, joinedAt: joined.joined_at,
       org: { name: org.org_name, vtnDid: org.vtn_did, domain: org.domain },
+      signedInWith: m.deviceId ? 'linked-browser' : 'coactos-key',
     };
+  }
+
+  async updateProfile(m: AuthedMember, body: { displayName?: unknown }) {
+    const displayName = cleanName(body.displayName);
+    await this.deps.db.query('UPDATE app.members SET display_name = $2 WHERE identity_uuid = $1', [m.identityUuid, displayName]);
+    return this.me({ ...m, displayName });
+  }
+
+  async member(did: string) {
+    const r = await this.deps.db.query('SELECT did, display_name, is_org_admin, joined_at FROM app.members WHERE did = $1', [did]);
+    if (!r.rowCount) throw new IdentityError('No such member.', 404);
+    const m = r.rows[0];
+    return { did: m.did, displayName: m.display_name, isOrgAdmin: m.is_org_admin, joinedAt: m.joined_at };
   }
 
   async members() {

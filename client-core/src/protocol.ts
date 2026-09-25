@@ -6,7 +6,7 @@
 /** The app context CoActOS provisions on a person's VTA. */
 export const CONTEXT_ID = 'coactos';
 
-export type SignedPurpose = 'setup' | 'join' | 'login';
+export type SignedPurpose = 'setup' | 'join' | 'login' | 'link';
 
 /**
  * The exact text a device signs with its CoActOS context key. Binding the
@@ -19,9 +19,11 @@ export function signedStatement(purpose: SignedPurpose, domain: string, nonce: s
 
 export type CoactosLink =
   | { kind: 'setup'; instance: string; token: string }
-  | { kind: 'join'; instance: string; token: string };
+  | { kind: 'join'; instance: string; token: string }
+  /** A browser asking to be linked; `token` is the link session id. */
+  | { kind: 'link'; instance: string; token: string };
 
-/** Parse a coactos://setup or coactos://join link (what setup/invite QR codes carry). */
+/** Parse a coactos://setup, coactos://join or coactos://link link (what the QR codes carry). */
 export function parseCoactosLink(raw: string): CoactosLink {
   let u: URL;
   try {
@@ -33,7 +35,7 @@ export function parseCoactosLink(raw: string): CoactosLink {
   const kind = (u.hostname || u.pathname.replace(/^\/+/, '')).toLowerCase();
   const instance = u.searchParams.get('instance')?.replace(/\/+$/, '');
   const token = u.searchParams.get('token');
-  if ((kind !== 'setup' && kind !== 'join') || !instance || !token) {
+  if ((kind !== 'setup' && kind !== 'join' && kind !== 'link') || !instance || !token) {
     throw new Error('This CoActOS link is incomplete.');
   }
   const scheme = new URL(instance).protocol;
@@ -43,4 +45,14 @@ export function parseCoactosLink(raw: string): CoactosLink {
 
 export function buildCoactosLink(link: CoactosLink): string {
   return `coactos://${link.kind}?instance=${encodeURIComponent(link.instance)}&token=${encodeURIComponent(link.token)}`;
+}
+
+/**
+ * Short, human-comparable fingerprint of a browser key (shown on both the
+ * laptop and the phone so the person can check they are linking the right one).
+ * Groups of 4 hex characters from SHA-256 of the raw public key.
+ */
+export function keyFingerprint(sha256: (b: Uint8Array) => Uint8Array, publicKey: Uint8Array): string {
+  const hex = Array.from(sha256(publicKey).slice(0, 8), (b) => b.toString(16).padStart(2, '0')).join('');
+  return hex.match(/.{4}/g)!.join(' ');
 }

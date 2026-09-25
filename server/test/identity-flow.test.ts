@@ -154,7 +154,7 @@ test('the instance serves members’ rotation logs, which verify on their own', 
   const { rotationLog } = await new InstanceClient(acme.url).didLog(ada.did);
   const local = await ada.vta.rotationLog();
   assert.deepEqual(rotationLog, encodeLog(local));
-  const res = await fetch(`${acme.url}/did/${encodeURIComponent('did:scid:vh:1:unknown')}/log`);
+  const res = await fetch(`${acme.url}/api/v1/did/${encodeURIComponent('did:scid:vh:1:unknown')}/log`);
   assert.equal(res.status, 404);
 });
 

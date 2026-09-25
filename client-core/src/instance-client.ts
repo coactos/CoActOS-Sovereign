@@ -24,6 +24,28 @@ export interface Me {
   isOrgAdmin: boolean;
   joinedAt: string;
   org: { name: string; vtnDid: string; domain: string };
+  signedInWith: 'coactos-key' | 'linked-browser';
+}
+
+export interface LinkSessionStatus {
+  status: 'pending' | 'approved' | 'expired';
+  label: string;
+  fingerprint: string;
+  orgName: string;
+  expiresAt: string;
+  deviceId?: string;
+  did?: string;
+}
+
+export interface LinkedDevice {
+  id: string;
+  label: string;
+  fingerprint: string;
+  createdAt: string;
+  expiresAt: string;
+  lastUsedAt: string | null;
+  active: boolean;
+  current: boolean;
 }
 
 export interface MemberSummary {
@@ -58,7 +80,7 @@ export class InstanceClient {
     this.#fetch = fetchImpl;
   }
 
-  async #call<T>(method: 'GET' | 'POST', path: string, opts: { body?: unknown; token?: string } = {}): Promise<T> {
+  async #call<T>(method: 'GET' | 'POST' | 'PATCH', path: string, opts: { body?: unknown; token?: string } = {}): Promise<T> {
     let res: Response;
     try {
       res = await this.#fetch(`${this.baseUrl}${path}`, {
@@ -90,53 +112,83 @@ export class InstanceClient {
   // ── setup (founding admin) ────────────────────────────────────────────
   setupChallenge(token: string) {
     return this.#call<{ domain: string; orgName: string; nonce: string; expiresAt: string }>(
-      'GET', `/setup/challenge?token=${encodeURIComponent(token)}`,
+      'GET', `/api/v1/setup/challenge?token=${encodeURIComponent(token)}`,
     );
   }
 
   setupEnroll(body: IdentityPresentation & { token: string; name: string; signature: string }) {
-    return this.#call<{ orgName: string; vtnDid: string; adminDid: string; instance: string }>('POST', '/setup/enroll', { body });
+    return this.#call<{ orgName: string; vtnDid: string; adminDid: string; instance: string }>('POST', '/api/v1/setup/enroll', { body });
   }
 
   // ── invites & joining ─────────────────────────────────────────────────
   inviteInfo(token: string) {
     return this.#call<{ orgName: string; domain: string; expiresAt: string }>(
-      'GET', `/invites/info?token=${encodeURIComponent(token)}`,
+      'GET', `/api/v1/invites/info?token=${encodeURIComponent(token)}`,
     );
   }
 
   join(body: IdentityPresentation & { token: string; name: string; nonce: string; signature: string }) {
-    return this.#call<{ orgName: string; did: string }>('POST', '/join', { body });
+    return this.#call<{ orgName: string; did: string }>('POST', '/api/v1/join', { body });
   }
 
   // ── sign-in ───────────────────────────────────────────────────────────
   challenge(did: string) {
-    return this.#call<{ nonce: string; domain: string; expiresAt: string }>('POST', '/auth/challenge', { body: { did } });
+    return this.#call<{ nonce: string; domain: string; expiresAt: string }>('POST', '/api/v1/auth/challenge', { body: { did } });
   }
 
-  login(body: { did: string; nonce: string; signature: string; delegation?: unknown }) {
-    return this.#call<{ accessToken: string; expiresAt: string }>('POST', '/auth/login', { body });
+  login(body: { did: string; nonce: string; signature: string; delegation?: unknown; deviceId?: string }) {
+    return this.#call<{ accessToken: string; expiresAt: string }>('POST', '/api/v1/auth/login', { body });
   }
 
   // ── authenticated ─────────────────────────────────────────────────────
   me(token: string) {
-    return this.#call<Me>('GET', '/me', { token });
+    return this.#call<Me>('GET', '/api/v1/me', { token });
   }
 
   members(token: string) {
-    return this.#call<{ members: MemberSummary[] }>('GET', '/org/members', { token });
+    return this.#call<{ members: MemberSummary[] }>('GET', '/api/v1/org/members', { token });
+  }
+
+  member(token: string, did: string) {
+    return this.#call<MemberSummary>('GET', `/api/v1/org/members/${encodeURIComponent(did)}`, { token });
+  }
+
+  updateProfile(token: string, body: { displayName: string }) {
+    return this.#call<Me>('PATCH', '/api/v1/me', { token, body });
+  }
+
+  // ── linked browsers ───────────────────────────────────────────────────
+  createLinkSession(body: { publicKey: string; label: string }) {
+    return this.#call<{ sessionId: string; linkUrl: string; fingerprint: string; expiresAt: string }>('POST', '/api/v1/link/sessions', { body });
+  }
+
+  linkSession(sessionId: string) {
+    return this.#call<LinkSessionStatus>('GET', `/api/v1/link/sessions/${encodeURIComponent(sessionId)}`);
+  }
+
+  approveLink(token: string, sessionId: string, signature: string) {
+    return this.#call<{ deviceId: string; label: string; expiresAt: string }>(
+      'POST', `/api/v1/link/sessions/${encodeURIComponent(sessionId)}/approve`, { token, body: { signature } });
+  }
+
+  devices(token: string) {
+    return this.#call<{ devices: LinkedDevice[] }>('GET', '/api/v1/devices', { token });
+  }
+
+  revokeDevice(token: string, deviceId: string) {
+    return this.#call<{ revoked: true }>('POST', `/api/v1/devices/${encodeURIComponent(deviceId)}/revoke`, { token, body: {} });
   }
 
   createInvite(token: string, opts: { maxUses?: number; expiresInDays?: number } = {}) {
-    return this.#call<InviteCreated>('POST', '/invites', { token, body: opts });
+    return this.#call<InviteCreated>('POST', '/api/v1/invites', { token, body: opts });
   }
 
   // ── identity resolution (the instance as a did:scid:vh anchor) ─────────
   didLog(did: string) {
-    return this.#call<{ did: string; rotationLog: string[] }>('GET', `/did/${encodeURIComponent(did)}/log`);
+    return this.#call<{ did: string; rotationLog: string[] }>('GET', `/api/v1/did/${encodeURIComponent(did)}/log`);
   }
 
   lookupByKey(publicKeyB64: string) {
-    return this.#call<{ did: string }>('GET', `/did/lookup?publicKey=${encodeURIComponent(publicKeyB64)}`);
+    return this.#call<{ did: string }>('GET', `/api/v1/did/lookup?publicKey=${encodeURIComponent(publicKeyB64)}`);
   }
 }

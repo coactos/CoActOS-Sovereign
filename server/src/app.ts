@@ -1,11 +1,15 @@
 /** Build the Fastify app. Separate from index.ts so tests can inject requests. */
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import Fastify, { type FastifyInstance } from 'fastify';
+import fastifyStatic from '@fastify/static';
 import QRCode from 'qrcode';
 import type { Db } from './db/pg.js';
 import type { TrustDb } from './trust/trust-db.js';
 import { SetupError, SetupService } from './setup/setup-service.js';
 import { configuredPage, setupPage } from './setup/setup-page.js';
 import { MemberService, type AuthedMember } from './identity/member-service.js';
+import { DeviceService } from './identity/device-service.js';
 import { IdentityError, storedLog } from './identity/member-identity.js';
 import { RateLimiter } from './rate-limit.js';
 import { readSecret } from './secrets.js';
@@ -19,6 +23,8 @@ declare module 'fastify' {
 }
 
 export const API_VERSION = 1;
+/** All JSON API routes live here, so the web app can own every other path. */
+export const API = '/api/v1';
 
 export interface AppDeps {
   db: Db;
@@ -29,13 +35,17 @@ export interface AppDeps {
   logger?: boolean;
   /** Per-IP limit on unauthenticated auth endpoints (many members may share one office IP). */
   authRequestsPerMinute?: number;
+  /** Built web app (expo export --platform web). Served at the instance's own domain. */
+  webDir?: string;
 }
 
 export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   // trustProxy: the instance always sits behind the stack's Caddy.
   const app = Fastify({ logger: deps.logger ?? false, trustProxy: true, bodyLimit: 256 * 1024 });
   const setup = new SetupService(deps);
+  const devices = new DeviceService({ db: deps.db, domain: deps.domain, publicUrl: deps.publicUrl });
   const members = new MemberService({
+    devices,
     db: deps.db,
     trust: deps.trust,
     domain: deps.domain,
@@ -86,10 +96,34 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     };
   });
 
+  // ── web app ─────────────────────────────────────────────────────────────
+  const webDir = deps.webDir && existsSync(join(deps.webDir, 'index.html')) ? deps.webDir : null;
+  if (webDir) {
+    await app.register(fastifyStatic, {
+      root: webDir,
+      wildcard: false, // one route per built file; unknown paths fall through to the app shell below
+      index: false,
+      setHeaders: (res, path) => {
+        // Hashed bundles never change; everything else is revalidated.
+        res.header('cache-control', path.includes('/_expo/static/') ? 'public, max-age=31536000, immutable' : 'no-cache');
+      },
+    });
+  }
+  // index.html gets `no-cache` from setHeaders above: always revalidated, so new releases load at once.
+  const sendWebApp = (reply: { sendFile: (f: string) => unknown }) => reply.sendFile('index.html');
+
   app.get('/', async (_req, reply) => {
     const info = await setup.instance();
     if (!info) return reply.redirect('/setup');
+    if (webDir) return sendWebApp(reply);
     return reply.type('text/html').send(configuredPage(info.orgName));
+  });
+
+  // Client-side routes of the web app (e.g. /org/…, /link) get the app shell.
+  app.setNotFoundHandler(async (req, reply) => {
+    const wantsHtml = req.method === 'GET' && !req.url.startsWith('/api/') && (req.headers.accept ?? '').includes('text/html');
+    if (wantsHtml && webDir && (await setup.instance())) return sendWebApp(reply);
+    return reply.status(404).send({ error: 'Not found' });
   });
 
   app.get('/setup', async (_req, reply) => {
@@ -106,34 +140,49 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.get<{ Querystring: { token?: string } }>('/setup/status', async (req) => setup.status(req.query.token));
 
   // Device-facing endpoints.
-  app.get<{ Querystring: { token?: string } }>('/setup/challenge', async (req) => setup.challenge(req.query.token));
-  app.post<{ Body: Record<string, unknown> }>('/setup/enroll', async (req) => setup.enroll(req.body ?? {}));
+  app.get<{ Querystring: { token?: string } }>(`${API}/setup/challenge`, async (req) => setup.challenge(req.query.token));
+  app.post<{ Body: Record<string, unknown> }>(`${API}/setup/enroll`, async (req) => setup.enroll(req.body ?? {}));
 
   // ── joining & sign-in ───────────────────────────────────────────────────
-  app.post<{ Body: { did?: string } }>('/auth/challenge', { preHandler: limit(authLimiter) }, async (req) =>
+  app.post<{ Body: { did?: string } }>(`${API}/auth/challenge`, { preHandler: limit(authLimiter) }, async (req) =>
     members.challenge(req.body?.did));
-  app.post<{ Body: Record<string, unknown> }>('/auth/login', { preHandler: limit(authLimiter) }, async (req) =>
+  app.post<{ Body: Record<string, unknown> }>(`${API}/auth/login`, { preHandler: limit(authLimiter) }, async (req) =>
     members.login(req.body ?? {}));
-  app.get<{ Querystring: { token?: string } }>('/invites/info', { preHandler: limit(authLimiter) }, async (req) =>
+  app.get<{ Querystring: { token?: string } }>(`${API}/invites/info`, { preHandler: limit(authLimiter) }, async (req) =>
     members.inviteInfo(req.query.token));
-  app.post<{ Body: Record<string, unknown> }>('/join', { preHandler: limit(authLimiter) }, async (req) =>
+  app.post<{ Body: Record<string, unknown> }>(`${API}/join`, { preHandler: limit(authLimiter) }, async (req) =>
     members.join(req.body ?? {}));
 
   // ── members (signed in) ─────────────────────────────────────────────────
-  app.get('/me', { preHandler: requireMember }, async (req) => members.me(req.member!));
-  app.get('/org/members', { preHandler: requireMember }, async () => members.members());
-  app.post<{ Body: { maxUses?: number; expiresInDays?: number } }>('/invites', { preHandler: requireMember }, async (req) =>
+  app.get(`${API}/me`, { preHandler: requireMember }, async (req) => members.me(req.member!));
+  app.get(`${API}/org/members`, { preHandler: requireMember }, async () => members.members());
+  app.post<{ Body: { maxUses?: number; expiresInDays?: number } }>(`${API}/invites`, { preHandler: requireMember }, async (req) =>
     members.createInvite(req.member!, req.body ?? {}));
+  app.patch<{ Body: { displayName?: string } }>(`${API}/me`, { preHandler: requireMember }, async (req) =>
+    members.updateProfile(req.member!, req.body ?? {}));
+  app.get<{ Params: { did: string } }>(`${API}/org/members/:did`, { preHandler: requireMember }, async (req) =>
+    members.member(req.params.did));
+
+  // ── linked browsers ─────────────────────────────────────────────────────
+  app.post<{ Body: { publicKey?: string; label?: string } }>(`${API}/link/sessions`, { preHandler: limit(authLimiter) }, async (req) =>
+    devices.createSession(req.body?.publicKey, req.body?.label));
+  app.get<{ Params: { id: string } }>(`${API}/link/sessions/:id`, { preHandler: limit(authLimiter) }, async (req) =>
+    devices.sessionStatus(req.params.id));
+  app.post<{ Params: { id: string }; Body: { signature?: string } }>(`${API}/link/sessions/:id/approve`, { preHandler: requireMember }, async (req) =>
+    devices.approve(req.member!, req.params.id, req.body?.signature));
+  app.get(`${API}/devices`, { preHandler: requireMember }, async (req) => devices.list(req.member!));
+  app.post<{ Params: { id: string } }>(`${API}/devices/:id/revoke`, { preHandler: requireMember }, async (req) =>
+    devices.revoke(req.member!, req.params.id));
 
   // ── identity resolution: this instance is a did:scid:vh anchor for its members ──
-  app.get<{ Params: { did: string } }>('/did/:did/log', async (req, reply) => {
+  app.get<{ Params: { did: string } }>(`${API}/did/:did/log`, async (req, reply) => {
     const log = await storedLog(deps.trust.ds, req.params.did);
     if (!log.length) return reply.status(404).send({ error: 'Unknown DID' });
     return { did: req.params.did, rotationLog: log.map((e) => Buffer.from(encodeRotationLogEntry(e)).toString('base64')) };
   });
 
   /** Restore helper: which member DID currently uses this signing key? */
-  app.get<{ Querystring: { publicKey?: string } }>('/did/lookup', { preHandler: limit(lookupLimiter) }, async (req, reply) => {
+  app.get<{ Querystring: { publicKey?: string } }>(`${API}/did/lookup`, { preHandler: limit(lookupLimiter) }, async (req, reply) => {
     const key = Buffer.from(String(req.query.publicKey ?? ''), 'base64');
     if (key.length !== 32) return reply.status(400).send({ error: 'publicKey must be a base64 Ed25519 key' });
     const row = await deps.trust.ds.get<{ identity_id: number }>(

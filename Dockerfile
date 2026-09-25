@@ -12,6 +12,23 @@ COPY mobile/package.json mobile/
 RUN npm ci --omit=dev --workspace=@coactos/server --include-workspace-root \
  && npm cache clean --force
 
+# The web app: the same Expo code as the phone app, exported for browsers.
+FROM node:24-slim AS web
+WORKDIR /app
+COPY package.json package-lock.json ./
+COPY vta-core/package.json vta-core/
+COPY client-core/package.json client-core/
+COPY server/package.json server/
+COPY mobile/package.json mobile/
+RUN npm ci --workspace=@coactos/mobile --include-workspace-root && npm cache clean --force
+COPY tsconfig.json test-loader.mjs ./
+COPY src ./src
+COPY agent-app ./agent-app
+COPY vta-core ./vta-core
+COPY client-core ./client-core
+COPY mobile ./mobile
+RUN cd mobile && CI=1 EXPO_OFFLINE=1 EXPO_NO_TELEMETRY=1 npx expo export --platform web --output-dir dist
+
 FROM node:24-slim
 ENV NODE_ENV=production \
     COACTOS_DATA_DIR=/data \
@@ -31,6 +48,7 @@ COPY server/package.json ./server/package.json
 COPY server/bin ./server/bin
 COPY server/src ./server/src
 COPY server/migrations ./server/migrations
+COPY --from=web /app/mobile/dist ./web
 
 # Volume mount points owned by the unprivileged runtime user (named volumes
 # inherit this ownership on first mount).

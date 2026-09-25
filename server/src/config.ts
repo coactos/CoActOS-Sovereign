@@ -21,6 +21,8 @@ export interface Config {
   /** Full Postgres URL; when unset it is built from PG* settings + the generated password. */
   databaseUrl: string | undefined;
   pg: { host: string; port: number; user: string; database: string };
+  /** Built web app to serve (absent in development unless exported). */
+  webDir: string;
 }
 
 function required(name: string): string {
@@ -40,6 +42,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     dataDir,
     secretsDir: resolve(env.COACTOS_SECRETS_DIR ?? '/secrets'),
     databaseUrl: env.DATABASE_URL?.trim() || undefined,
+    webDir: resolve(env.COACTOS_WEB_DIR ?? '/app/web'),
     pg: {
       host: env.PGHOST ?? 'postgres',
       port: Number(env.PGPORT ?? 5432),

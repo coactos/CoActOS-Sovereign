@@ -14,6 +14,8 @@ export interface AccessClaims {
   iat: number;
   exp: number;
   typ: 'access';
+  /** Linked-browser device id, when the token was issued to a linked browser. */
+  dev?: string;
 }
 
 const enc = (o: unknown) => Buffer.from(JSON.stringify(o)).toString('base64url');

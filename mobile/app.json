@@ -21,7 +21,9 @@
       "package": "org.coactos.sovereign"
     },
     "web": {
-      "favicon": "./assets/favicon.png"
+      "favicon": "./assets/favicon.png",
+      "output": "single",
+      "bundler": "metro"
     },
     "plugins": [
       "expo-sqlite",
@@ -32,7 +34,8 @@
           "cameraPermission": "CoActOS uses the camera to scan invitation and setup QR codes.",
           "recordAudioAndroid": false
         }
-      ]
+      ],
+      "expo-router"
     ],
     "scheme": "coactos"
   }

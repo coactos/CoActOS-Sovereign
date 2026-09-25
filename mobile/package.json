@@ -5,18 +5,26 @@
   "dependencies": {
     "@coactos/client-core": "*",
     "@coactos/vta-core": "*",
+    "@expo/metro-runtime": "~57.0.16",
     "@noble/curves": "2.2.0",
     "expo": "~57.0.25",
     "expo-camera": "~57.0.5",
     "expo-clipboard": "~57.0.2",
+    "expo-constants": "~57.0.19",
     "expo-crypto": "~57.0.3",
+    "expo-linking": "~57.0.11",
+    "expo-router": "~57.0.23",
     "expo-secure-store": "~57.0.4",
     "expo-sqlite": "~57.0.3",
     "expo-status-bar": "~57.0.1",
+    "qrcode": "1.5.4",
     "react": "19.2.3",
+    "react-dom": "19.2.3",
     "react-native": "0.86.3",
+    "react-native-safe-area-context": "~5.7.0",
+    "react-native-screens": "~4.26.0",
     "react-native-svg": "15.15.4",
-    "qrcode": "1.5.4"
+    "react-native-web": "^0.21.2"
   },
   "devDependencies": {
     "@types/react": "~19.2.2",
