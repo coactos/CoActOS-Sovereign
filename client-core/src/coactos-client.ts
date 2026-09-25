@@ -1,0 +1,113 @@
+/**
+ * The CoActOS app context: joins organizations and signs in to their
+ * instances using keys provisioned from the person's VTA (via an AgentHost).
+ * It never sees the VTA's root key.
+ */
+import {
+  decodeRotationLogEntry,
+  encodeRotationLogEntry,
+  primitives,
+  type AgentHost,
+  type AppContextBundle,
+  type RotationLogEntry,
+} from '@coactos/vta-core';
+import { CONTEXT_ID, parseCoactosLink, signedStatement, type SignedPurpose } from './protocol.js';
+import { InstanceClient, type IdentityPresentation } from './instance-client.js';
+
+const b64 = (u: Uint8Array) => Buffer.from(u).toString('base64');
+/** Renew the access token this long before it expires. */
+const TOKEN_MARGIN_MS = 60_000;
+
+export function encodeLog(log: RotationLogEntry[]): string[] {
+  return log.map((e) => b64(encodeRotationLogEntry(e)));
+}
+
+export function decodeLog(encoded: string[]): RotationLogEntry[] {
+  return encoded.map((e) => decodeRotationLogEntry(new Uint8Array(Buffer.from(e, 'base64'))));
+}
+
+export interface JoinedInstance {
+  instance: string;
+  orgName: string;
+  role: 'founding_admin' | 'member';
+}
+
+export class CoactosClient {
+  readonly #agent: AgentHost;
+  readonly #fetch: typeof fetch | undefined;
+  #bundle: AppContextBundle | null = null;
+  readonly #tokens = new Map<string, { accessToken: string; expiresAt: number }>();
+
+  constructor(agent: AgentHost, opts: { fetch?: typeof fetch } = {}) {
+    this.#agent = agent;
+    this.#fetch = opts.fetch;
+  }
+
+  client(instance: string): InstanceClient {
+    return new InstanceClient(instance, this.#fetch);
+  }
+
+  async #context(): Promise<AppContextBundle> {
+    if (!this.#bundle) this.#bundle = await this.#agent.provisionContext(CONTEXT_ID);
+    return this.#bundle;
+  }
+
+  async #presentation(): Promise<IdentityPresentation & { bundle: AppContextBundle }> {
+    const bundle = await this.#context();
+    return { did: bundle.vtaDid, rotationLog: encodeLog(await this.#agent.rotationLog()), delegation: bundle.delegation, bundle };
+  }
+
+  #sign(bundle: AppContextBundle, purpose: SignedPurpose, domain: string, nonce: string): string {
+    const statement = signedStatement(purpose, domain, nonce, bundle.vtaDid);
+    return b64(primitives.signEd25519(new TextEncoder().encode(statement), bundle.signingKeyPair.secretKey));
+  }
+
+  /** Act on a scanned/pasted coactos:// link: set up an organization or join one. */
+  async useLink(rawLink: string, displayName: string): Promise<JoinedInstance> {
+    const link = parseCoactosLink(rawLink);
+    return link.kind === 'setup'
+      ? this.setupOrganization(link.instance, link.token, displayName)
+      : this.join(link.instance, link.token, displayName);
+  }
+
+  async setupOrganization(instance: string, token: string, displayName: string): Promise<JoinedInstance> {
+    const api = this.client(instance);
+    const challenge = await api.setupChallenge(token);
+    const p = await this.#presentation();
+    const out = await api.setupEnroll({
+      token, name: displayName, did: p.did, rotationLog: p.rotationLog, delegation: p.delegation,
+      signature: this.#sign(p.bundle, 'setup', challenge.domain, challenge.nonce),
+    });
+    return { instance: api.baseUrl, orgName: out.orgName, role: 'founding_admin' };
+  }
+
+  async join(instance: string, token: string, displayName: string): Promise<JoinedInstance> {
+    const api = this.client(instance);
+    const p = await this.#presentation();
+    const challenge = await api.challenge(p.did);
+    const out = await api.join({
+      token, name: displayName, did: p.did, rotationLog: p.rotationLog, delegation: p.delegation,
+      nonce: challenge.nonce, signature: this.#sign(p.bundle, 'join', challenge.domain, challenge.nonce),
+    });
+    return { instance: api.baseUrl, orgName: out.orgName, role: 'member' };
+  }
+
+  /** A valid access token for the instance, signing in again with the context key when needed. */
+  async accessToken(instance: string): Promise<string> {
+    const api = this.client(instance);
+    const cached = this.#tokens.get(api.baseUrl);
+    if (cached && cached.expiresAt - TOKEN_MARGIN_MS > Date.now()) return cached.accessToken;
+    const bundle = await this.#context();
+    const challenge = await api.challenge(bundle.vtaDid);
+    const res = await api.login({
+      did: bundle.vtaDid, nonce: challenge.nonce, delegation: bundle.delegation,
+      signature: this.#sign(bundle, 'login', challenge.domain, challenge.nonce),
+    });
+    this.#tokens.set(api.baseUrl, { accessToken: res.accessToken, expiresAt: Date.parse(res.expiresAt) });
+    return res.accessToken;
+  }
+
+  forgetTokens(): void {
+    this.#tokens.clear();
+  }
+}

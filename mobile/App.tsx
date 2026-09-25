@@ -1,47 +1,103 @@
-import { useEffect, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+/**
+ * Phase 3 app: identity onboarding and organizations. A simple in-memory
+ * route stack; Phase 4 replaces it with Expo Router and the full app shell.
+ */
+import { useCallback, useEffect, useState } from 'react';
+import { ActivityIndicator, Linking, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
-import { runProbe, type CheckResult } from './src/probe';
+import { getDevice, type SavedInstance } from './src/device';
+import { runProbe } from './src/probe';
+import { useTheme } from './src/ui';
+import { CreateIdentityScreen, RecoveryPhraseScreen, RestoreScreen, WelcomeScreen } from './src/screens/onboarding';
+import { AddOrganizationScreen, HomeScreen, OrganizationScreen } from './src/screens/organizations';
+import { DiagnosticsScreen } from './src/screens/diagnostics';
+
+type Route =
+  | { name: 'loading' }
+  | { name: 'welcome' }
+  | { name: 'create' }
+  | { name: 'restore' }
+  | { name: 'phrase'; mnemonic: string; confirm: boolean }
+  | { name: 'home' }
+  | { name: 'add'; link?: string }
+  | { name: 'org'; instance: SavedInstance }
+  | { name: 'diagnostics' };
+
+// Test hook: run the device probe at launch (results go to the Metro log).
+if (process.env.EXPO_PUBLIC_AUTORUN_PROBE === '1') void runProbe();
 
 export default function App() {
-  const [results, setResults] = useState<CheckResult[] | null>(null);
+  const t = useTheme();
+  const [route, setRoute] = useState<Route>({ name: 'loading' });
+  const [pendingLink, setPendingLink] = useState<string | null>(null);
 
   useEffect(() => {
-    runProbe().then(setResults);
+    (async () => {
+      const d = await getDevice();
+      setRoute((await d.vta.getVta()) ? { name: 'home' } : { name: 'welcome' });
+    })().catch(() => setRoute({ name: 'welcome' }));
   }, []);
 
-  const passed = results?.filter((r) => r.ok).length ?? 0;
+  // coactos:// links opened from outside the app (dev and store builds register the scheme).
+  const onLink = useCallback((url: string | null) => {
+    if (url?.startsWith('coactos://')) setPendingLink(url);
+  }, []);
+  useEffect(() => {
+    void Linking.getInitialURL().then(onLink);
+    const sub = Linking.addEventListener('url', ({ url }) => onLink(url));
+    return () => sub.remove();
+  }, [onLink]);
+  useEffect(() => {
+    if (pendingLink && route.name === 'home') {
+      setRoute({ name: 'add', link: pendingLink });
+      setPendingLink(null);
+    }
+  }, [pendingLink, route.name]);
+
+  const home = () => setRoute({ name: 'home' });
+
+  let screen;
+  switch (route.name) {
+    case 'loading':
+      screen = <View style={{ flex: 1, justifyContent: 'center' }}><ActivityIndicator /></View>;
+      break;
+    case 'welcome':
+      screen = <WelcomeScreen onCreate={() => setRoute({ name: 'create' })} onRestore={() => setRoute({ name: 'restore' })} />;
+      break;
+    case 'create':
+      screen = <CreateIdentityScreen onBack={() => setRoute({ name: 'welcome' })} onCreated={(mnemonic) => setRoute({ name: 'phrase', mnemonic, confirm: true })} />;
+      break;
+    case 'restore':
+      screen = <RestoreScreen onBack={() => setRoute({ name: 'welcome' })} onRestored={home} />;
+      break;
+    case 'phrase':
+      screen = <RecoveryPhraseScreen mnemonic={route.mnemonic} confirm={route.confirm} onDone={home} />;
+      break;
+    case 'home':
+      screen = (
+        <HomeScreen
+          onAdd={() => setRoute({ name: 'add' })}
+          onOpen={(instance) => setRoute({ name: 'org', instance })}
+          onShowPhrase={async () => setRoute({ name: 'phrase', mnemonic: await (await getDevice()).vta.exportSeedPhrase(), confirm: false })}
+          onDiagnostics={() => setRoute({ name: 'diagnostics' })}
+        />
+      );
+      break;
+    case 'add':
+      screen = <AddOrganizationScreen initialLink={route.link} onBack={home} onDone={home} />;
+      break;
+    case 'org':
+      screen = <OrganizationScreen instance={route.instance} onBack={home} />;
+      break;
+    case 'diagnostics':
+      screen = <DiagnosticsScreen onBack={home} />;
+      break;
+  }
 
   return (
-    <ScrollView contentContainerStyle={styles.container}>
-      <Text style={styles.title}>CoActOS · Phase 1 device probe</Text>
-      <Text style={styles.summary} testID="summary">
-        {results ? `${passed}/${results.length} checks passed` : 'Running…'}
-      </Text>
-      {results?.map((r) => (
-        <View key={r.name} style={styles.row}>
-          <Text style={[styles.badge, r.ok ? styles.pass : styles.fail]}>{r.ok ? 'PASS' : 'FAIL'}</Text>
-          <View style={styles.body}>
-            <Text style={styles.name}>{r.name} <Text style={styles.ms}>{r.ms} ms</Text></Text>
-            <Text style={styles.detail}>{r.detail}</Text>
-          </View>
-        </View>
-      ))}
+    <View style={{ flex: 1, backgroundColor: t.bg }}>
+      {screen}
       <StatusBar style="auto" />
-    </ScrollView>
+    </View>
   );
 }
-
-const styles = StyleSheet.create({
-  container: { paddingTop: 64, paddingHorizontal: 16, paddingBottom: 32, backgroundColor: '#fff' },
-  title: { fontSize: 18, fontWeight: '700', marginBottom: 4 },
-  summary: { fontSize: 15, marginBottom: 16, color: '#333' },
-  row: { flexDirection: 'row', alignItems: 'flex-start', marginBottom: 10 },
-  badge: { width: 44, fontSize: 11, fontWeight: '700', textAlign: 'center', paddingVertical: 2, borderRadius: 4, overflow: 'hidden', marginRight: 8, color: '#fff' },
-  pass: { backgroundColor: '#1a7f37' },
-  fail: { backgroundColor: '#cf222e' },
-  body: { flex: 1 },
-  name: { fontSize: 13, fontWeight: '600' },
-  ms: { fontWeight: '400', color: '#888' },
-  detail: { fontSize: 12, color: '#555' },
-});

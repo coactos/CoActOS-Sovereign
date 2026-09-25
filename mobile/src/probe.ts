@@ -23,7 +23,10 @@ import {
   TRUST_SCHEMA_VERSION,
 } from '@coactos/vta-core';
 import { ExpoSqliteDataSource } from '@coactos/vta-core/expo';
+import { EmbeddedVtaLayer, candidateSigningKeys, generateUuid } from '@coactos/vta-core';
+import { CoactosClient, InstanceClient, decodeLog } from '@coactos/client-core';
 import { installedPolyfills } from './polyfills';
+import { secureStore } from './device';
 
 export interface CheckResult {
   name: string;
@@ -180,12 +183,84 @@ const checks: Array<[string, () => Promise<string>]> = [
   }],
 ];
 
+/**
+ * Live identity flow against a running instance, when a setup link is baked in
+ * at bundle time (EXPO_PUBLIC_PROBE_SETUP_LINK). Uses its own trust DBs and
+ * Keychain prefix so it never touches the person's real identity.
+ */
+const LIVE_SETUP_LINK = process.env.EXPO_PUBLIC_PROBE_SETUP_LINK;
+
+checks.push(['secure storage (Keychain) round trip', async () => {
+  const store = secureStore(`probe${Date.now()}.`);
+  await store.set('vta.rootSeed', 'dGVzdA==');
+  const got = await store.get('vta.rootSeed');
+  await store.delete('vta.rootSeed');
+  assert(got === 'dGVzdA==', `read back ${got}`);
+  assert((await store.get('vta.rootSeed')) === null, 'delete did not remove the item');
+  return 'write, read, delete OK';
+}]);
+
+// The full embedded VTA layer on device storage: create (binds Buffer blobs; see
+// ExpoSqliteDataSource.toBind) and provision the CoActOS context. No network.
+checks.push(['VTA layer: create identity + provision context (offline)', async () => {
+  const tag = `probevta${Date.now()}`;
+  const layer = await EmbeddedVtaLayer.open(
+    await ExpoSqliteDataSource.open(SQLite.openDatabaseAsync, `${tag}.db`), secureStore(`${tag}.`),
+  );
+  try {
+    const created = await layer.createVta('Iso');
+    const ctx = await layer.provisionContext('coactos');
+    return `${created.did.slice(0, 22)}…, ${created.mnemonic.split(' ').length} words, delegation ${ctx.delegation.type.at(-1)}`;
+  } finally {
+    await SQLite.deleteDatabaseAsync(`${tag}.db`).catch(() => {});
+    await secureStore(`${tag}.`).delete('vta.rootSeed');
+  }
+}]);
+
+if (LIVE_SETUP_LINK) {
+  checks.push(['LIVE: create VTA → set up org → sign in → invite → restore on a 2nd layer', async () => {
+    const tag = `probe${Date.now()}`;
+    const open = async (n: number) => EmbeddedVtaLayer.open(
+      await ExpoSqliteDataSource.open(SQLite.openDatabaseAsync, `${tag}-${n}.db`), secureStore(`${tag}.${n}.`),
+    );
+    const phone1 = await open(1);
+    const created = await phone1.createVta('Probe Admin');
+    const c1 = new CoactosClient(phone1);
+    const joined = await c1.useLink(LIVE_SETUP_LINK, 'Probe Admin');
+    const api = c1.client(joined.instance);
+    const me = await api.me(await c1.accessToken(joined.instance));
+    assert(me.isOrgAdmin && me.did === created.did, 'not signed in as the founding admin');
+    const invite = await api.createInvite(await c1.accessToken(joined.instance), { maxUses: 3 });
+    console.log(`PROBE_INVITE ${invite.joinUrl}`);
+
+    // Restore the same VTA on a second, empty layer using only the phrase + the instance.
+    const pub = new InstanceClient(joined.instance);
+    const [k0] = await candidateSigningKeys(created.mnemonic, 1);
+    const { did } = await pub.lookupByKey(Buffer.from(k0).toString('base64'));
+    const phone2 = await open(2);
+    await phone2.restoreFromSeedPhrase(created.mnemonic, did, decodeLog((await pub.didLog(did)).rotationLog), 'Probe Admin');
+    const c2 = new CoactosClient(phone2);
+    const me2 = await c2.client(joined.instance).me(await c2.accessToken(joined.instance));
+    assert(me2.did === created.did, 'restored device signed in as someone else');
+    for (const n of [1, 2]) {
+      await SQLite.deleteDatabaseAsync(`${tag}-${n}.db`).catch(() => {});
+      await secureStore(`${tag}.${n}.`).delete('vta.rootSeed');
+    }
+    return `org "${joined.orgName}", admin ${me.displayName}, invite …${invite.joinUrl.slice(-8)}, restore OK`;
+  }]);
+}
+
 export async function runProbe(): Promise<CheckResult[]> {
   const results: CheckResult[] = [];
   for (const [name, fn] of checks) {
     const t0 = Date.now();
+    const limitMs = name.startsWith('LIVE') ? 60_000 : 15_000;
     try {
-      results.push({ name, ok: true, ms: Date.now() - t0, detail: await fn() });
+      const detail = await Promise.race([
+        fn(),
+        new Promise<string>((_, reject) => setTimeout(() => reject(new Error(`timed out after ${limitMs / 1000}s`)), limitMs)),
+      ]);
+      results.push({ name, ok: true, ms: Date.now() - t0, detail });
       results[results.length - 1].ms = Date.now() - t0;
     } catch (err) {
       results.push({ name, ok: false, ms: Date.now() - t0, detail: (err as Error).message ?? String(err) });

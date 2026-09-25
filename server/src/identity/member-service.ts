@@ -1,0 +1,270 @@
+/**
+ * Membership and sign-in for an organization's instance.
+ *
+ *   invite → join:   an org admin creates an invite link; a person presents
+ *                    their VTA + CoActOS delegation and signs a join challenge
+ *                    with their context key. Valid invite → member.
+ *   sign-in:         challenge → signature by the context key → 15-minute token.
+ *
+ * Membership credentials (VMCs) for the org VTN are Phase 5; for now joining
+ * records an active membership row in the trust DB.
+ */
+import { createHash, randomBytes } from 'node:crypto';
+import type pg from 'pg';
+import { buildCoactosLink, signedStatement } from '@coactos/client-core/protocol';
+import type { Db } from '../db/pg.js';
+import type { TrustDb } from '../trust/trust-db.js';
+import * as identitiesRepo from '../../../src/db/repositories/identities-repo.js';
+import * as membershipsRepo from '../../../src/db/repositories/memberships-repo.js';
+import {
+  IdentityError,
+  identityUuidOf,
+  registerIdentity,
+  storedLog,
+  verifyContextSignature,
+  verifyDelegationFor,
+  verifyPresentation,
+  type VerifiedPresentation,
+} from './member-identity.js';
+import { issueAccessToken, verifyAccessToken, type AccessClaims } from './tokens.js';
+import { DelegationError } from '@coactos/vta-core';
+
+const CHALLENGE_TTL_S = 5 * 60;
+const sha256hex = (s: string) => createHash('sha256').update(s).digest('hex');
+
+export interface MemberServiceDeps {
+  db: Db;
+  trust: TrustDb;
+  domain: string;
+  publicUrl: string;
+  sessionSecret: string;
+}
+
+export interface AuthedMember {
+  identityUuid: string;
+  did: string;
+  displayName: string;
+  isOrgAdmin: boolean;
+}
+
+export class MemberService {
+  readonly deps: MemberServiceDeps;
+
+  constructor(deps: MemberServiceDeps) {
+    this.deps = deps;
+  }
+
+  routingHandle(identityUuid: string): string {
+    return `${this.deps.publicUrl}/m/${identityUuid}`;
+  }
+
+  async #org() {
+    const r = await this.deps.db.query('SELECT org_name, domain, vtn_identity_uuid, vtn_did FROM app.instance WHERE id = 1');
+    if (!r.rowCount) throw new IdentityError('This instance has not been set up yet.', 409);
+    return r.rows[0] as { org_name: string; domain: string; vtn_identity_uuid: string; vtn_did: string };
+  }
+
+  // ── challenges ──────────────────────────────────────────────────────────
+
+  async challenge(did: unknown) {
+    if (typeof did !== 'string' || !did.startsWith('did:scid:vh:') || did.length > 200) {
+      throw new IdentityError('did must be a did:scid:vh identifier');
+    }
+    const nonce = randomBytes(32).toString('base64url');
+    const expiresAt = new Date(Date.now() + CHALLENGE_TTL_S * 1000);
+    await this.deps.db.query('DELETE FROM app.auth_challenges WHERE expires_at < now()');
+    await this.deps.db.query('INSERT INTO app.auth_challenges (nonce, did, expires_at) VALUES ($1, $2, $3)', [nonce, did, expiresAt]);
+    return { nonce, domain: this.deps.domain, expiresAt };
+  }
+
+  /** Consume a challenge nonce: it must exist, belong to this DID, be unexpired and unused. */
+  async #consumeChallenge(client: pg.PoolClient | Db, did: string, nonce: unknown) {
+    if (typeof nonce !== 'string') throw new IdentityError('nonce is required');
+    const r = await client.query(
+      `UPDATE app.auth_challenges SET used_at = now()
+        WHERE nonce = $1 AND did = $2 AND used_at IS NULL AND expires_at > now()
+        RETURNING nonce`, [nonce, did],
+    );
+    if (!r.rowCount) throw new IdentityError('That sign-in challenge is invalid or expired. Try again.', 401);
+  }
+
+  // ── invites ─────────────────────────────────────────────────────────────
+
+  async createInvite(admin: AuthedMember, opts: { maxUses?: unknown; expiresInDays?: unknown }) {
+    if (!admin.isOrgAdmin) throw new IdentityError('Only organization admins can invite people.', 403);
+    const maxUses = opts.maxUses === undefined ? 1 : Number(opts.maxUses);
+    const days = opts.expiresInDays === undefined ? 7 : Number(opts.expiresInDays);
+    if (!Number.isInteger(maxUses) || maxUses < 1 || maxUses > 500) throw new IdentityError('maxUses must be 1–500');
+    if (!(days > 0 && days <= 30)) throw new IdentityError('expiresInDays must be greater than 0 and at most 30');
+    const token = randomBytes(24).toString('base64url');
+    const expiresAt = new Date(Date.now() + days * 86_400_000);
+    await this.deps.db.query(
+      'INSERT INTO app.invites (token_hash, created_by, expires_at, max_uses) VALUES ($1, $2, $3, $4)',
+      [sha256hex(token), admin.identityUuid, expiresAt, maxUses],
+    );
+    return {
+      token,
+      joinUrl: buildCoactosLink({ kind: 'join', instance: this.deps.publicUrl, token }),
+      expiresAt,
+      maxUses,
+    };
+  }
+
+  async inviteInfo(token: unknown) {
+    const org = await this.#org();
+    const r = await this.deps.db.query(
+      `SELECT expires_at FROM app.invites
+        WHERE token_hash = $1 AND revoked_at IS NULL AND expires_at > now() AND uses < max_uses`,
+      [sha256hex(String(token ?? ''))],
+    );
+    if (!r.rowCount) throw new IdentityError('This invitation is not valid (it may have expired or been used).', 404);
+    return { orgName: org.org_name, domain: this.deps.domain, expiresAt: r.rows[0].expires_at };
+  }
+
+  // ── join ────────────────────────────────────────────────────────────────
+
+  async join(body: { token?: unknown; name?: unknown; did?: unknown; rotationLog?: unknown; delegation?: unknown; nonce?: unknown; signature?: unknown }) {
+    const org = await this.#org();
+    const displayName = cleanName(body.name);
+    const p = verifyPresentation(body);
+    const identityUuid = identityUuidOf(p.vta.did);
+
+    const client = await this.deps.db.connect();
+    try {
+      await client.query('BEGIN');
+      const invite = (await client.query(
+        `SELECT token_hash FROM app.invites
+          WHERE token_hash = $1 AND revoked_at IS NULL AND expires_at > now() AND uses < max_uses
+          FOR UPDATE`, [sha256hex(String(body.token ?? ''))],
+      )).rows[0];
+      if (!invite) throw new IdentityError('This invitation is not valid (it may have expired or been used).', 404);
+      await this.#consumeChallenge(client, p.vta.did, body.nonce);
+      verifyContextSignature(p.delegation.signingPublicKey, signedStatement('join', this.deps.domain, body.nonce as string, p.vta.did), body.signature);
+      if ((await client.query('SELECT 1 FROM app.members WHERE identity_uuid = $1', [identityUuid])).rowCount) {
+        throw new IdentityError('You are already a member of this organization.', 409);
+      }
+
+      await this.deps.trust.ds.transaction(async (tx) => {
+        const identity = await registerIdentity(tx, p, displayName, this.routingHandle(identityUuid));
+        const vtn = await identitiesRepo.findByUuid(tx, org.vtn_identity_uuid);
+        if (!vtn) throw new Error('org VTN missing from trust DB');
+        if (!(await membershipsRepo.findByPair(tx, identity.id, vtn.id))) {
+          const id = await membershipsRepo.create(tx, {
+            memberIdentityId: identity.id, memberIdentityUuid: identity.uuid,
+            communityIdentityId: vtn.id, communityIdentityUuid: vtn.uuid,
+            role: 'member', status: 'pending',
+          });
+          await membershipsRepo.approve(tx, id, null); // VMC issuance comes in Phase 5
+        }
+      });
+
+      await client.query('INSERT INTO app.members (identity_uuid, did, display_name) VALUES ($1, $2, $3)', [identityUuid, p.vta.did, displayName]);
+      await upsertContext(client, identityUuid, p);
+      await client.query('UPDATE app.invites SET uses = uses + 1 WHERE token_hash = $1', [invite.token_hash]);
+      await client.query('COMMIT');
+      return { orgName: org.org_name, did: p.vta.did };
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw err;
+    } finally {
+      client.release();
+    }
+  }
+
+  // ── sign-in ─────────────────────────────────────────────────────────────
+
+  async login(body: { did?: unknown; nonce?: unknown; signature?: unknown; delegation?: unknown }) {
+    const did = body.did;
+    if (typeof did !== 'string') throw new IdentityError('did is required');
+    const identityUuid = identityUuidOf(did);
+    const member = (await this.deps.db.query('SELECT display_name FROM app.members WHERE identity_uuid = $1', [identityUuid])).rows[0];
+    if (!member) throw new IdentityError('You are not a member of this organization.', 403);
+
+    // A device may present a fresher delegation (renewal); accept it if the current root key signed it.
+    if (body.delegation !== undefined) {
+      const log = await storedLog(this.deps.trust.ds, did);
+      if (!log.length) throw new IdentityError('No identity record for this member.', 403);
+      try {
+        const verified = verifyDelegationFor(did, log.at(-1)!, body.delegation);
+        await upsertContext(this.deps.db, identityUuid, { delegation: verified, delegationVc: body.delegation });
+      } catch (err) {
+        if (err instanceof DelegationError) throw new IdentityError(err.message, 401);
+        throw err;
+      }
+    }
+
+    const ctx = (await this.deps.db.query(
+      'SELECT signing_public_key, valid_until, revoked_at FROM app.member_contexts WHERE identity_uuid = $1', [identityUuid],
+    )).rows[0] as { signing_public_key: Buffer; valid_until: Date; revoked_at: Date | null } | undefined;
+    if (!ctx || ctx.revoked_at) throw new IdentityError('This device’s CoActOS access has been revoked.', 401);
+    if (ctx.valid_until.getTime() <= Date.now()) throw new IdentityError('Your CoActOS access has expired; renew it on your device.', 401);
+
+    await this.#consumeChallenge(this.deps.db, did, body.nonce);
+    verifyContextSignature(new Uint8Array(ctx.signing_public_key), signedStatement('login', this.deps.domain, body.nonce as string, did), body.signature);
+
+    const { token, expiresAt } = issueAccessToken(this.deps.sessionSecret, { sub: identityUuid, did, aud: this.deps.domain });
+    return { accessToken: token, expiresAt };
+  }
+
+  /** Resolve a bearer token to a current member (membership and context re-checked every time). */
+  async authenticate(authorization: string | undefined): Promise<AuthedMember> {
+    const token = authorization?.startsWith('Bearer ') ? authorization.slice(7) : null;
+    const claims: AccessClaims | null = token ? verifyAccessToken(this.deps.sessionSecret, token, this.deps.domain) : null;
+    if (!claims) throw new IdentityError('Sign in required.', 401);
+    const r = await this.deps.db.query(
+      `SELECT m.identity_uuid, m.did, m.display_name, m.is_org_admin
+         FROM app.members m JOIN app.member_contexts c USING (identity_uuid)
+        WHERE m.identity_uuid = $1 AND c.revoked_at IS NULL`, [claims.sub],
+    );
+    if (!r.rowCount) throw new IdentityError('Sign in required.', 401);
+    const m = r.rows[0];
+    return { identityUuid: m.identity_uuid, did: m.did, displayName: m.display_name, isOrgAdmin: m.is_org_admin };
+  }
+
+  async me(m: AuthedMember) {
+    const org = await this.#org();
+    const joined = (await this.deps.db.query('SELECT joined_at FROM app.members WHERE identity_uuid = $1', [m.identityUuid])).rows[0];
+    return {
+      did: m.did, displayName: m.displayName, isOrgAdmin: m.isOrgAdmin, joinedAt: joined.joined_at,
+      org: { name: org.org_name, vtnDid: org.vtn_did, domain: org.domain },
+    };
+  }
+
+  async members() {
+    const r = await this.deps.db.query('SELECT did, display_name, is_org_admin, joined_at FROM app.members ORDER BY joined_at, display_name');
+    return { members: r.rows.map((m) => ({ did: m.did, displayName: m.display_name, isOrgAdmin: m.is_org_admin, joinedAt: m.joined_at })) };
+  }
+}
+
+export function cleanName(name: unknown): string {
+  const n = typeof name === 'string' ? name.trim().replace(/\s+/g, ' ') : '';
+  if (n.length < 1 || n.length > 80) throw new IdentityError('name must be 1–80 characters.');
+  return n;
+}
+
+/** Store (or replace with a fresher one) the member's CoActOS context keys. */
+export async function upsertContext(
+  q: { query: Db['query'] },
+  identityUuid: string,
+  p: Pick<VerifiedPresentation, 'delegation' | 'delegationVc'>,
+) {
+  await q.query(
+    `INSERT INTO app.member_contexts
+       (identity_uuid, context_id, signing_public_key, agreement_public_key, root_key_version, delegation, valid_until)
+     VALUES ($1, $2, $3, $4, $5, $6, to_timestamp($7))
+     ON CONFLICT (identity_uuid) DO UPDATE SET
+       context_id = EXCLUDED.context_id,
+       signing_public_key = EXCLUDED.signing_public_key,
+       agreement_public_key = EXCLUDED.agreement_public_key,
+       root_key_version = EXCLUDED.root_key_version,
+       delegation = EXCLUDED.delegation,
+       valid_until = EXCLUDED.valid_until,
+       updated_at = now()
+     WHERE app.member_contexts.revoked_at IS NULL`,
+    [
+      identityUuid, p.delegation.contextId,
+      Buffer.from(p.delegation.signingPublicKey), Buffer.from(p.delegation.agreementPublicKey),
+      p.delegation.rootKeyVersion, JSON.stringify(p.delegationVc), p.delegation.validUntil,
+    ],
+  );
+}

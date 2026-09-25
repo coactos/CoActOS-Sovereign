@@ -10,6 +10,7 @@ mobile/*
 docs
 test
 vta-core/test
+client-core/test
 server/test
 server/scripts
 deploy

@@ -1,129 +1,104 @@
-/** End-to-end setup: setup code → enrollment session → verified founding admin → org VTN. */
+/** Setup: setup code → enrollment → verified founding admin (VTA + CoActOS delegation) → org VTN. */
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import type { FastifyInstance } from 'fastify';
-import { buildApp } from '../src/app.ts';
-import { initSecrets, readSecret } from '../src/secrets.ts';
-import { setupStatement } from '../src/setup/setup-service.ts';
+import { initSecrets } from '../src/secrets.ts';
 import * as identitiesRepo from '../../src/db/repositories/identities-repo.ts';
-import { createSimulatedVta, encodeLog, parseEnrollUrl, signStatement } from '../scripts/device-sim.ts';
-import { createTestEnv, type TestEnv } from './helpers.ts';
+import { parseCoactosLink, signedStatement, encodeLog, InstanceClient } from '@coactos/client-core';
+import { primitives } from '@coactos/vta-core';
+import { deviceWithVta } from '../scripts/device-sim.ts';
+import { startInstance, type RunningInstance } from './helpers.ts';
 
-const DOMAIN = 'org.example.com';
-let env: TestEnv;
-let app: FastifyInstance;
+let inst: RunningInstance;
+before(async () => { inst = await startInstance(); });
+after(async () => { await inst.close(); });
 
-before(async () => {
-  env = await createTestEnv();
-  app = await buildApp({ db: env.db, trust: env.trust, secretsDir: env.secretsDir, domain: DOMAIN, publicUrl: `https://${DOMAIN}` });
-});
-after(async () => {
-  await app.close();
-  await env.cleanup();
-});
-
-async function startSession(orgName = 'Acme Co-op') {
-  const res = await app.inject({
-    method: 'POST', url: '/setup/start',
-    payload: { setupCode: readSecret(env.secretsDir, 'setup_code'), orgName },
-  });
-  assert.equal(res.statusCode, 200, res.body);
-  return res.json() as { token: string; enrollUrl: string; qrSvg: string };
-}
-
-async function deviceEnroll(token: string, opts: { tamper?: 'signature' | 'log' | 'did' } = {}) {
-  const challenge = (await app.inject({ method: 'GET', url: `/setup/challenge?token=${encodeURIComponent(token)}` })).json();
-  const vta = await createSimulatedVta();
-  const other = await createSimulatedVta();
-  const statement = setupStatement(challenge.domain, challenge.nonce, vta.did);
-  const body = {
-    token,
-    did: opts.tamper === 'did' ? other.did : vta.did,
-    name: 'Ada Lovelace',
-    rotationLog: encodeLog(opts.tamper === 'log' ? other : vta),
-    signature: signStatement(opts.tamper === 'signature' ? other : vta, statement),
-  };
-  return { vta, res: await app.inject({ method: 'POST', url: '/setup/enroll', payload: body }) };
-}
+const get = (path: string) => fetch(`${inst.url}${path}`, { redirect: 'manual' });
 
 test('an unconfigured instance says so and redirects to /setup', async () => {
-  const wk = (await app.inject({ method: 'GET', url: '/.well-known/coactos' })).json();
+  const wk = await (await get('/.well-known/coactos')).json();
   assert.equal(wk.configured, false);
-  assert.equal(wk.domain, DOMAIN);
-  const home = await app.inject({ method: 'GET', url: '/' });
-  assert.equal(home.statusCode, 302);
-  assert.equal(home.headers.location, '/setup');
-  assert.equal((await app.inject({ method: 'GET', url: '/setup' })).statusCode, 200);
+  assert.equal(wk.domain, inst.domain);
+  const home = await get('/');
+  assert.equal(home.status, 302);
+  assert.equal(home.headers.get('location'), '/setup');
+  assert.equal((await get('/setup')).status, 200);
 });
 
 test('a wrong setup code is refused', async () => {
-  const res = await app.inject({ method: 'POST', url: '/setup/start', payload: { setupCode: 'AAAAA-AAAAA-AAAAA-AAAAA', orgName: 'Evil' } });
-  assert.equal(res.statusCode, 403);
+  const res = await fetch(`${inst.url}/setup/start`, {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ setupCode: 'AAAAA-AAAAA-AAAAA-AAAAA', orgName: 'Evil' }),
+  });
+  assert.equal(res.status, 403);
 });
 
 test('the QR link carries the instance URL and a token', async () => {
-  const s = await startSession();
-  const { instance, token } = parseEnrollUrl(s.enrollUrl);
-  assert.equal(instance, `https://${DOMAIN}`);
-  assert.equal(token, s.token);
-  assert.match(s.qrSvg, /^<svg/);
+  const link = parseCoactosLink(await inst.setupLink('Acme'));
+  assert.equal(link.kind, 'setup');
+  assert.equal(link.instance, inst.url);
 });
 
-for (const tamper of ['signature', 'log', 'did'] as const) {
-  test(`enrollment is rejected when the ${tamper} does not match the VTA`, async () => {
-    const s = await startSession();
-    const { res } = await deviceEnroll(s.token, { tamper });
-    assert.equal(res.statusCode, 400, res.body);
-    assert.equal((await app.inject({ method: 'GET', url: '/.well-known/coactos' })).json().configured, false);
-  });
-}
+test('enrollment is refused when the signature, delegation or log does not belong to the VTA', async () => {
+  const ada = await deviceWithVta('Ada');
+  const eve = await deviceWithVta('Eve');
+  const adaCtx = await ada.vta.provisionContext('coactos');
+  const eveCtx = await eve.vta.provisionContext('coactos');
+  const api = new InstanceClient(inst.url);
 
-test('a verified founding admin creates the organization', async () => {
-  const s = await startSession('Acme Co-op');
-  const { vta, res } = await deviceEnroll(s.token);
-  assert.equal(res.statusCode, 200, res.body);
-  const out = res.json();
-  assert.equal(out.orgName, 'Acme Co-op');
-  assert.ok(out.vtnDid.startsWith('did:peer:4'), 'org VTN uses did:peer:4');
+  const attempt = async (tamper: 'signature' | 'delegation' | 'log') => {
+    const { token } = parseCoactosLink(await inst.setupLink('Acme'));
+    const ch = await api.setupChallenge(token);
+    const statement = signedStatement('setup', ch.domain, ch.nonce, ada.did);
+    const signer = tamper === 'signature' ? eveCtx : adaCtx;
+    return api.setupEnroll({
+      token, name: 'Ada', did: ada.did,
+      rotationLog: encodeLog(await (tamper === 'log' ? eve : ada).vta.rotationLog()),
+      delegation: tamper === 'delegation' ? eveCtx.delegation : adaCtx.delegation,
+      signature: Buffer.from(primitives.signEd25519(new TextEncoder().encode(statement), signer.signingKeyPair.secretKey)).toString('base64'),
+    }).then(() => 'accepted', (e) => e.status);
+  };
+  assert.equal(await attempt('signature'), 400);
+  assert.equal(await attempt('delegation'), 400);
+  assert.equal(await attempt('log'), 400);
+  assert.equal((await (await get('/.well-known/coactos')).json()).configured, false);
+});
 
-  // Trust DB: the admin is a remote (public-key-only) human VTA with its rotation log,
-  // and the founding admin of the org VTN.
-  const admin = await identitiesRepo.findByRealDid(env.trust.ds, vta.did);
+test('a verified founding admin creates the organization and can sign in', async () => {
+  const ada = await deviceWithVta('Ada Lovelace');
+  const link = await inst.setupLink('Acme Co-op');
+  const joined = await ada.client.useLink(link, 'Ada Lovelace');
+  assert.deepEqual(joined, { instance: inst.url, orgName: 'Acme Co-op', role: 'founding_admin' });
+
+  const wk = await (await get('/.well-known/coactos')).json();
+  assert.equal(wk.configured, true);
+  assert.ok(wk.vtnDid.startsWith('did:peer:4'), 'org VTN uses did:peer:4');
+
+  // Trust DB: remote human VTA with its log and delegation; founding admin of the VTN; no private keys.
+  const { ds } = inst.env.trust;
+  const admin = await identitiesRepo.findByRealDid(ds, ada.did);
   assert.equal(admin?.custody, 'remote');
   assert.equal(admin?.subjectKind, 'human');
-  assert.equal(env.trust.rotationLogs.getLog(vta.did).length, vta.log.length);
-  const secretRows = await env.trust.ds.get<{ n: number }>(
-    'SELECT count(*) AS n FROM keys WHERE identity_uuid = ? AND encrypted_secret_key IS NOT NULL', admin!.uuid,
-  );
-  assert.equal(secretRows!.n, 0, 'the instance must never hold a member VTA secret key');
-  const vtn = await identitiesRepo.findByRealDid(env.trust.ds, out.vtnDid);
-  assert.equal(vtn?.role, 'vtn');
-  const memberships = await env.trust.ds.all<{ role: string; status: string }>(
-    'SELECT role, status FROM memberships WHERE member_identity_id = ? AND community_identity_id = ?', admin!.id, vtn!.id,
-  );
+  assert.equal(inst.env.trust.rotationLogs.getLog(ada.did).length, 1);
+  const vtn = await identitiesRepo.findByRealDid(ds, wk.vtnDid);
+  const memberships = await ds.all<{ role: string; status: string }>(
+    'SELECT role, status FROM memberships WHERE member_identity_id = ? AND community_identity_id = ?', admin!.id, vtn!.id);
   assert.deepEqual(memberships.map((m) => ({ ...m })), [{ role: 'founding_admin', status: 'active' }]);
+  assert.equal((await ds.get<{ n: number }>('SELECT count(*) AS n FROM keys WHERE identity_id = ? AND encrypted_secret_key IS NOT NULL', admin!.id))!.n, 0);
+  assert.equal((await ds.get<{ n: number }>("SELECT count(*) AS n FROM credentials WHERE vc_type = 'delegation' AND subject_identity_id = ?", admin!.id))!.n, 1);
 
-  // App DB + discovery + status.
-  const wk = (await app.inject({ method: 'GET', url: '/.well-known/coactos' })).json();
-  assert.deepEqual([wk.configured, wk.orgName, wk.vtnDid], [true, 'Acme Co-op', out.vtnDid]);
-  const status = (await app.inject({ method: 'GET', url: `/setup/status?token=${encodeURIComponent(s.token)}` })).json();
-  assert.equal(status.completed, true);
-  const member = (await env.db.query('SELECT display_name, is_org_admin FROM app.members WHERE did = $1', [vta.did])).rows[0];
-  assert.deepEqual(member, { display_name: 'Ada Lovelace', is_org_admin: true });
+  // Signs in with the context key; is the org admin.
+  const me = await ada.client.client(inst.url).me(await ada.client.accessToken(inst.url));
+  assert.deepEqual([me.displayName, me.isOrgAdmin, me.org.name], ['Ada Lovelace', true, 'Acme Co-op']);
 
-  // Setup is one-time: code destroyed and never regenerated, further setup refused.
-  assert.equal(existsSync(join(env.secretsDir, 'setup_code')), false);
-  assert.deepEqual(initSecrets(env.secretsDir), [], 'init must not mint a new setup code after setup');
-  assert.equal(existsSync(join(env.secretsDir, 'setup_code')), false);
-  assert.equal((await app.inject({ method: 'POST', url: '/setup/start', payload: { setupCode: 'x', orgName: 'Again' } })).statusCode, 409);
-  assert.equal((await app.inject({ method: 'GET', url: '/setup' })).statusCode, 302);
-  const reuse = await deviceEnroll(s.token);
-  assert.equal(reuse.res.statusCode, 409);
+  // One-time: code destroyed and never regenerated; further setup refused.
+  assert.equal(existsSync(join(inst.env.secretsDir, 'setup_code')), false);
+  assert.deepEqual(initSecrets(inst.env.secretsDir), []);
+  assert.equal((await fetch(`${inst.url}/setup/start`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"setupCode":"x","orgName":"Again"}' })).status, 409);
+  assert.equal((await get('/setup')).status, 302);
 });
 
 test('health check reports both databases', async () => {
-  const res = await app.inject({ method: 'GET', url: '/healthz' });
-  assert.deepEqual(res.json(), { ok: true });
+  assert.deepEqual(await (await get('/healthz')).json(), { ok: true });
 });

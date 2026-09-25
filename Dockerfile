@@ -5,6 +5,7 @@ FROM node:24-slim AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY vta-core/package.json vta-core/
+COPY client-core/package.json client-core/
 COPY server/package.json server/
 COPY mobile/package.json mobile/
 # Production deps for the server (plus the trust stack's root deps) only; not the mobile app.
@@ -24,6 +25,8 @@ COPY src ./src
 COPY agent-app ./agent-app
 COPY vta-core/package.json ./vta-core/package.json
 COPY vta-core/src ./vta-core/src
+COPY client-core/package.json ./client-core/package.json
+COPY client-core/src ./client-core/src
 COPY server/package.json ./server/package.json
 COPY server/bin ./server/bin
 COPY server/src ./server/src

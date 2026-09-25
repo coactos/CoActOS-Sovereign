@@ -11,7 +11,6 @@
 import { ScidVhMethod } from '../../../src/did/scid-vh-method.js';
 import { decodeRotationLogEntry } from '../../../src/did/rotation-codec.js';
 import { extractEd25519PublicKey, extractX25519PublicKey } from '../../../src/relationship/key-extract.js';
-import { verifyEd25519 } from '../../../src/crypto/primitives.js';
 import type { RotationLogEntry } from '../../../src/did/rotation-types.js';
 import type { DidDocument } from '../../../src/did/types.js';
 
@@ -62,13 +61,4 @@ export function verifyVtaLog(did: string, rotationLog: unknown): VerifiedVta {
     signingPublicKey: extractEd25519PublicKey(document),
     agreementPublicKey: extractX25519PublicKey(document),
   };
-}
-
-/** Verify a detached Ed25519 signature (base64) over `statement` by the VTA's current signing key. */
-export function verifyVtaSignature(vta: VerifiedVta, statement: string, signatureB64: unknown): void {
-  if (typeof signatureB64 !== 'string') throw new VtaVerificationError('signature is required');
-  const sig = new Uint8Array(Buffer.from(signatureB64, 'base64'));
-  if (sig.length !== 64 || !verifyEd25519(sig, new TextEncoder().encode(statement), vta.signingPublicKey)) {
-    throw new VtaVerificationError('signature does not verify against the VTA signing key');
-  }
 }

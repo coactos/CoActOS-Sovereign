@@ -47,3 +47,31 @@ export { TRUST_SCHEMA_VERSION } from './db/trust-migrations.generated.js';
 
 // ── App contexts ───────────────────────────────────────────────────────────
 export { deriveContextSigningKey, deriveContextAgreementKey } from './context/derive.js';
+
+// ── VTA identity (embedded VTA layer) ─────────────────────────────────────
+export {
+  EmbeddedVtaLayer,
+  VtaLayerError,
+  seedFromMnemonic,
+  candidateSigningKeys,
+  type AgentHost,
+  type AppContextBundle,
+  type SecretStore,
+  type VtaSummary,
+} from './identity/vta-layer.js';
+export { rotationKeyPair, rotationSeed, ROTATION_DERIVATION_SCHEME } from './identity/seed-keys.js';
+export { createScidVhFromSeed } from './identity/create-from-seed.js';
+export { appendRotationEntries, readRotationLog } from './identity/rotation-log-rows.js';
+export {
+  buildContextDelegation,
+  verifyContextDelegation,
+  delegationRootKeyVersion,
+  DelegationError,
+  DEFAULT_PURPOSES,
+  type DelegationPurpose,
+  type VerifiedDelegation,
+} from './identity/delegation.js';
+export { encodeEd25519Multikey, encodeX25519Multikey, decodeEd25519Multikey, decodeX25519Multikey } from './identity/multikey.js';
+export { encodeRotationLogEntry, decodeRotationLogEntry } from '../../src/did/rotation-codec.js';
+export { extractEd25519PublicKey, extractX25519PublicKey } from '../../src/relationship/key-extract.js';
+export type { RotationLogEntry } from '../../src/did/rotation-types.js';

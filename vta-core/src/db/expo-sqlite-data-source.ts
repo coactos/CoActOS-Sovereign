@@ -14,6 +14,10 @@ function toBind(params: unknown[]): Bindable[] {
   return params.map((p) => {
     if (p === undefined) return null;
     if (typeof p === 'boolean') return p ? 1 : 0;
+    // The trust stack binds blobs as Buffer (a Uint8Array subclass from the
+    // `buffer` polyfill on devices). expo-sqlite's native binding blocks the
+    // JS thread on those, so hand it a plain, exact-size Uint8Array copy.
+    if (ArrayBuffer.isView(p)) return Uint8Array.prototype.slice.call(new Uint8Array(p.buffer, p.byteOffset, p.byteLength));
     return p as Bindable;
   });
 }

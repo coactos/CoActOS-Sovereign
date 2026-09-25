@@ -1,0 +1,131 @@
+/**
+ * How an instance recognizes a person: their VTA (did:scid:vh, verified from
+ * its rotation log) plus a delegation credential in which the VTA's CURRENT
+ * root key authorizes CoActOS context keys. Everything the person signs here
+ * is signed with the context key.
+ */
+import {
+  appendRotationEntries,
+  readRotationLog,
+  verifyContextDelegation,
+  delegationRootKeyVersion,
+  DelegationError,
+  extractEd25519PublicKey,
+  primitives,
+  type VerifiedDelegation,
+} from '@coactos/vta-core';
+import { CONTEXT_ID } from '@coactos/client-core/protocol';
+import type { DataSource } from '../../../src/db/data-source.js';
+import * as identitiesRepo from '../../../src/db/repositories/identities-repo.js';
+import * as didDocumentsRepo from '../../../src/db/repositories/did-documents-repo.js';
+import * as credentialsRepo from '../../../src/db/repositories/credentials-repo.js';
+import { createRemoteVta } from '../../../src/services/vta.js';
+import { didToUuid } from '../../../src/db/uuid-helpers.js';
+import { verifyVtaLog, VtaVerificationError, type VerifiedVta } from '../trust/verify-vta.js';
+
+export class IdentityError extends Error {
+  readonly status: number;
+  constructor(message: string, status = 400) {
+    super(message);
+    this.status = status;
+  }
+}
+
+export interface VerifiedPresentation {
+  vta: VerifiedVta;
+  delegation: VerifiedDelegation;
+  delegationVc: unknown;
+}
+
+/** Verify the log, then the delegation against the root key of the log's latest entry. */
+export function verifyPresentation(input: { did?: unknown; rotationLog?: unknown; delegation?: unknown }): VerifiedPresentation {
+  try {
+    const vta = verifyVtaLog(input.did as string, input.rotationLog);
+    return { vta, delegation: verifyDelegationFor(vta.did, vta.log.at(-1)!, input.delegation), delegationVc: input.delegation };
+  } catch (err) {
+    if (err instanceof VtaVerificationError || err instanceof DelegationError) throw new IdentityError(err.message);
+    throw err;
+  }
+}
+
+/** A delegation is only accepted from the VTA's current root key. */
+export function verifyDelegationFor(
+  did: string,
+  latestEntry: { version: number; didDocument: Parameters<typeof extractEd25519PublicKey>[0] },
+  delegation: unknown,
+): VerifiedDelegation {
+  if (delegationRootKeyVersion(delegation) !== latestEntry.version) {
+    throw new DelegationError('delegation was not signed by the current root key; re-provision the app context');
+  }
+  return verifyContextDelegation(delegation, {
+    vtaDid: did,
+    rootPublicKey: extractEd25519PublicKey(latestEntry.didDocument),
+    contextId: CONTEXT_ID,
+    requirePurposes: ['authentication'],
+  });
+}
+
+export function verifyContextSignature(publicKey: Uint8Array, statement: string, signatureB64: unknown): void {
+  if (typeof signatureB64 !== 'string') throw new IdentityError('signature is required');
+  const sig = new Uint8Array(Buffer.from(signatureB64, 'base64'));
+  if (sig.length !== 64 || !primitives.verifyEd25519(sig, new TextEncoder().encode(statement), publicKey)) {
+    throw new IdentityError('signature does not verify against the CoActOS context key', 401);
+  }
+}
+
+/**
+ * Record (or refresh) a person's VTA in the instance trust DB: custody='remote'
+ * with public keys, the rotation log (so the instance can serve it), and the
+ * delegation credential. Never any private key.
+ */
+export async function registerIdentity(
+  tx: DataSource,
+  p: VerifiedPresentation,
+  displayName: string,
+  routingHandle: string,
+) {
+  const { vta } = p;
+  let identity = await identitiesRepo.findByRealDid(tx, vta.did);
+  if (!identity) {
+    identity = (await createRemoteVta(tx, {
+      realDid: vta.did,
+      name: displayName,
+      subjectKind: 'human',
+      didDocument: vta.document,
+      publicKeys: {
+        ed25519: Buffer.from(vta.signingPublicKey).toString('base64'),
+        x25519: Buffer.from(vta.agreementPublicKey).toString('base64'),
+      },
+      peerId: routingHandle, // routing handle in place of a libp2p PeerID (D6)
+    })).identity;
+  }
+  const doc = await didDocumentsRepo.findByRealDid(tx, vta.did);
+  if (!doc) throw new Error('registerIdentity: DID document missing after registration');
+  await appendRotationEntries(tx, { id: doc.id, identityUuid: identity.uuid }, vta.log);
+
+  const vcJson = JSON.stringify(p.delegationVc);
+  const already = await tx.get('SELECT 1 FROM credentials WHERE vc_type = ? AND subject_identity_id = ? AND w3c_vc_json = ?',
+    'delegation', identity.id, vcJson);
+  if (!already) {
+    await credentialsRepo.create(tx, {
+      vcType: 'delegation',
+      issuerIdentityId: identity.id,
+      issuerIdentityUuid: identity.uuid,
+      subjectIdentityId: identity.id,
+      subjectIdentityUuid: identity.uuid,
+      w3cVcJson: vcJson,
+      claim: JSON.stringify({ context: p.delegation.contextId }),
+      validFrom: p.delegation.validFrom,
+      validUntil: p.delegation.validUntil,
+    });
+  }
+  return identity;
+}
+
+/** The stored rotation log for a DID this instance knows (for serving and for sign-in checks). */
+export async function storedLog(trust: DataSource, did: string) {
+  const doc = await didDocumentsRepo.findByRealDid(trust, did);
+  return doc ? readRotationLog(trust, doc.id) : [];
+}
+
+export const identityUuidOf = didToUuid;

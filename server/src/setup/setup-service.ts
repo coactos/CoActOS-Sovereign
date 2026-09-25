@@ -15,11 +15,12 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { Db } from '../db/pg.js';
 import type { TrustDb } from '../trust/trust-db.js';
-import { createRemoteVta } from '../../../src/services/vta.js';
+import { signedStatement } from '@coactos/client-core/protocol';
 import { didToUuid } from '../../../src/db/uuid-helpers.js';
 import { createCommunity } from '../trust/create-community.js';
-import { verifyVtaLog, verifyVtaSignature, VtaVerificationError } from '../trust/verify-vta.js';
 import { destroySetupCode, readOptionalSecret, readSecret } from '../secrets.js';
+import { IdentityError, registerIdentity, verifyContextSignature, verifyPresentation } from '../identity/member-identity.js';
+import { cleanName, upsertContext } from '../identity/member-service.js';
 
 export class SetupError extends Error {
   readonly status: number;
@@ -43,10 +44,6 @@ const FAILED_ATTEMPT_WINDOW_MS = 15 * 60_000;
 
 const sha256hex = (s: string) => createHash('sha256').update(s).digest('hex');
 
-/** The exact bytes the founding admin's device signs. */
-export function setupStatement(domain: string, nonce: string, did: string): string {
-  return `coactos-setup/v1\n${domain}\n${nonce}\n${did}`;
-}
 
 export interface SetupDeps {
   db: Db;
@@ -144,10 +141,20 @@ export class SetupService {
     };
   }
 
-  /** Step 3 (device): verify the founding admin's VTA and create the organization. */
-  async enroll(body: { token?: unknown; did?: unknown; name?: unknown; rotationLog?: unknown; signature?: unknown }) {
-    const displayName = typeof body.name === 'string' ? body.name.trim() : '';
-    if (displayName.length < 1 || displayName.length > 80) throw new SetupError('name must be 1–80 characters.', 400);
+  /**
+   * Step 3 (device): verify the founding admin's VTA and CoActOS delegation,
+   * check their context-key signature, and create the organization.
+   */
+  async enroll(body: { token?: unknown; did?: unknown; name?: unknown; rotationLog?: unknown; delegation?: unknown; signature?: unknown }) {
+    let displayName: string;
+    let p;
+    try {
+      displayName = cleanName(body.name);
+      p = verifyPresentation(body);
+    } catch (err) {
+      if (err instanceof IdentityError) throw new SetupError(err.message, err.status);
+      throw err;
+    }
 
     const client = await this.deps.db.connect();
     try {
@@ -163,33 +170,20 @@ export class SetupService {
         throw new SetupError('This instance is already set up.', 409);
       }
 
-      let vta;
+      const vta = p.vta;
       try {
-        vta = verifyVtaLog(body.did as string, body.rotationLog);
-        verifyVtaSignature(vta, setupStatement(this.deps.domain, s.nonce, vta.did), body.signature);
+        verifyContextSignature(p.delegation.signingPublicKey, signedStatement('setup', this.deps.domain, s.nonce, vta.did), body.signature);
       } catch (err) {
-        if (err instanceof VtaVerificationError) throw new SetupError(err.message, 400);
+        if (err instanceof IdentityError) throw new SetupError(err.message, 400);
         throw err;
       }
 
       const identityUuid = didToUuid(vta.did);
       const keyPassphrase = readSecret(this.deps.secretsDir, 'community_key_secret');
-      const { trust } = this.deps;
 
-      const community = await trust.ds.transaction(async (tx) => {
-        const { identity } = await createRemoteVta(tx, {
-          realDid: vta.did,
-          name: displayName,
-          subjectKind: 'human',
-          didDocument: vta.document,
-          publicKeys: {
-            ed25519: Buffer.from(vta.signingPublicKey).toString('base64'),
-            x25519: Buffer.from(vta.agreementPublicKey).toString('base64'),
-          },
-          // Routing handle in place of a libp2p PeerID (divergence D6).
-          peerId: `${this.deps.publicUrl}/m/${identityUuid}`,
-        });
-        for (const entry of vta.log) trust.rotationLogs.appendEntry(vta.did, entry);
+      const community = await this.deps.trust.ds.transaction(async (tx) => {
+        // Routing handle in place of a libp2p PeerID (divergence D6).
+        const identity = await registerIdentity(tx, p, displayName, `${this.deps.publicUrl}/m/${identityUuid}`);
         return createCommunity(tx, {
           name: s.org_name,
           kind: 'vtn',
@@ -206,6 +200,7 @@ export class SetupService {
         `INSERT INTO app.members (identity_uuid, did, display_name, is_org_admin) VALUES ($1, $2, $3, true)`,
         [identityUuid, vta.did, displayName],
       );
+      await upsertContext(client, identityUuid, p);
       await client.query(
         'UPDATE app.setup_sessions SET completed_at = now(), admin_did = $2 WHERE token_hash = $1',
         [sha256hex(String(body.token)), vta.did],

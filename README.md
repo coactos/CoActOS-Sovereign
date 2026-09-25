@@ -14,7 +14,8 @@ is one app context on it. See [docs/coactos-sovereign-plan.md](docs/coactos-sove
 | `vta-core/` | App-neutral VTA layer for devices: portable trust-stack subset, device trust DB, context keys, runtime shims |
 | `server/` | Hosted instance server (Fastify; Postgres app DB; SQLite instance trust DB) |
 | `deploy/` | Docker Compose stack for operators ([deploy/README.md](deploy/README.md)) |
-| `mobile/` | Expo app (currently the Phase 1 device probe) |
+| `client-core/` | CoActOS app context on the device: instance protocol, `coactos://` links, API client, sign-in |
+| `mobile/` | Expo app: identity onboarding (create/restore VTA, recovery phrase), join/set up organizations, members; Diagnostics runs the device probe |
 | `docs/` | Plan and [divergences from lp2ptoip](docs/lp2ptoip-divergences.md) |
 | `scripts/sync-trust-stack.sh` | Re-vendor `src/` from upstream and re-verify |
 
@@ -23,9 +24,9 @@ is one app context on it. See [docs/coactos-sovereign-plan.md](docs/coactos-sove
 ```bash
 npm install
 npm run test:pg-up -w @coactos/server      # disposable Postgres for server tests
-npm test                                   # trust stack + vta-core + portability gate + server
+npm test                                   # trust stack + vta-core + portability gate + client-core + server
 npm run typecheck:trust-stack
-cd mobile && npx expo start --ios          # device probe; results print as PROBE_RESULT in the log
+cd mobile && npx expo start --ios          # run the app (EXPO_PUBLIC_AUTORUN_PROBE=1 also runs the device probe → PROBE_RESULT in the log)
 ```
 
 Requires Node ≥ 22.6 (`--experimental-strip-types`).

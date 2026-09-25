@@ -1,0 +1,265 @@
+/**
+ * The embedded VTA layer (divergence D5): the person's app-neutral identity,
+ * kept in a standard trust-stack database on their own device.
+ *
+ * - Root key material: only the 32-byte root seed, in platform secure storage
+ *   (Keychain / Keystore). Every rotation key derives from it (seed-keys.ts).
+ * - Trust DB rows: the VTA as custody='local' with PUBLIC keys only, its DID
+ *   document, its did:scid:vh rotation log (upstream row format), and
+ *   credentials, including the context delegations it issues.
+ *
+ * Apps never see the root seed. They get an app context (derived keys + a
+ * delegation credential) through the AgentHost interface, which the future
+ * lp2ptoip mobile agent app will also implement (as an external host).
+ */
+import { ed25519 } from '@noble/curves/ed25519.js';
+import { ed25519ToX25519 } from '../../../src/crypto/primitives.js';
+import type { Ed25519KeyPair } from '../../../src/crypto/primitives.js';
+import { cesrEncode } from '../../../src/crypto/cesr.js';
+import { CESR_CODES } from '../../../src/crypto/codes.js';
+import { exportSeedPhrase, importSeedPhrase, validateMnemonic } from '../../../src/crypto/seed-phrase.js';
+import { ScidVhMethod } from '../../../src/did/scid-vh-method.js';
+import type { RotationLogEntry } from '../../../src/did/rotation-types.js';
+import type { DidDocument } from '../../../src/did/types.js';
+import { extractEd25519PublicKey } from '../../../src/relationship/key-extract.js';
+import type { DataSource } from '../../../src/db/data-source.js';
+import * as identitiesRepo from '../../../src/db/repositories/identities-repo.js';
+import * as didDocumentsRepo from '../../../src/db/repositories/did-documents-repo.js';
+import * as keysRepo from '../../../src/db/repositories/keys-repo.js';
+import * as credentialsRepo from '../../../src/db/repositories/credentials-repo.js';
+import { didToUuid } from '../../../src/db/uuid-helpers.js';
+import type { DtgCredentialVc } from '../../../src/services/dtg-credential.js';
+import { runBundledTrustMigrations } from '../db/run-bundled-migrations.js';
+import { deriveContextAgreementKey, deriveContextSigningKey } from '../context/derive.js';
+import { rotationKeyPair, ROTATION_DERIVATION_SCHEME } from './seed-keys.js';
+import { createScidVhFromSeed } from './create-from-seed.js';
+import { appendRotationEntries, readRotationLog } from './rotation-log-rows.js';
+import { buildContextDelegation, delegationRootKeyVersion } from './delegation.js';
+
+/** Platform secure storage (expo-secure-store on devices; in-memory in tests). */
+export interface SecretStore {
+  get(key: string): Promise<string | null>;
+  set(key: string, value: string): Promise<void>;
+  delete(key: string): Promise<void>;
+}
+
+export interface VtaSummary {
+  did: string;
+  name: string;
+  document: DidDocument;
+  /** Rotation-log version of the current signing key (= its derivation index). */
+  rootKeyVersion: number;
+}
+
+/** What an app receives: keys for its own context plus proof they speak for the VTA. */
+export interface AppContextBundle {
+  contextId: string;
+  vtaDid: string;
+  signingKeyPair: Ed25519KeyPair;
+  /** X25519 key-agreement pair for this context. */
+  agreementKeyPair: { secretKey: Uint8Array; publicKey: Uint8Array };
+  delegation: DtgCredentialVc;
+}
+
+/** Implemented by this embedded layer now, and by the mobile agent app later. */
+export interface AgentHost {
+  getVta(): Promise<VtaSummary | null>;
+  rotationLog(): Promise<RotationLogEntry[]>;
+  provisionContext(contextId: string): Promise<AppContextBundle>;
+}
+
+const ROOT_SEED_KEY = 'vta.rootSeed';
+const DELEGATION_DAYS = 365;
+const RENEW_WITHIN_DAYS = 30;
+
+const b64 = (u: Uint8Array) => Buffer.from(u).toString('base64');
+const fromB64 = (s: string) => new Uint8Array(Buffer.from(s, 'base64'));
+
+export class VtaLayerError extends Error {}
+
+export async function seedFromMnemonic(mnemonic: string): Promise<Uint8Array> {
+  const words = mnemonic.trim().toLowerCase().split(/\s+/).join(' ');
+  if (!validateMnemonic(words)) throw new VtaLayerError('That recovery phrase is not valid. Check each word.');
+  const kp = await importSeedPhrase(words, async (seed) => ({ secretKey: seed, publicKey: ed25519.getPublicKey(seed) }));
+  return kp.secretKey.slice(0, 32);
+}
+
+/** Public keys a restored seed would have at indices 0..count-1 (to find the VTA at an instance). */
+export async function candidateSigningKeys(mnemonic: string, count = 8): Promise<Uint8Array[]> {
+  const seed = await seedFromMnemonic(mnemonic);
+  return Array.from({ length: count }, (_, i) => rotationKeyPair(seed, i).publicKey);
+}
+
+export class EmbeddedVtaLayer implements AgentHost {
+  readonly #db: DataSource;
+  readonly #secrets: SecretStore;
+
+  private constructor(db: DataSource, secrets: SecretStore) {
+    this.#db = db;
+    this.#secrets = secrets;
+  }
+
+  static async open(db: DataSource, secrets: SecretStore): Promise<EmbeddedVtaLayer> {
+    await runBundledTrustMigrations(db);
+    return new EmbeddedVtaLayer(db, secrets);
+  }
+
+  async #self() {
+    const row = await this.#db.get<{ id: number; uuid: string; name: string | null }>(
+      "SELECT id, uuid, name FROM identities WHERE role = 'vta' AND custody = 'local' ORDER BY id LIMIT 1",
+    );
+    if (!row) return null;
+    const doc = await didDocumentsRepo.findPrimaryForIdentity(this.#db, row.id);
+    if (!doc) throw new VtaLayerError('VTA identity has no DID document');
+    return { identityId: row.id, identityUuid: row.uuid, name: row.name ?? '', didDocumentId: doc.id, did: doc.did };
+  }
+
+  async #rootSeed(): Promise<Uint8Array> {
+    const s = await this.#secrets.get(ROOT_SEED_KEY);
+    if (!s) throw new VtaLayerError('This device holds no VTA key. Create or restore your identity first.');
+    return fromB64(s);
+  }
+
+  async getVta(): Promise<VtaSummary | null> {
+    const self = await this.#self();
+    if (!self) return null;
+    const log = await readRotationLog(this.#db, self.didDocumentId);
+    const latest = log.at(-1);
+    if (!latest) throw new VtaLayerError('VTA has no rotation log');
+    return { did: self.did, name: self.name, document: latest.didDocument, rootKeyVersion: latest.version };
+  }
+
+  async rotationLog(): Promise<RotationLogEntry[]> {
+    const self = await this.#self();
+    return self ? readRotationLog(this.#db, self.didDocumentId) : [];
+  }
+
+  /** Create a brand-new VTA. Returns the recovery phrase: show it once, then it can be re-exported. */
+  async createVta(name: string): Promise<VtaSummary & { mnemonic: string }> {
+    if (await this.#self()) throw new VtaLayerError('This device already has a VTA.');
+    const cleanName = name.trim();
+    if (!cleanName) throw new VtaLayerError('A name is required.');
+    const rootSeed = globalThis.crypto.getRandomValues(new Uint8Array(32));
+    const genesis = createScidVhFromSeed(rootSeed);
+    await this.#persist(rootSeed, cleanName, genesis.did, genesis.log);
+    return { ...(await this.getVta())!, mnemonic: await this.exportSeedPhrase() };
+  }
+
+  /** Restore from the recovery phrase plus the VTA's rotation log (fetched from an instance). */
+  async restoreFromSeedPhrase(mnemonic: string, did: string, log: RotationLogEntry[], name: string): Promise<VtaSummary> {
+    if (await this.#self()) throw new VtaLayerError('This device already has a VTA.');
+    const rootSeed = await seedFromMnemonic(mnemonic);
+    const document = new ScidVhMethod({
+      store: { getLog: () => log, getLatestEntry: () => log.at(-1) } as never,
+    }).resolve(did);
+    const current = extractEd25519PublicKey(document);
+    const latestVersion = log.at(-1)!.version;
+    const index = rotationKeyPair(rootSeed, latestVersion).publicKey;
+    if (!ed25519PublicKeysEqual(index, current)) {
+      throw new VtaLayerError('This recovery phrase does not control that identity.');
+    }
+    await this.#persist(rootSeed, name.trim() || 'Me', did, log);
+    return (await this.getVta())!;
+  }
+
+  async exportSeedPhrase(): Promise<string> {
+    return exportSeedPhrase(rotationKeyPair(await this.#rootSeed(), 0)).mnemonic;
+  }
+
+  async #persist(rootSeed: Uint8Array, name: string, did: string, log: RotationLogEntry[]): Promise<void> {
+    const latest = log.at(-1)!;
+    const signing = rotationKeyPair(rootSeed, latest.version);
+    const agreement = ed25519ToX25519(signing.secretKey);
+    const identityUuid = didToUuid(did);
+
+    await this.#db.transaction(async (tx) => {
+      const identityId = await identitiesRepo.create(tx, {
+        uuid: identityUuid,
+        realDid: did,
+        role: 'vta',
+        subjectKind: 'human',
+        custody: 'local',
+        name,
+        metadata: JSON.stringify({
+          cesrVid: cesrEncode(CESR_CODES.ED25519_PUBLIC_KEY, signing.publicKey),
+          rotationScheme: ROTATION_DERIVATION_SCHEME,
+        }),
+      });
+      const didDocumentId = await didDocumentsRepo.create(tx, {
+        identityId, identityUuid, did, method: 'did:scid:vh',
+        documentJson: JSON.stringify(latest.didDocument), isPrimary: true,
+      });
+      for (const [keyType, publicKey] of [['ed25519', signing.publicKey], ['x25519', agreement.publicKey]] as const) {
+        await keysRepo.create(tx, {
+          identityId, identityUuid, didDocumentId, keyType,
+          publicKey: Buffer.from(publicKey), rotationVersion: latest.version,
+        });
+      }
+      await appendRotationEntries(tx, { id: didDocumentId, identityUuid }, log);
+    });
+    // Secret last: if the DB write failed there is no orphaned key.
+    await this.#secrets.set(ROOT_SEED_KEY, b64(rootSeed));
+  }
+
+  /**
+   * Keys and a delegation for one app context. The delegation is reused while
+   * it has more than 30 days left under the current root key.
+   */
+  async provisionContext(contextId: string): Promise<AppContextBundle> {
+    const self = await this.#self();
+    const vta = await this.getVta();
+    if (!self || !vta) throw new VtaLayerError('No VTA on this device.');
+    const root = rotationKeyPair(await this.#rootSeed(), vta.rootKeyVersion);
+    const rootAgreement = ed25519ToX25519(root.secretKey);
+    const signingKeyPair = deriveContextSigningKey(root, contextId);
+    const agreementKeyPair = ed25519ToX25519(deriveContextAgreementKey(
+      { secretKey: rootAgreement.secretKey, publicKey: rootAgreement.publicKey }, contextId,
+    ).secretKey);
+
+    const now = Math.floor(Date.now() / 1000);
+    let delegation = await this.#currentDelegation(self.identityId, contextId, vta.rootKeyVersion, now);
+    if (!delegation) {
+      delegation = buildContextDelegation({
+        vtaDid: vta.did,
+        rootSecretKey: root.secretKey,
+        rootKeyVersion: vta.rootKeyVersion,
+        contextId,
+        contextSigningPublicKey: signingKeyPair.publicKey,
+        contextAgreementPublicKey: agreementKeyPair.publicKey,
+        validFrom: now,
+        validUntil: now + DELEGATION_DAYS * 86_400,
+      });
+      await credentialsRepo.create(this.#db, {
+        vcType: 'delegation',
+        issuerIdentityId: self.identityId,
+        issuerIdentityUuid: self.identityUuid,
+        subjectIdentityId: self.identityId,
+        subjectIdentityUuid: self.identityUuid,
+        w3cVcJson: JSON.stringify(delegation),
+        claim: JSON.stringify({ context: contextId }),
+        validFrom: now,
+        validUntil: now + DELEGATION_DAYS * 86_400,
+      });
+    }
+    return { contextId, vtaDid: vta.did, signingKeyPair, agreementKeyPair, delegation };
+  }
+
+  async #currentDelegation(identityId: number, contextId: string, rootKeyVersion: number, now: number): Promise<DtgCredentialVc | null> {
+    const rows = await this.#db.all<{ w3c_vc_json: string; valid_until: number | null }>(
+      `SELECT w3c_vc_json, valid_until FROM credentials
+        WHERE vc_type = 'delegation' AND issuer_identity_id = ? AND status = 'issued'
+        ORDER BY id DESC`, identityId,
+    );
+    for (const r of rows) {
+      const vc = JSON.parse(r.w3c_vc_json) as DtgCredentialVc;
+      if ((vc.credentialSubject as { context?: string }).context !== contextId) continue;
+      if (delegationRootKeyVersion(vc) !== rootKeyVersion) continue;
+      if ((r.valid_until ?? 0) - now > RENEW_WITHIN_DAYS * 86_400) return vc;
+    }
+    return null;
+  }
+}
+
+function ed25519PublicKeysEqual(a: Uint8Array, b: Uint8Array): boolean {
+  return a.length === b.length && a.every((v, i) => v === b[i]);
+}

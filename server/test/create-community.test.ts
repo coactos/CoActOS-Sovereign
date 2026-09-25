@@ -12,7 +12,9 @@ import { decryptSecretKey } from '../../src/keystore/sqlite-keystore.ts';
 import { signEd25519, verifyEd25519 } from '../../src/crypto/primitives.ts';
 import { resolveDidPeer4 } from '../../src/did/resolve.ts';
 import { extractEd25519PublicKey } from '../../src/relationship/key-extract.ts';
-import { createSimulatedVta } from '../scripts/device-sim.ts';
+import { ScidVhMethod } from '../../src/did/scid-vh-method.ts';
+
+const createSimulatedVta = () => new ScidVhMethod().create();
 
 const PASSPHRASE = 'test-community-key-secret-0123456789';
 

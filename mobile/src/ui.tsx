@@ -1,0 +1,109 @@
+/** Minimal shared UI for the Phase 3 identity screens (Phase 4 brings the full app shell). */
+import type { ReactNode } from 'react';
+import {
+  ActivityIndicator,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+  useColorScheme,
+  type TextInputProps,
+} from 'react-native';
+
+const LIGHT = { bg: '#ffffff', card: '#f4f5f7', fg: '#1f2328', muted: '#59636e', border: '#d0d7de', accent: '#0969da', onAccent: '#ffffff', danger: '#cf222e', ok: '#1a7f37' };
+const DARK = { bg: '#0d1117', card: '#161b22', fg: '#e6edf3', muted: '#9198a1', border: '#30363d', accent: '#4493f8', onAccent: '#0d1117', danger: '#f85149', ok: '#3fb950' };
+export type Theme = typeof LIGHT;
+
+export function useTheme(): Theme {
+  return useColorScheme() === 'dark' ? DARK : LIGHT;
+}
+
+export function Screen({ title, onBack, children }: { title?: string; onBack?: () => void; children: ReactNode }) {
+  const t = useTheme();
+  return (
+    <ScrollView style={{ backgroundColor: t.bg }} contentContainerStyle={styles.screen} keyboardShouldPersistTaps="handled">
+      {onBack ? (
+        <Pressable onPress={onBack} accessibilityRole="button" hitSlop={12} style={{ marginBottom: 12 }}>
+          <Text style={{ color: t.accent, fontSize: 16 }}>‹ Back</Text>
+        </Pressable>
+      ) : null}
+      {title ? <Text style={[styles.title, { color: t.fg }]} accessibilityRole="header">{title}</Text> : null}
+      {children}
+    </ScrollView>
+  );
+}
+
+export function Body({ children, muted, style }: { children: ReactNode; muted?: boolean; style?: object }) {
+  const t = useTheme();
+  return <Text style={[styles.body, { color: muted ? t.muted : t.fg }, style]}>{children}</Text>;
+}
+
+export function Card({ children }: { children: ReactNode }) {
+  const t = useTheme();
+  return <View style={[styles.card, { backgroundColor: t.card }]}>{children}</View>;
+}
+
+export function Button({ label, onPress, kind = 'primary', busy, disabled }: {
+  label: string; onPress: () => void; kind?: 'primary' | 'secondary' | 'link'; busy?: boolean; disabled?: boolean;
+}) {
+  const t = useTheme();
+  const off = disabled || busy;
+  if (kind === 'link') {
+    return (
+      <Pressable onPress={onPress} disabled={off} accessibilityRole="button" hitSlop={8} style={{ paddingVertical: 8 }}>
+        <Text style={{ color: t.accent, fontSize: 15, opacity: off ? 0.5 : 1 }}>{label}</Text>
+      </Pressable>
+    );
+  }
+  const primary = kind === 'primary';
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={off}
+      accessibilityRole="button"
+      accessibilityState={{ disabled: !!off, busy: !!busy }}
+      style={({ pressed }) => [
+        styles.button,
+        { backgroundColor: primary ? t.accent : 'transparent', borderColor: t.accent, opacity: off ? 0.5 : pressed ? 0.8 : 1 },
+      ]}
+    >
+      {busy ? <ActivityIndicator color={primary ? t.onAccent : t.accent} /> : (
+        <Text style={{ color: primary ? t.onAccent : t.accent, fontWeight: '600', fontSize: 16 }}>{label}</Text>
+      )}
+    </Pressable>
+  );
+}
+
+export function Field({ label, ...props }: TextInputProps & { label: string }) {
+  const t = useTheme();
+  return (
+    <View style={{ marginBottom: 12 }}>
+      <Text style={{ color: t.fg, fontWeight: '600', marginBottom: 4 }}>{label}</Text>
+      <TextInput
+        placeholderTextColor={t.muted}
+        {...props}
+        accessibilityLabel={label}
+        style={[styles.input, { color: t.fg, borderColor: t.border, backgroundColor: t.bg }, props.multiline && { minHeight: 96, textAlignVertical: 'top' }]}
+      />
+    </View>
+  );
+}
+
+export function ErrorText({ error }: { error: string | null }) {
+  const t = useTheme();
+  if (!error) return null;
+  return <Text accessibilityRole="alert" style={{ color: t.danger, marginVertical: 8 }}>{error}</Text>;
+}
+
+export const shortDid = (did: string) => (did.length > 28 ? `${did.slice(0, 18)}…${did.slice(-6)}` : did);
+
+export const styles = StyleSheet.create({
+  screen: { paddingTop: 64, paddingHorizontal: 16, paddingBottom: 48 },
+  title: { fontSize: 26, fontWeight: '700', marginBottom: 12 },
+  body: { fontSize: 15, lineHeight: 22, marginBottom: 12 },
+  card: { borderRadius: 12, padding: 16, marginBottom: 12 },
+  button: { borderWidth: 1.5, borderRadius: 10, paddingVertical: 13, alignItems: 'center', marginTop: 8 },
+  input: { borderWidth: 1, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 10, fontSize: 16 },
+});
