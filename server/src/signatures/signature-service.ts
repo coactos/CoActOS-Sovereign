@@ -64,6 +64,18 @@ export interface CeremonyView {
   waitingFor: { did: string; displayName: string; intent: SignatureIntent } | null;
 }
 
+/** The community a person signs under: the group's VTC if it is formal and they are in it, else the org VTN. */
+export async function signingCommunity(db: Db, identityUuid: string, circleId: string | null): Promise<string> {
+  if (circleId) {
+    const r = await db.query(
+      `SELECT c.vtc_did FROM app.circles c JOIN app.circle_members cm ON cm.circle_id = c.id
+        WHERE c.id = $1 AND cm.identity_uuid = $2 AND c.formality = 'formal'`, [circleId, identityUuid],
+    );
+    if (r.rows[0]?.vtc_did) return r.rows[0].vtc_did;
+  }
+  return (await db.query('SELECT vtn_did FROM app.instance WHERE id = 1')).rows[0].vtn_did;
+}
+
 type SignedHandler = (c: { id: string; subjectId: string; complete: boolean }, signer: { identityUuid: string; intent: SignatureIntent }) => Promise<void>;
 
 type Q = { query: pg.Pool['query'] } | pg.PoolClient;

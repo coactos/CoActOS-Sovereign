@@ -43,6 +43,9 @@ export type GovernedAction =
   | 'group.formalize'
   | 'role.define'
   | 'role.assign'
+  | 'decision.start'
+  | 'vote.start'
+  | 'tension.raise'
   | 'rules.edit';
 
 export interface ActionInfo {
@@ -64,6 +67,9 @@ export const GOVERNED_ACTIONS: readonly ActionInfo[] = [
   { action: 'group.formalize', label: 'Make a group formal', description: 'Turn a group into its own verified community. Signed on the phone.', orgOnly: true, inGroup: true },
   { action: 'role.define', label: 'Define roles', description: 'Create, edit and archive roles.', orgOnly: false, inGroup: true },
   { action: 'role.assign', label: 'Assign roles', description: 'Offer roles to people, end others’ roles, and answer requests for a role.', orgOnly: false, inGroup: true },
+  { action: 'decision.start', label: 'Start a decision', description: 'Propose something and open a decision process (consent, advice, …).', orgOnly: false, inGroup: true },
+  { action: 'vote.start', label: 'Start a quick vote', description: 'Open a quick vote (yes/no, choice, ranking).', orgOnly: false, inGroup: true },
+  { action: 'tension.raise', label: 'Raise a tension', description: 'Name a gap between how things are and how they could be.', orgOnly: false, inGroup: true },
   { action: 'rules.edit', label: 'Change these rules', description: 'Change who may do each of these things. Organization admins always can.', orgOnly: false, inGroup: true },
 ];
 
@@ -88,6 +94,9 @@ export const DEFAULT_RULES: Readonly<Record<GovernedAction, RuleCondition>> = {
   'group.formalize': { all: [{ actor_is_group_admin: true }, { actor_is_org_admin: true }] },
   'role.define': ADMINS,
   'role.assign': ADMINS,
+  'decision.start': { actor_is_verified_member: true },
+  'vote.start': { actor_is_verified_member: true },
+  'tension.raise': { actor_is_verified_member: true },
   'rules.edit': ADMINS,
 };
 

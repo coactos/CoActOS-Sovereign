@@ -89,6 +89,13 @@ export default function Group() {
         <Button label="Leave this group" kind="link" onPress={() => void act((s, tok) => s.api.removeCircleMember(tok, id, me!.did)).then((ok) => ok && router.back())} />
       ) : null}
 
+      <SectionTitle>Decide together</SectionTitle>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 16 }}>
+        <Button label="Decisions" kind="link" onPress={() => router.push(`${base}/decisions?circleId=${id}` as never)} />
+        <Button label="Quick votes" kind="link" onPress={() => router.push(`${base}/votes?circleId=${id}` as never)} />
+        <Button label="Tensions" kind="link" onPress={() => router.push(`${base}/tensions?circleId=${id}` as never)} />
+      </View>
+
       <SectionTitle>Roles</SectionTitle>
       {roles.length === 0 ? <Body muted>No roles defined yet.</Body> : null}
       {roles.map((r) => (

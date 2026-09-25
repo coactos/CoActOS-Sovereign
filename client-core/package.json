@@ -9,7 +9,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./protocol": "./src/protocol.ts",
-    "./governance": "./src/governance.ts"
+    "./governance": "./src/governance.ts",
+    "./decisions": "./src/decisions.ts"
   },
   "scripts": {
     "test": "node --no-warnings --loader ../test-loader.mjs --test test/*.test.ts"

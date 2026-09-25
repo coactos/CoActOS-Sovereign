@@ -14,8 +14,33 @@ import { getDevice } from '../../../../device';
 import { Badge, Body, Button, Card, ErrorText, Screen, SectionTitle, useTheme } from '../../../../ui';
 
 const INTENT_WORDS: Record<string, string> = {
-  assign: 'offers the role', accept: 'accepts the role', assent: 'agrees', 'attest-outcome': 'attests the outcome',
+  assign: 'offers the role', accept: 'accepts the role', assent: 'agrees', 'attest-outcome': 'attests this is what was decided',
 };
+
+function DecisionRecord({ a }: { a: Record<string, any> }) {
+  const t = useTheme();
+  const line = (label: string, value: string) => (
+    <View style={{ marginTop: 8 }}>
+      <Text style={{ color: t.muted, fontSize: 12 }}>{label}</Text>
+      <Text style={{ color: t.fg, fontSize: 15 }}>{value}</Text>
+    </View>
+  );
+  const positions = (a.participants ?? []).filter((p: { position: string | null }) => p.position)
+    .map((p: { name: string; position: string }) => `${p.name}: ${p.position.replace('_', ' ')}`).join(', ');
+  return (
+    <Card>
+      <Text style={{ color: t.fg, fontSize: 17, fontWeight: '600' }}>Decision: {a.decision?.title}</Text>
+      {line('Organization', `${a.organization?.name}${a.group ? ` · ${a.group.name}` : ''} · ${a.decision?.decisionType?.replace('_', ' ')}`)}
+      {line('Decided', a.outcome)}
+      {a.rationale ? line('Why', a.rationale) : null}
+      {line('Final proposal', a.proposal)}
+      {line('Took part', (a.participants ?? []).map((p: { name: string }) => p.name).join(', '))}
+      {positions ? line('Positions', positions) : null}
+      {a.objections?.length ? line('Objections', a.objections.map((o: { status: string; resolution: string | null }) => `${o.status}${o.resolution ? `: ${o.resolution}` : ''}`).join('; ')) : null}
+      <Text style={{ color: t.muted, fontSize: 12, marginTop: 8 }}>Also covers every position, objection and proposal version (records {String(a.recordsDigest).slice(7, 19)}…).</Text>
+    </Card>
+  );
+}
 
 export default function Sign() {
   const t = useTheme();
@@ -47,7 +72,8 @@ export default function Sign() {
 
   return (
     <Screen title={myTurn ? 'Review and sign' : 'Signatures'} onBack={() => router.back()}>
-      {data.artifactType === 'role-assignment' ? <RoleAssignment a={a} intent={mySlot?.intent} /> : (
+      {data.artifactType === 'role-assignment' ? <RoleAssignment a={a} intent={mySlot?.intent} />
+        : data.artifactType === 'decision-record' ? <DecisionRecord a={a} /> : (
         <Card><Text style={{ color: t.fg }} selectable>{JSON.stringify(a, null, 2)}</Text></Card>
       )}
 

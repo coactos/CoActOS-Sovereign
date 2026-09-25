@@ -119,6 +119,9 @@ export default function OrgHome() {
       <ErrorText error={actionError} />
       {hasSidebar ? null : (
         <>
+          <Button label="Decisions" kind="secondary" onPress={() => router.push(`${base}/decisions` as never)} />
+          <Button label="Quick votes" kind="secondary" onPress={() => router.push(`${base}/votes` as never)} />
+          <Button label="Tensions" kind="secondary" onPress={() => router.push(`${base}/tensions` as never)} />
           <Button label="Teams & projects" kind="secondary" onPress={() => router.push(`${base}/groups` as never)} />
           <Button label="Roles" kind="secondary" onPress={() => router.push(`${base}/roles` as never)} />
           <Button label="Members" kind="secondary" onPress={() => router.push(`${base}/members` as never)} />
@@ -152,5 +155,6 @@ function requestLabel(r: { artifactType: string; intent: string; artifact: Recor
       ? `Offer ${r.artifact.role?.name} to ${r.artifact.assignee?.name}`
       : `Accept ${r.artifact.role?.name} (offered by ${r.artifact.assignedBy?.name})`;
   }
+  if (r.artifactType === 'decision-record') return `Sign the decision record: ${r.artifact.decision?.title}`;
   return `Sign: ${r.artifactType}`;
 }

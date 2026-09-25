@@ -1,0 +1,192 @@
+/**
+ * Quick votes (ported from CoActOS): yes/no, single choice, multiple choice,
+ * or ranked (instant runoff). Voters are a snapshot of the group (or the whole
+ * organization) when the vote opens. People can change their vote until it
+ * closes; it closes when everyone has voted, at its deadline, or when its
+ * creator closes it. Results are shown once it is closed.
+ */
+import { randomBytes } from 'node:crypto';
+import {
+  countVotes, isVoteType, validateVoteResponse, type VoteOption, type VoteType,
+} from '@coactos/client-core/decisions';
+import type { Db } from '../db/pg.js';
+import { IdentityError } from '../identity/member-identity.js';
+import type { AuthedMember } from '../identity/member-service.js';
+import type { GovernanceService } from '../governance/governance-service.js';
+
+const newId = () => randomBytes(9).toString('base64url');
+
+export class VoteService {
+  readonly #db: Db;
+  readonly #gov: GovernanceService;
+
+  constructor(deps: { db: Db; governance: GovernanceService }) {
+    this.#db = deps.db;
+    this.#gov = deps.governance;
+  }
+
+  async create(m: AuthedMember, body: {
+    circleId?: unknown; title?: unknown; description?: unknown; voteType?: unknown; options?: unknown;
+    allowAbstain?: unknown; anonymous?: unknown; deadline?: unknown;
+  }) {
+    const circleId = typeof body.circleId === 'string' && body.circleId ? body.circleId : null;
+    if (circleId && !(await this.#db.query('SELECT 1 FROM app.circles WHERE id = $1 AND archived_at IS NULL', [circleId])).rowCount) {
+      throw new IdentityError('No such group.', 404);
+    }
+    await this.#gov.require(m, 'vote.start', circleId);
+    const title = typeof body.title === 'string' ? body.title.trim() : '';
+    if (!title || title.length > 200) throw new IdentityError('title must be 1–200 characters.');
+    if (!isVoteType(body.voteType)) throw new IdentityError('voteType must be yes_no, multiple_choice, multi_select or ranked_choice');
+    let options: VoteOption[] = [];
+    if (body.voteType !== 'yes_no') {
+      if (!Array.isArray(body.options) || body.options.length < 2 || body.options.length > 20) throw new IdentityError('Give 2–20 options.');
+      options = body.options.map((o, i) => {
+        const label = typeof o === 'string' ? o.trim() : '';
+        if (!label || label.length > 200) throw new IdentityError('Each option needs a label of up to 200 characters.');
+        return { id: `o${i + 1}`, label };
+      });
+    }
+    let deadline: Date | null = null;
+    if (body.deadline !== undefined && body.deadline !== null && body.deadline !== '') {
+      deadline = new Date(String(body.deadline));
+      if (Number.isNaN(deadline.getTime()) || deadline.getTime() <= Date.now()) throw new IdentityError('deadline must be a future date and time.');
+    }
+    const description = typeof body.description === 'string' ? body.description.trim().slice(0, 4000) : '';
+    const voters = circleId
+      ? (await this.#db.query('SELECT identity_uuid FROM app.circle_members WHERE circle_id = $1', [circleId])).rows
+      : (await this.#db.query('SELECT identity_uuid FROM app.members')).rows;
+    const id = newId();
+    const c = await this.#db.connect();
+    try {
+      await c.query('BEGIN');
+      await c.query(
+        `INSERT INTO app.votes (id, circle_id, title, description, vote_type, options, allow_abstain, anonymous, deadline, created_by)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+        [id, circleId, title, description, body.voteType, JSON.stringify(options), body.allowAbstain !== false, body.anonymous === true, deadline, m.identityUuid],
+      );
+      for (const v of voters) await c.query('INSERT INTO app.vote_voters (vote_id, identity_uuid) VALUES ($1, $2)', [id, v.identity_uuid]);
+      await c.query('COMMIT');
+    } catch (err) {
+      await c.query('ROLLBACK').catch(() => {});
+      throw err;
+    } finally {
+      c.release();
+    }
+    return this.get(m, id);
+  }
+
+  async list(m: AuthedMember, opts: { circleId?: string | null } = {}) {
+    await this.#closeDue();
+    const params: unknown[] = [m.identityUuid];
+    let where = '';
+    if (opts.circleId === null) where = 'WHERE v.circle_id IS NULL';
+    else if (opts.circleId) { params.push(opts.circleId); where = 'WHERE v.circle_id = $2'; }
+    const r = await this.#db.query(
+      `SELECT v.id, v.title, v.vote_type, v.status, v.circle_id, c.name AS circle_name, v.deadline, v.created_at, v.closed_at,
+              (SELECT count(*)::int FROM app.vote_voters x WHERE x.vote_id = v.id) AS voters,
+              (SELECT count(*)::int FROM app.vote_responses x WHERE x.vote_id = v.id) AS responses,
+              EXISTS (SELECT 1 FROM app.vote_voters x WHERE x.vote_id = v.id AND x.identity_uuid = $1) AS you_can_vote,
+              EXISTS (SELECT 1 FROM app.vote_responses x WHERE x.vote_id = v.id AND x.identity_uuid = $1) AS you_voted
+         FROM app.votes v LEFT JOIN app.circles c ON c.id = v.circle_id ${where}
+        ORDER BY (v.status = 'open') DESC, v.created_at DESC LIMIT 200`, params,
+    );
+    return {
+      votes: r.rows.map((v) => ({
+        id: v.id, title: v.title, voteType: v.vote_type as VoteType, status: v.status, circleId: v.circle_id, circleName: v.circle_name,
+        deadline: v.deadline, createdAt: v.created_at, closedAt: v.closed_at, voters: v.voters, responses: v.responses,
+        youCanVote: v.you_can_vote, youVoted: v.you_voted,
+      })),
+    };
+  }
+
+  async get(m: AuthedMember, id: string) {
+    await this.#closeDue(id);
+    const v = await this.#row(id);
+    const [voters, responses, creator] = await Promise.all([
+      this.#db.query(`SELECT m.did, m.display_name, m.identity_uuid FROM app.vote_voters x JOIN app.members m USING (identity_uuid)
+                       WHERE x.vote_id = $1 ORDER BY lower(m.display_name)`, [id]),
+      this.#db.query('SELECT identity_uuid, response, submitted_at FROM app.vote_responses WHERE vote_id = $1', [id]),
+      this.#db.query('SELECT did, display_name FROM app.members WHERE identity_uuid = $1', [v.created_by]),
+    ]);
+    const closed = v.status !== 'open';
+    const mine = responses.rows.find((r) => r.identity_uuid === m.identityUuid);
+    return {
+      vote: {
+        id: v.id, circleId: v.circle_id, title: v.title, description: v.description, voteType: v.vote_type as VoteType,
+        options: v.options as VoteOption[], allowAbstain: v.allow_abstain, anonymous: v.anonymous, deadline: v.deadline,
+        status: v.status, createdBy: { did: creator.rows[0].did, displayName: creator.rows[0].display_name },
+        createdAt: v.created_at, closedAt: v.closed_at,
+      },
+      voters: voters.rows.map((x) => ({
+        did: x.did, displayName: x.display_name, voted: responses.rows.some((r) => r.identity_uuid === x.identity_uuid),
+      })),
+      results: closed ? v.results : null,
+      /** Who voted what: only once closed, and never for anonymous votes. */
+      ballots: closed && !v.anonymous
+        ? responses.rows.map((r) => ({ displayName: voters.rows.find((x) => x.identity_uuid === r.identity_uuid)?.display_name ?? '?', response: r.response }))
+        : null,
+      you: {
+        canVote: v.status === 'open' && voters.rows.some((x) => x.identity_uuid === m.identityUuid),
+        response: mine?.response ?? null,
+        isCreator: v.created_by === m.identityUuid,
+      },
+    };
+  }
+
+  async respond(m: AuthedMember, id: string, body: { response?: unknown }) {
+    await this.#closeDue(id);
+    const v = await this.#row(id);
+    if (v.status !== 'open') throw new IdentityError('This vote is closed.', 409);
+    const eligible = await this.#db.query('SELECT 1 FROM app.vote_voters WHERE vote_id = $1 AND identity_uuid = $2', [id, m.identityUuid]);
+    if (!eligible.rowCount) throw new IdentityError('You are not one of the voters in this vote.', 403);
+    const problem = validateVoteResponse(v.vote_type, v.options, body.response, v.allow_abstain);
+    if (problem) throw new IdentityError(problem);
+    await this.#db.query(
+      `INSERT INTO app.vote_responses (vote_id, identity_uuid, response) VALUES ($1, $2, $3)
+       ON CONFLICT (vote_id, identity_uuid) DO UPDATE SET response = EXCLUDED.response, submitted_at = now()`,
+      [id, m.identityUuid, JSON.stringify(body.response)],
+    );
+    await this.#closeIfComplete(id);
+    return this.get(m, id);
+  }
+
+  async close(m: AuthedMember, id: string, cancel = false) {
+    const v = await this.#row(id);
+    if (v.created_by !== m.identityUuid) throw new IdentityError('Only the person who opened the vote can close it.', 403);
+    if (v.status !== 'open') throw new IdentityError('This vote is already closed.', 409);
+    if (cancel) await this.#db.query("UPDATE app.votes SET status = 'cancelled', closed_at = now() WHERE id = $1", [id]);
+    else await this.#finish(id);
+    return this.get(m, id);
+  }
+
+  // ── helpers ─────────────────────────────────────────────────────────────
+
+  async #finish(id: string) {
+    const v = await this.#row(id);
+    const responses = (await this.#db.query('SELECT response FROM app.vote_responses WHERE vote_id = $1', [id])).rows.map((r) => r.response);
+    const results = countVotes(v.vote_type, v.options, responses);
+    const status = v.vote_type === 'yes_no' ? (results.winner === 'yes' ? 'passed' : 'failed') : 'completed';
+    await this.#db.query("UPDATE app.votes SET status = $2, results = $3, closed_at = now() WHERE id = $1 AND status = 'open'", [id, status, JSON.stringify(results)]);
+  }
+
+  async #closeIfComplete(id: string) {
+    const r = (await this.#db.query(
+      `SELECT (SELECT count(*) FROM app.vote_voters WHERE vote_id = $1) = (SELECT count(*) FROM app.vote_responses WHERE vote_id = $1) AS done`, [id],
+    )).rows[0];
+    if (r.done) await this.#finish(id);
+  }
+
+  /** Close votes whose deadline has passed (checked whenever votes are read). */
+  async #closeDue(id?: string) {
+    const due = (await this.#db.query(
+      `SELECT id FROM app.votes WHERE status = 'open' AND deadline IS NOT NULL AND deadline <= now() ${id ? 'AND id = $1' : ''}`, id ? [id] : [],
+    )).rows;
+    for (const d of due) await this.#finish(d.id);
+  }
+
+  async #row(id: string) {
+    const r = await this.#db.query('SELECT * FROM app.votes WHERE id = $1', [id]);
+    if (!r.rowCount) throw new IdentityError('No such vote.', 404);
+    return r.rows[0];
+  }
+}

@@ -14,6 +14,9 @@ import { CircleService } from './circles/circle-service.js';
 import { RoleService } from './roles/role-service.js';
 import { GovernanceService } from './governance/governance-service.js';
 import { SignatureService } from './signatures/signature-service.js';
+import { DecisionService } from './decisions/decision-service.js';
+import { VoteService } from './decisions/vote-service.js';
+import { TensionService } from './decisions/tension-service.js';
 import { IdentityError, storedLog } from './identity/member-identity.js';
 import { RateLimiter } from './rate-limit.js';
 import { readSecret } from './secrets.js';
@@ -67,6 +70,9 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const signatures = new SignatureService({ db: deps.db, trust: deps.trust });
   const roles = new RoleService({ db: deps.db, governance, signatures });
   circles.onMemberRemoved = (circleId, who, by) => roles.endAllInGroup(circleId, who, by);
+  const decisions = new DecisionService({ db: deps.db, governance, signatures });
+  const votes = new VoteService({ db: deps.db, governance });
+  const tensions = new TensionService({ db: deps.db, governance, decisions });
   // Per-IP limits on unauthenticated endpoints that do crypto or DB work.
   const authLimiter = new RateLimiter(deps.authRequestsPerMinute ?? 120, 60_000);
   const lookupLimiter = new RateLimiter(20, 60_000);
@@ -217,6 +223,45 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.post<Id>(`${API}/role-interests/:id/withdraw`, { preHandler: requireMember }, async (req) => roles.closeInterest(req.member!, req.params.id, 'withdraw'));
   app.post<Id & { Body: { response?: string } }>(`${API}/role-interests/:id/decline`, { preHandler: requireMember }, async (req) =>
     roles.closeInterest(req.member!, req.params.id, 'decline', req.body?.response ?? ''));
+
+  // ── decisions, votes, tensions ─────────────────────────────────────────
+  type Scope = { Querystring: { circleId?: string; org?: string; status?: string; closed?: string } };
+  const scopeOf = (q: Scope['Querystring']) => (q.org ? null : q.circleId || undefined);
+  type Body = { Body: Record<string, unknown> };
+  const auth = { preHandler: requireMember };
+  app.get<Scope>(`${API}/decisions`, auth, async (req) => decisions.list({ circleId: scopeOf(req.query), status: req.query.status }));
+  app.post<Body>(`${API}/decisions`, auth, async (req) => decisions.create(req.member!, req.body ?? {}));
+  app.get<Id>(`${API}/decisions/:id`, auth, async (req) => decisions.get(req.member!, req.params.id));
+  app.post<Id>(`${API}/decisions/:id/withdraw-record`, auth, async (req) => decisions.withdrawRecord(req.member!, req.params.id));
+  app.get<Id>(`${API}/decisions/:id/records`, auth, async (req) => decisions.records(req.params.id));
+  app.post<Id>(`${API}/decisions/:id/start`, auth, async (req) => decisions.start(req.member!, req.params.id));
+  app.post<Id>(`${API}/decisions/:id/pause`, auth, async (req) => decisions.setPaused(req.member!, req.params.id, true));
+  app.post<Id>(`${API}/decisions/:id/resume`, auth, async (req) => decisions.setPaused(req.member!, req.params.id, false));
+  app.post<Id>(`${API}/decisions/:id/cancel`, auth, async (req) => decisions.cancel(req.member!, req.params.id));
+  app.post<Id & Body>(`${API}/decisions/:id/advance`, auth, async (req) => decisions.advance(req.member!, req.params.id, { skip: req.body?.skip === true }));
+  app.post<{ Params: { id: string; stepId: string } } & Body>(`${API}/decisions/:id/steps/:stepId/reopen`, auth, async (req) =>
+    decisions.reopen(req.member!, req.params.id, req.params.stepId, req.body ?? {}));
+  app.post<Id & Body>(`${API}/decisions/:id/proposal`, auth, async (req) => decisions.amend(req.member!, req.params.id, req.body ?? {}));
+  app.post<Id & Body>(`${API}/decisions/:id/participants`, auth, async (req) => decisions.setParticipant(req.member!, req.params.id, req.body ?? {}));
+  app.post<Id & Body>(`${API}/decisions/:id/position`, auth, async (req) => decisions.setPosition(req.member!, req.params.id, req.body ?? {}));
+  app.post<Id & Body>(`${API}/decisions/:id/objections`, auth, async (req) => decisions.object(req.member!, req.params.id, req.body ?? {}));
+  app.post<Id & Body>(`${API}/decision-objections/:id`, auth, async (req) => decisions.updateObjection(req.member!, req.params.id, req.body ?? {}));
+  app.post<Id & Body>(`${API}/decisions/:id/comments`, auth, async (req) => decisions.comment(req.member!, req.params.id, req.body ?? {}));
+  app.post<Id & Body>(`${API}/decision-comments/:id/suggestion`, auth, async (req) => decisions.setSuggestionStatus(req.member!, req.params.id, req.body ?? {}));
+  app.post<Id & Body>(`${API}/decisions/:id/finalize`, auth, async (req) => decisions.finalize(req.member!, req.params.id, req.body ?? {}));
+
+  app.get<Scope>(`${API}/votes`, auth, async (req) => votes.list(req.member!, { circleId: scopeOf(req.query) }));
+  app.post<Body>(`${API}/votes`, auth, async (req) => votes.create(req.member!, req.body ?? {}));
+  app.get<Id>(`${API}/votes/:id`, auth, async (req) => votes.get(req.member!, req.params.id));
+  app.post<Id & Body>(`${API}/votes/:id/respond`, auth, async (req) => votes.respond(req.member!, req.params.id, req.body ?? {}));
+  app.post<Id>(`${API}/votes/:id/close`, auth, async (req) => votes.close(req.member!, req.params.id));
+  app.post<Id>(`${API}/votes/:id/cancel`, auth, async (req) => votes.close(req.member!, req.params.id, true));
+
+  app.get<Scope>(`${API}/tensions`, auth, async (req) => tensions.list(req.member!, { circleId: scopeOf(req.query), includeClosed: req.query.closed === '1' }));
+  app.post<Body>(`${API}/tensions`, auth, async (req) => tensions.create(req.member!, req.body ?? {}));
+  app.get<Id>(`${API}/tensions/:id`, auth, async (req) => tensions.get(req.member!, req.params.id));
+  app.patch<Id & Body>(`${API}/tensions/:id`, auth, async (req) => tensions.update(req.member!, req.params.id, req.body ?? {}));
+  app.post<Id & Body>(`${API}/tensions/:id/proposal`, auth, async (req) => tensions.toProposal(req.member!, req.params.id, req.body ?? {}));
 
   // Signing ceremonies: what waits for the member's signature, and signing it (on their phone).
   app.get(`${API}/me/signature-requests`, { preHandler: requireMember }, async (req) => signatures.pendingFor(req.member!));

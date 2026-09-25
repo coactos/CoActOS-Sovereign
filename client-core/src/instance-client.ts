@@ -1,5 +1,6 @@
 /** Typed HTTP client for one CoActOS instance. Pure fetch; runs on devices and in Node. */
 import type { GovernedAction, RuleCondition, RuleSource } from './governance.js';
+import type { DecisionType, Position, PositionKind, ProcessMode, VoteOption, VoteResults, VoteType } from './decisions.js';
 
 /** What the governance rules let the signed-in member do in a scope. */
 export type Permissions = Record<GovernedAction, boolean>;
@@ -131,6 +132,72 @@ export interface CeremonyView {
     signedAt: string | null; revokedAt: string | null; revokeReason: string | null; vc: Record<string, any> | null;
   }>;
   waitingFor: { did: string; displayName: string; intent: SignatureIntent } | null;
+}
+
+// ── decisions, votes, tensions ─────────────────────────────────────────────
+
+export type DecisionStatus = 'draft' | 'active' | 'paused' | 'finalizing' | 'completed' | 'cancelled';
+type Person = { did: string; displayName: string };
+
+export interface DecisionSummary {
+  id: string; title: string; decisionType: DecisionType; mode: ProcessMode; status: DecisionStatus;
+  circleId: string | null; circleName: string | null; proposedBy: string; currentStep: string | null; createdAt: string; completedAt: string | null;
+}
+
+export interface DecisionDetail {
+  decision: {
+    id: string; title: string; decisionType: DecisionType; mode: ProcessMode; status: DecisionStatus;
+    circleId: string | null; circleName: string | null; proposal: string; currentProposal: string;
+    proposedBy: Person; facilitator: Person | null; tensionId: string | null; createdAt: string; startedAt: string | null; completedAt: string | null;
+  };
+  steps: Array<{
+    id: string; position: number; type: string; title: string; description: string; guidance: string; participation: 'all' | 'proposer';
+    positions: PositionKind | null; status: 'pending' | 'in_progress' | 'complete' | 'skipped'; startedAt: string | null; completedAt: string | null; reopenReason: string | null;
+  }>;
+  currentStepId: string | null;
+  participants: Array<Person & { role: 'proposer' | 'facilitator' | 'participant'; position: Position | null; positionAt: string | null }>;
+  objections: Array<{ id: string; stepId: string; raisedBy: Person; text: string; status: 'raised' | 'resolving' | 'resolved' | 'withdrawn'; resolution: string | null; resolvedBy: string | null; resolvedAt: string | null; createdAt: string }>;
+  comments: Array<{ id: string; stepId: string | null; parentId: string | null; author: Person; kind: string; content: string; suggestionStatus: 'pending' | 'integrated' | 'declined' | null; createdAt: string; editedAt: string | null }>;
+  proposalVersions: Array<{ version: number; text: string; note: string; editedBy: string; editedAt: string }>;
+  record: { outcome: string; rationale: string; recordsDigest: string; record: Record<string, any>; ceremony: CeremonyView; createdAt: string } | null;
+  you: { isRunner: boolean; isProposer: boolean; isParticipant: boolean; position: Position | null; canFinalize: boolean; finalizeBlockers: string[] };
+}
+
+export interface NewDecision {
+  circleId?: string | null; title: string; proposal: string; decisionType: DecisionType; mode?: ProcessMode;
+  participants?: string[]; facilitator?: string; tensionId?: string;
+}
+
+export interface VoteSummary {
+  id: string; title: string; voteType: VoteType; status: 'open' | 'passed' | 'failed' | 'completed' | 'cancelled';
+  circleId: string | null; circleName: string | null; deadline: string | null; createdAt: string; closedAt: string | null;
+  voters: number; responses: number; youCanVote: boolean; youVoted: boolean;
+}
+
+export interface VoteDetail {
+  vote: {
+    id: string; circleId: string | null; title: string; description: string; voteType: VoteType; options: VoteOption[];
+    allowAbstain: boolean; anonymous: boolean; deadline: string | null; status: VoteSummary['status']; createdBy: Person; createdAt: string; closedAt: string | null;
+  };
+  voters: Array<Person & { voted: boolean }>;
+  results: VoteResults | null;
+  ballots: Array<{ displayName: string; response: unknown }> | null;
+  you: { canVote: boolean; response: unknown; isCreator: boolean };
+}
+
+export interface NewVote {
+  circleId?: string | null; title: string; description?: string; voteType: VoteType; options?: string[];
+  allowAbstain?: boolean; anonymous?: boolean; deadline?: string;
+}
+
+export interface TensionSummary {
+  id: string; circleId: string | null; circleName: string | null; title: string; description: string; kind: string;
+  visibility: 'private' | 'group'; status: 'open' | 'processing' | 'resolved' | 'archived'; raisedBy: string; about: string | null;
+  decisionId: string | null; createdAt: string; resolvedAt: string | null;
+}
+
+export interface NewTension {
+  circleId?: string | null; title: string; description?: string; kind?: string; visibility?: 'private' | 'group'; aboutDid?: string;
 }
 
 export interface RoleDetail {
@@ -426,6 +493,93 @@ export class InstanceClient {
     return this.#call<CeremonyView>('POST', `/api/v1/signature-ceremonies/${encodeURIComponent(id)}/sign`, { token, body: { vc } });
   }
 
+  // ── decisions ───────────────────────────────────────────────────────────
+
+  decisions(token: string, opts: { circleId?: string | null; status?: DecisionStatus } = {}) {
+    return this.#call<{ decisions: DecisionSummary[] }>('GET', `/api/v1/decisions${scopeQuery(opts)}`, { token });
+  }
+  decision(token: string, id: string) {
+    return this.#call<DecisionDetail>('GET', `/api/v1/decisions/${encodeURIComponent(id)}`, { token });
+  }
+  createDecision(token: string, body: NewDecision) {
+    return this.#call<DecisionDetail>('POST', '/api/v1/decisions', { token, body });
+  }
+  /** start | pause | resume | cancel | advance (skip: true to skip the current step). */
+  decisionAction(token: string, id: string, action: 'start' | 'pause' | 'resume' | 'cancel' | 'advance', body: Record<string, unknown> = {}) {
+    return this.#call<DecisionDetail>('POST', `/api/v1/decisions/${encodeURIComponent(id)}/${action}`, { token, body });
+  }
+  reopenDecisionStep(token: string, id: string, stepId: string, reason: string) {
+    return this.#call<DecisionDetail>('POST', `/api/v1/decisions/${encodeURIComponent(id)}/steps/${encodeURIComponent(stepId)}/reopen`, { token, body: { reason } });
+  }
+  amendProposal(token: string, id: string, text: string, note = '') {
+    return this.#call<DecisionDetail>('POST', `/api/v1/decisions/${encodeURIComponent(id)}/proposal`, { token, body: { text, note } });
+  }
+  setDecisionParticipant(token: string, id: string, did: string, remove = false) {
+    return this.#call<DecisionDetail>('POST', `/api/v1/decisions/${encodeURIComponent(id)}/participants`, { token, body: { did, remove } });
+  }
+  setPosition(token: string, id: string, position: Position) {
+    return this.#call<DecisionDetail>('POST', `/api/v1/decisions/${encodeURIComponent(id)}/position`, { token, body: { position } });
+  }
+  raiseObjection(token: string, id: string, text: string) {
+    return this.#call<DecisionDetail>('POST', `/api/v1/decisions/${encodeURIComponent(id)}/objections`, { token, body: { text } });
+  }
+  updateObjection(token: string, objectionId: string, action: 'withdraw' | 'resolving' | 'resolve', resolution?: string) {
+    return this.#call<DecisionDetail>('POST', `/api/v1/decision-objections/${encodeURIComponent(objectionId)}`, { token, body: { action, resolution } });
+  }
+  addDecisionComment(token: string, id: string, content: string, opts: { kind?: string; parentId?: string } = {}) {
+    return this.#call<DecisionDetail>('POST', `/api/v1/decisions/${encodeURIComponent(id)}/comments`, { token, body: { content, ...opts } });
+  }
+  setSuggestionStatus(token: string, commentId: string, status: 'integrated' | 'declined' | 'pending') {
+    return this.#call<DecisionDetail>('POST', `/api/v1/decision-comments/${encodeURIComponent(commentId)}/suggestion`, { token, body: { status } });
+  }
+  finalizeDecision(token: string, id: string, outcome: string, rationale = '') {
+    return this.#call<DecisionDetail>('POST', `/api/v1/decisions/${encodeURIComponent(id)}/finalize`, { token, body: { outcome, rationale } });
+  }
+  /** Take back an unsigned decision record so it can be corrected. */
+  withdrawDecisionRecord(token: string, id: string) {
+    return this.#call<DecisionDetail>('POST', `/api/v1/decisions/${encodeURIComponent(id)}/withdraw-record`, { token, body: {} });
+  }
+  decisionRecords(token: string, id: string) {
+    return this.#call<{ recordsDigest: string; currentDigest: string; unchanged: boolean; records: Record<string, any>; record: Record<string, any> }>('GET', `/api/v1/decisions/${encodeURIComponent(id)}/records`, { token });
+  }
+
+  // ── quick votes ─────────────────────────────────────────────────────────
+
+  votes(token: string, opts: { circleId?: string | null } = {}) {
+    return this.#call<{ votes: VoteSummary[] }>('GET', `/api/v1/votes${scopeQuery(opts)}`, { token });
+  }
+  vote(token: string, id: string) {
+    return this.#call<VoteDetail>('GET', `/api/v1/votes/${encodeURIComponent(id)}`, { token });
+  }
+  createVote(token: string, body: NewVote) {
+    return this.#call<VoteDetail>('POST', '/api/v1/votes', { token, body });
+  }
+  castVote(token: string, id: string, response: unknown) {
+    return this.#call<VoteDetail>('POST', `/api/v1/votes/${encodeURIComponent(id)}/respond`, { token, body: { response } });
+  }
+  closeVote(token: string, id: string, cancel = false) {
+    return this.#call<VoteDetail>('POST', `/api/v1/votes/${encodeURIComponent(id)}/${cancel ? 'cancel' : 'close'}`, { token, body: {} });
+  }
+
+  // ── tensions ────────────────────────────────────────────────────────────
+
+  tensions(token: string, opts: { circleId?: string | null; includeClosed?: boolean } = {}) {
+    const q = scopeQuery(opts);
+    return this.#call<{ tensions: TensionSummary[] }>('GET', `/api/v1/tensions${q}${opts.includeClosed ? `${q ? '&' : '?'}closed=1` : ''}`, { token });
+  }
+  tension(token: string, id: string) {
+    return this.#call<{ tension: TensionSummary; you: { isRaiser: boolean; canManage: boolean } }>('GET', `/api/v1/tensions/${encodeURIComponent(id)}`, { token });
+  }
+  raiseTension(token: string, body: NewTension) {
+    return this.#call<{ tension: TensionSummary; you: { isRaiser: boolean; canManage: boolean } }>('POST', '/api/v1/tensions', { token, body });
+  }
+  updateTension(token: string, id: string, body: { title?: string; description?: string; kind?: string; status?: 'open' | 'resolved' | 'archived' }) {
+    return this.#call<{ tension: TensionSummary; you: { isRaiser: boolean; canManage: boolean } }>('PATCH', `/api/v1/tensions/${encodeURIComponent(id)}`, { token, body });
+  }
+  tensionToProposal(token: string, id: string, body: Partial<NewDecision> = {}) {
+    return this.#call<DecisionDetail>('POST', `/api/v1/tensions/${encodeURIComponent(id)}/proposal`, { token, body });
+  }
+
   // ── governance rules (groupId null = the organization) ──────────────────
 
   governance(token: string, groupId: string | null = null) {
@@ -448,4 +602,10 @@ export class InstanceClient {
   lookupByKey(publicKeyB64: string) {
     return this.#call<{ did: string }>('GET', `/api/v1/did/lookup?publicKey=${encodeURIComponent(publicKeyB64)}`);
   }
+}
+
+/** ?circleId=… for one group, ?org=1 for organization-level only, nothing for everything. */
+function scopeQuery(opts: { circleId?: string | null }): string {
+  if (opts.circleId === null) return '?org=1';
+  return opts.circleId ? `?circleId=${encodeURIComponent(opts.circleId)}` : '';
 }

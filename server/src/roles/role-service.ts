@@ -19,7 +19,7 @@ import type { Db } from '../db/pg.js';
 import { IdentityError } from '../identity/member-identity.js';
 import type { AuthedMember } from '../identity/member-service.js';
 import type { GovernanceService } from '../governance/governance-service.js';
-import type { SignatureService } from '../signatures/signature-service.js';
+import { signingCommunity, type SignatureService } from '../signatures/signature-service.js';
 
 export interface RoleSummary {
   id: string;
@@ -215,8 +215,8 @@ export class RoleService {
         subjectId: id,
         createdBy: m.identityUuid,
         signers: [
-          { identityUuid: m.identityUuid, intent: 'assign', communityDid: await this.#communityFor(m.identityUuid, row.circle_id) },
-          { identityUuid: target.identity_uuid, intent: 'accept', communityDid: await this.#communityFor(target.identity_uuid, row.circle_id) },
+          { identityUuid: m.identityUuid, intent: 'assign', communityDid: await signingCommunity(this.#db, m.identityUuid, row.circle_id) },
+          { identityUuid: target.identity_uuid, intent: 'accept', communityDid: await signingCommunity(this.#db, target.identity_uuid, row.circle_id) },
         ],
       });
       await client.query(
@@ -350,17 +350,5 @@ export class RoleService {
     const r = await this.#db.query('SELECT identity_uuid, did, display_name FROM app.members WHERE did = $1', [did]);
     if (!r.rowCount) throw new IdentityError('That person is not a member of this organization.', 404);
     return r.rows[0] as { identity_uuid: string; did: string; display_name: string };
-  }
-
-  /** The community a person signs under here: the group's VTC if it is formal and they are in it, else the org VTN. */
-  async #communityFor(identityUuid: string, circleId: string | null): Promise<string> {
-    if (circleId) {
-      const r = await this.#db.query(
-        `SELECT c.vtc_did FROM app.circles c JOIN app.circle_members cm ON cm.circle_id = c.id
-          WHERE c.id = $1 AND cm.identity_uuid = $2 AND c.formality = 'formal'`, [circleId, identityUuid],
-      );
-      if (r.rows[0]?.vtc_did) return r.rows[0].vtc_did;
-    }
-    return (await this.#db.query('SELECT vtn_did FROM app.instance WHERE id = 1')).rows[0].vtn_did;
   }
 }
