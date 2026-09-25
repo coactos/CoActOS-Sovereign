@@ -1,0 +1,6 @@
+# HTTPS for the instance. Caddy obtains and renews certificates automatically
+# (Let's Encrypt for public domains; a local CA for `localhost`).
+{$COACTOS_DOMAIN} {
+	encode zstd gzip
+	reverse_proxy app:3000
+}

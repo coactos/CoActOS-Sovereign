@@ -1,0 +1,67 @@
+/**
+ * Instance entry point.
+ *
+ *   start          run the server (default)
+ *   init-secrets   create any missing generated secrets, then exit
+ *                  (the compose stack's one-shot `init` service)
+ */
+import { loadConfig, trustDbPath } from './config.js';
+import { destroySetupCode, initSecrets, readOptionalSecret } from './secrets.js';
+import { createPool, databaseUrl, migrate, waitForDatabase } from './db/pg.js';
+import { openTrustDb } from './trust/trust-db.js';
+import { buildApp } from './app.js';
+
+async function main(command: string): Promise<void> {
+  if (command === 'init-secrets') {
+    const secretsDir = process.env.COACTOS_SECRETS_DIR ?? '/secrets';
+    const created = initSecrets(secretsDir);
+    console.log(created.length ? `[init] created secrets: ${created.join(', ')}` : '[init] secrets already present');
+    return;
+  }
+
+  const config = loadConfig();
+  const db = createPool(databaseUrl(config));
+  await waitForDatabase(db);
+  const applied = await migrate(db);
+  if (applied.length) console.log(`[app-db] applied ${applied.join(', ')}`);
+
+  const trust = await openTrustDb(trustDbPath(config));
+  const app = await buildApp({
+    db,
+    trust,
+    secretsDir: config.secretsDir,
+    domain: config.domain,
+    publicUrl: config.publicUrl,
+    logger: true,
+  });
+
+  const configured = (await db.query('SELECT 1 FROM app.instance WHERE id = 1')).rowCount === 1;
+  // A configured instance must not hold a live setup code (e.g. one created before this check existed).
+  if (configured) destroySetupCode(config.secretsDir);
+  const setupCode = readOptionalSecret(config.secretsDir, 'setup_code');
+  if (!configured && setupCode) {
+    console.log('');
+    console.log('  ┌──────────────────────────────────────────────────────────────┐');
+    console.log(`  │  Setup code: ${setupCode.padEnd(48)}│`);
+    console.log(`  │  Open ${`${config.publicUrl}/setup`.padEnd(55)}│`);
+    console.log('  └──────────────────────────────────────────────────────────────┘');
+    console.log('');
+  }
+
+  const shutdown = async (signal: string) => {
+    console.log(`[instance] ${signal}: shutting down`);
+    await app.close();
+    await db.end();
+    await trust.close();
+    process.exit(0);
+  };
+  process.on('SIGTERM', () => void shutdown('SIGTERM'));
+  process.on('SIGINT', () => void shutdown('SIGINT'));
+
+  await app.listen({ host: config.host, port: config.port });
+}
+
+main(process.argv[2] ?? 'start').catch((err) => {
+  console.error('[instance] fatal:', err instanceof Error ? err.message : err);
+  process.exit(1);
+});

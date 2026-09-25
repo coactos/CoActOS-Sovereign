@@ -1,0 +1,17 @@
+**/node_modules
+**/.expo
+**/dist
+**/*.db
+**/*.db-wal
+**/*.db-shm
+.git
+mobile/*
+!mobile/package.json
+docs
+test
+vta-core/test
+server/test
+server/scripts
+deploy
+**/.env
+**/.DS_Store

@@ -1,0 +1,10 @@
+{
+  "extends": "expo/tsconfig.base",
+  "compilerOptions": {
+    "strict": true,
+    // The vendored trust stack (../src) references Node types: Buffer is
+    // polyfilled at runtime (src/polyfills.ts) and node:* imports are
+    // type-only or aliased to device shims (metro.config.js).
+    "types": ["node"]
+  }
+}

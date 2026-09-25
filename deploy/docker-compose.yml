@@ -1,0 +1,106 @@
+# CoActOS-Sovereign hosted instance.
+#
+#   1. Point DNS for your domain at this server (ports 80 and 443 open).
+#   2. cp .env.example .env   and set COACTOS_DOMAIN.
+#   3. docker compose up -d
+#   4. docker compose logs app | grep "Setup code"   →  open https://<domain>/setup
+#
+# Everything else (database and Redis passwords, session and key secrets) is
+# generated on first start by the `init` service.
+
+name: coactos
+
+x-instance-image: &instance-image
+  image: coactos/instance:${COACTOS_VERSION:-latest}
+  build:
+    context: ..
+    dockerfile: Dockerfile
+
+services:
+  init:
+    <<: *instance-image
+    command: ["node", "server/bin/start.mjs", "init-secrets"]
+    volumes:
+      - secrets:/secrets
+    restart: "no"
+
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: coactos
+      POSTGRES_DB: coactos
+      POSTGRES_PASSWORD_FILE: /secrets/postgres_password
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - secrets:/secrets:ro
+    depends_on:
+      init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U coactos -d coactos"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  redis:
+    image: redis:7
+    command: ["sh", "-c", "exec redis-server --requirepass \"$$(cat /secrets/redis_password)\" --appendonly yes"]
+    volumes:
+      - redisdata:/data
+      - secrets:/secrets:ro
+    depends_on:
+      init:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$$(cat /secrets/redis_password)\" --no-auth-warning ping | grep -q PONG"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  app:
+    <<: *instance-image
+    environment:
+      COACTOS_DOMAIN: ${COACTOS_DOMAIN:?Set COACTOS_DOMAIN in .env}
+      PGHOST: postgres
+      PGUSER: coactos
+      PGDATABASE: coactos
+      REDIS_HOST: redis
+    volumes:
+      - appdata:/data
+      - secrets:/secrets
+    depends_on:
+      init:
+        condition: service_completed_successfully
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      COACTOS_DOMAIN: ${COACTOS_DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddydata:/data
+      - caddyconfig:/config
+    depends_on:
+      - app
+    restart: unless-stopped
+
+# Back up pgdata, appdata and secrets. redisdata holds delivery queues;
+# caddydata holds TLS certificates (re-issued automatically if lost).
+volumes:
+  pgdata:
+  appdata:
+  secrets:
+  redisdata:
+  caddydata:
+  caddyconfig:

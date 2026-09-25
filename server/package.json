@@ -1,0 +1,26 @@
+{
+  "name": "@coactos/server",
+  "version": "0.1.0",
+  "private": true,
+  "description": "CoActOS-Sovereign hosted instance server",
+  "type": "module",
+  "scripts": {
+    "start": "node bin/start.mjs",
+    "init-secrets": "node bin/start.mjs init-secrets",
+    "test": "node --no-warnings --loader ../test-loader.mjs --test test/*.test.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "dev-enroll": "node --no-warnings --loader ../test-loader.mjs scripts/dev-enroll.ts",
+    "test:pg-up": "docker run -d --rm --name coactos-test-pg -e POSTGRES_PASSWORD=test -p 127.0.0.1:55432:5432 postgres:17 && sleep 3",
+    "test:pg-down": "docker stop coactos-test-pg"
+  },
+  "dependencies": {
+    "@coactos/vta-core": "*",
+    "fastify": "5.12.5",
+    "pg": "8.23.0",
+    "qrcode": "1.5.4"
+  },
+  "devDependencies": {
+    "@types/pg": "8.23.1",
+    "@types/qrcode": "1.5.6"
+  }
+}

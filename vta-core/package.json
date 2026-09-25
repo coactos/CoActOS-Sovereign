@@ -1,0 +1,23 @@
+{
+  "name": "@coactos/vta-core",
+  "version": "0.1.0",
+  "private": true,
+  "description": "App-neutral VTA layer (embedded for MVP): portable P2P Trust Stack subset, device trust DB, context key derivation",
+  "type": "module",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./expo": "./src/expo.ts",
+    "./shims/node-crypto": "./src/shims/node-crypto.ts",
+    "./device-polyfills": "./src/device-polyfills.ts"
+  },
+  "scripts": {
+    "gen:migrations": "node scripts/gen-migrations.mjs",
+    "check:portability": "node scripts/check-portability.mjs",
+    "test": "node --experimental-strip-types --no-warnings --loader ../test-loader.mjs --test test/*.test.ts"
+  },
+  "dependencies": {
+    "buffer": "6.0.3"
+  }
+}
