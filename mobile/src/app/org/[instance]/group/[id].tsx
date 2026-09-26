@@ -97,6 +97,7 @@ export default function Group() {
             if (c) router.push(`${base}/chat/${c.id}` as never);
           })} />
         ) : null}
+        <Button label="Meetings" kind="link" onPress={() => router.push(`${base}/meetings?circleId=${id}` as never)} />
         <Button label="Decisions" kind="link" onPress={() => router.push(`${base}/decisions?circleId=${id}` as never)} />
         <Button label="Quick votes" kind="link" onPress={() => router.push(`${base}/votes?circleId=${id}` as never)} />
         <Button label="Tensions" kind="link" onPress={() => router.push(`${base}/tensions?circleId=${id}` as never)} />

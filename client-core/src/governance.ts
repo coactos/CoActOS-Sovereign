@@ -47,6 +47,7 @@ export type GovernedAction =
   | 'vote.start'
   | 'tension.raise'
   | 'agreement.manage'
+  | 'meeting.schedule'
   | 'rules.edit';
 
 export interface ActionInfo {
@@ -72,6 +73,7 @@ export const GOVERNED_ACTIONS: readonly ActionInfo[] = [
   { action: 'vote.start', label: 'Start a quick vote', description: 'Open a quick vote (yes/no, choice, ranking).', orgOnly: false, inGroup: true },
   { action: 'tension.raise', label: 'Raise a tension', description: 'Name a gap between how things are and how they could be.', orgOnly: false, inGroup: true },
   { action: 'agreement.manage', label: 'Manage agreements', description: 'Draft, publish, revise and retire agreements (charters, norms, codes of conduct).', orgOnly: false, inGroup: true },
+  { action: 'meeting.schedule', label: 'Schedule meetings', description: 'Schedule governance and other meetings, and run them.', orgOnly: false, inGroup: true },
   { action: 'rules.edit', label: 'Change these rules', description: 'Change who may do each of these things. Organization admins always can.', orgOnly: false, inGroup: true },
 ];
 
@@ -100,6 +102,7 @@ export const DEFAULT_RULES: Readonly<Record<GovernedAction, RuleCondition>> = {
   'vote.start': { actor_is_verified_member: true },
   'tension.raise': { actor_is_verified_member: true },
   'agreement.manage': ADMINS,
+  'meeting.schedule': { actor_is_verified_member: true },
   'rules.edit': ADMINS,
 };
 

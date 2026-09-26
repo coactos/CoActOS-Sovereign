@@ -1,6 +1,7 @@
 /** Typed HTTP client for one CoActOS instance. Pure fetch; runs on devices and in Node. */
 import type { GovernedAction, RuleCondition, RuleSource } from './governance.js';
 import type { AgreementKind, RatifyThreshold, SignerScope } from './agreements.js';
+import type { AgendaItemKind, MeetingKind, Recurrence, Rsvp } from './meetings.js';
 import type { DecisionType, Position, PositionKind, ProcessMode, VoteOption, VoteResults, VoteType } from './decisions.js';
 
 /** What the governance rules let the signed-in member do in a scope. */
@@ -242,6 +243,51 @@ export interface ConversationDetail {
   /** Every device that should receive this epoch's sender keys. */
   recipients: Array<{ deviceId: string; did: string }>;
   mySenderKeyId: string | null;
+}
+
+// ── meetings ───────────────────────────────────────────────────────────────
+
+export interface MeetingOccurrence {
+  meetingId: string; title: string; kind: MeetingKind; circleId: string | null; circleName: string | null;
+  occurrenceStart: string; startsAt: string; endsAt: string | null; cancelled: boolean;
+  sessionId: string | null; sessionStatus: string | null; myRsvp: Rsvp | null; location: string; videoLink: string;
+}
+
+export interface MeetingDetail {
+  meeting: {
+    id: string; kind: MeetingKind; title: string; description: string; audience: 'group' | 'org' | 'people';
+    circleId: string | null; circleName: string | null; tensionId: string | null; decisionId: string | null;
+    startsAt: string; durationMinutes: number | null; timezone: string; recurrence: Recurrence | null;
+    location: string; videoLink: string; reminderMinutes: number; status: 'scheduled' | 'cancelled';
+    organizer: Person; facilitator: Person | null;
+  };
+  participants: Array<Person & { rsvp: Rsvp }>;
+  upcoming: Array<{ occurrenceStart: string; startsAt: string; endsAt: string | null; cancelled: boolean; sessionId: string | null; sessionStatus: string | null; myRsvp: Rsvp | null }>;
+  past: Array<{ sessionId: string; occurrenceStart: string; endedAt: string }>;
+  you: { canRun: boolean; rsvp: Rsvp | null };
+}
+
+export interface NewMeeting {
+  circleId?: string | null; audience?: 'org' | 'people'; people?: string[]; tensionId?: string; decisionId?: string;
+  kind: MeetingKind; title: string; description?: string; startsAt: string; durationMinutes?: number | null; timezone: string;
+  recurrence?: Recurrence | null; location?: string; videoLink?: string; facilitator?: string; reminderMinutes?: number;
+}
+
+export interface MeetingSessionDetail {
+  session: {
+    id: string; meetingId: string; title: string; kind: MeetingKind; circleId: string | null;
+    occurrenceStart: string; startsAt: string; endsAt: string | null; status: 'scheduled' | 'in_progress' | 'completed' | 'cancelled';
+    notes: string; actionItems: Array<{ text: string; owner: string | null; done: boolean }>;
+    startedAt: string | null; endedAt: string | null; minutes: Record<string, any> | null; location: string; videoLink: string;
+  };
+  agenda: Array<{
+    id: string; position: number; kind: AgendaItemKind; title: string; description: string; minutes: number | null;
+    status: 'pending' | 'in_progress' | 'done' | 'deferred'; outcome: string; proposedBy: string;
+    tension: { id: string; title: string } | null; decision: { id: string; title: string; status: string } | null;
+  }>;
+  people: Array<Person & { rsvp: Rsvp; attended: boolean }>;
+  ceremony: CeremonyView | null;
+  you: { canRun: boolean };
 }
 
 export interface LiveUpdate {
@@ -664,6 +710,74 @@ export class InstanceClient {
   events(token: string, cursors: { since: number; notificationsSince?: number }, wait = 25) {
     const n = cursors.notificationsSince !== undefined ? `&nsince=${cursors.notificationsSince}` : '';
     return this.#call<LiveUpdate>('GET', `/api/v1/events?since=${cursors.since}${n}&wait=${wait}`, { token });
+  }
+
+  // ── meetings ────────────────────────────────────────────────────────────
+
+  meetings(token: string, opts: { circleId?: string | null; from?: string; to?: string } = {}) {
+    const q = new URLSearchParams();
+    if (opts.circleId === null) q.set('org', '1'); else if (opts.circleId) q.set('circleId', opts.circleId);
+    if (opts.from) q.set('from', opts.from);
+    if (opts.to) q.set('to', opts.to);
+    return this.#call<{ occurrences: MeetingOccurrence[] }>('GET', `/api/v1/meetings${q.size ? `?${q}` : ''}`, { token });
+  }
+  meeting(token: string, id: string) {
+    return this.#call<MeetingDetail>('GET', `/api/v1/meetings/${encodeURIComponent(id)}`, { token });
+  }
+  scheduleMeeting(token: string, body: NewMeeting) {
+    return this.#call<MeetingDetail>('POST', '/api/v1/meetings', { token, body });
+  }
+  updateMeeting(token: string, id: string, body: Partial<NewMeeting>) {
+    return this.#call<MeetingDetail>('PATCH', `/api/v1/meetings/${encodeURIComponent(id)}`, { token, body });
+  }
+  cancelMeeting(token: string, id: string) {
+    return this.#call<MeetingDetail>('POST', `/api/v1/meetings/${encodeURIComponent(id)}/cancel`, { token, body: {} });
+  }
+  rsvp(token: string, id: string, rsvp: 'yes' | 'maybe' | 'no', occurrenceStart?: string) {
+    return this.#call<MeetingDetail>('POST', `/api/v1/meetings/${encodeURIComponent(id)}/rsvp`, { token, body: { rsvp, occurrenceStart } });
+  }
+  setMeetingParticipants(token: string, id: string, body: { add?: string[]; remove?: string[] }) {
+    return this.#call<MeetingDetail>('POST', `/api/v1/meetings/${encodeURIComponent(id)}/participants`, { token, body });
+  }
+  /** Open (create if needed) the session of one occurrence. */
+  openMeetingSession(token: string, meetingId: string, occurrenceStart: string) {
+    return this.#call<MeetingSessionDetail>('POST', `/api/v1/meetings/${encodeURIComponent(meetingId)}/sessions`, { token, body: { occurrenceStart } });
+  }
+  meetingSession(token: string, id: string) {
+    return this.#call<MeetingSessionDetail>('GET', `/api/v1/meeting-sessions/${encodeURIComponent(id)}`, { token });
+  }
+  changeMeetingSession(token: string, id: string, body: { startsAt?: string; endsAt?: string; cancel?: boolean }) {
+    return this.#call<MeetingSessionDetail>('POST', `/api/v1/meeting-sessions/${encodeURIComponent(id)}/change`, { token, body });
+  }
+  addAgendaItem(token: string, sessionId: string, body: { kind?: AgendaItemKind; title?: string; description?: string; minutes?: number; tensionId?: string }) {
+    return this.#call<MeetingSessionDetail>('POST', `/api/v1/meeting-sessions/${encodeURIComponent(sessionId)}/agenda`, { token, body });
+  }
+  agendaFromTensions(token: string, sessionId: string) {
+    return this.#call<MeetingSessionDetail>('POST', `/api/v1/meeting-sessions/${encodeURIComponent(sessionId)}/agenda/from-tensions`, { token, body: {} });
+  }
+  updateAgendaItem(token: string, itemId: string, body: { status?: string; outcome?: string; title?: string; description?: string; move?: 'up' | 'down' }) {
+    return this.#call<MeetingSessionDetail>('PATCH', `/api/v1/meeting-agenda-items/${encodeURIComponent(itemId)}`, { token, body });
+  }
+  /** "Decide now": a live decision from an agenda item. */
+  decideNow(token: string, itemId: string, body: { decisionType?: DecisionType; title?: string; proposal?: string } = {}) {
+    return this.#call<MeetingSessionDetail & { decisionId: string }>('POST', `/api/v1/meeting-agenda-items/${encodeURIComponent(itemId)}/decide`, { token, body });
+  }
+  saveMeetingNotes(token: string, sessionId: string, body: { notes?: string; actionItems?: Array<{ text: string; owner?: string | null; done?: boolean }>; attendance?: string[] }) {
+    return this.#call<MeetingSessionDetail>('POST', `/api/v1/meeting-sessions/${encodeURIComponent(sessionId)}/notes`, { token, body });
+  }
+  meetingSessionAction(token: string, sessionId: string, action: 'start' | 'end') {
+    return this.#call<MeetingSessionDetail>('POST', `/api/v1/meeting-sessions/${encodeURIComponent(sessionId)}/${action}`, { token, body: {} });
+  }
+  /** Ask the facilitator to sign the minutes (signed on the phone via signRequest). */
+  requestMinutesSignature(token: string, sessionId: string) {
+    return this.#call<{ ceremonyId: string }>('POST', `/api/v1/meeting-sessions/${encodeURIComponent(sessionId)}/sign-minutes`, { token, body: {} });
+  }
+  /** Your private calendar feed address (shown once; `rotate` replaces it). */
+  calendarFeed(token: string, rotate = false) {
+    return this.#call<{ exists: boolean; url: string | null; note: string }>('POST', '/api/v1/calendar/feed', { token, body: { rotate } });
+  }
+  removeCalendarFeed(token: string) {
+    return this.#call<{ exists: boolean }>('DELETE', '/api/v1/calendar/feed', { token });
   }
 
   // ── notifications ───────────────────────────────────────────────────────

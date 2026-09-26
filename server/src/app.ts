@@ -22,6 +22,7 @@ import { ChatService, ExpoPushSender, type PushSender } from './chat/chat-servic
 import { EventBus } from './events/event-bus.js';
 import { LiveService } from './events/live-service.js';
 import { NotificationService } from './notifications/notification-service.js';
+import { MeetingService } from './meetings/meeting-service.js';
 import { IdentityError, storedLog } from './identity/member-identity.js';
 import { RateLimiter } from './rate-limit.js';
 import { readSecret } from './secrets.js';
@@ -101,6 +102,12 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const decisions = new DecisionService({ db: deps.db, governance, signatures, notifications });
   const votes = new VoteService({ db: deps.db, governance, notifications });
   const tensions = new TensionService({ db: deps.db, governance, decisions, notifications });
+  const meetings = new MeetingService({ db: deps.db, governance, notifications, decisions, signatures, publicUrl: deps.publicUrl });
+  // Meeting reminders: checked every minute while the instance runs.
+  const reminderTimer = setInterval(() => { void meetings.tick().catch((err) => app.log.error(err)); }, 60_000);
+  reminderTimer.unref();
+  app.decorate('meetings', meetings); // tests drive reminders with meetings.tick(now)
+  app.addHook('onClose', async () => clearInterval(reminderTimer));
   // Per-IP limits on unauthenticated endpoints that do crypto or DB work.
   const authLimiter = new RateLimiter(deps.authRequestsPerMinute ?? 120, 60_000);
   const lookupLimiter = new RateLimiter(20, 60_000);
@@ -330,6 +337,39 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.get<{ Querystring: { before?: string } }>(`${API}/notifications`, auth, async (req) =>
     notifications.list(req.member!, { before: req.query.before ? Number(req.query.before) : undefined }));
   app.post<Body>(`${API}/notifications/read`, auth, async (req) => notifications.markRead(req.member!, req.body ?? {}));
+
+  // ── meetings ────────────────────────────────────────────────────────────
+  type Range = { Querystring: { circleId?: string; org?: string; from?: string; to?: string } };
+  app.get<Range>(`${API}/meetings`, auth, async (req) => meetings.occurrences(req.member!, {
+    circleId: req.query.org ? null : req.query.circleId || undefined,
+    from: req.query.from ? new Date(req.query.from) : undefined, to: req.query.to ? new Date(req.query.to) : undefined,
+  }));
+  app.post<Body>(`${API}/meetings`, auth, async (req) => meetings.create(req.member!, req.body ?? {}));
+  app.get<Id>(`${API}/meetings/:id`, auth, async (req) => meetings.get(req.member!, req.params.id));
+  app.patch<Id & Body>(`${API}/meetings/:id`, auth, async (req) => meetings.update(req.member!, req.params.id, req.body ?? {}));
+  app.post<Id>(`${API}/meetings/:id/cancel`, auth, async (req) => meetings.cancel(req.member!, req.params.id));
+  app.post<Id & Body>(`${API}/meetings/:id/rsvp`, auth, async (req) => meetings.rsvp(req.member!, req.params.id, req.body ?? {}));
+  app.post<Id & Body>(`${API}/meetings/:id/participants`, auth, async (req) => meetings.setParticipants(req.member!, req.params.id, req.body ?? {}));
+  app.post<Id & Body>(`${API}/meetings/:id/sessions`, auth, async (req) => meetings.openSession(req.member!, req.params.id, req.body ?? {}));
+  app.get<Id>(`${API}/meeting-sessions/:id`, auth, async (req) => meetings.session(req.member!, req.params.id));
+  app.post<Id & Body>(`${API}/meeting-sessions/:id/change`, auth, async (req) => meetings.changeSession(req.member!, req.params.id, req.body ?? {}));
+  app.post<Id & Body>(`${API}/meeting-sessions/:id/agenda`, auth, async (req) => meetings.addAgendaItem(req.member!, req.params.id, req.body ?? {}));
+  app.post<Id>(`${API}/meeting-sessions/:id/agenda/from-tensions`, auth, async (req) => meetings.agendaFromTensions(req.member!, req.params.id));
+  app.post<Id & Body>(`${API}/meeting-sessions/:id/notes`, auth, async (req) => meetings.saveNotes(req.member!, req.params.id, req.body ?? {}));
+  app.post<Id>(`${API}/meeting-sessions/:id/start`, auth, async (req) => meetings.start(req.member!, req.params.id));
+  app.post<Id>(`${API}/meeting-sessions/:id/end`, auth, async (req) => meetings.end(req.member!, req.params.id));
+  app.post<Id>(`${API}/meeting-sessions/:id/sign-minutes`, auth, async (req) => meetings.signMinutes(req.member!, req.params.id));
+  app.patch<Id & Body>(`${API}/meeting-agenda-items/:id`, auth, async (req) => meetings.updateAgendaItem(req.member!, req.params.id, req.body ?? {}));
+  app.post<Id & Body>(`${API}/meeting-agenda-items/:id/decide`, auth, async (req) => meetings.decideNow(req.member!, req.params.id, req.body ?? {}));
+  app.post<Body>(`${API}/calendar/feed`, auth, async (req) => meetings.feed(req.member!, req.body?.rotate === true));
+  app.delete(`${API}/calendar/feed`, auth, async (req) => meetings.removeFeed(req.member!));
+  // The private calendar feed itself (the secret token in the address is the credential).
+  app.get<{ Params: { token: string } }>('/calendar/:token', { preHandler: limit(lookupLimiter) }, async (req, reply) => {
+    const token = req.params.token.replace(/\.ics$/, '');
+    const body = /^[A-Za-z0-9_-]{20,64}$/.test(token) ? await meetings.ics(token) : null;
+    if (!body) return reply.code(404).send({ error: 'Unknown calendar' });
+    return reply.header('content-type', 'text/calendar; charset=utf-8').header('cache-control', 'no-store').send(body);
+  });
 
   // Signing ceremonies: what waits for the member's signature, and signing it (on their phone).
   app.get(`${API}/me/signature-requests`, { preHandler: requireMember }, async (req) => signatures.pendingFor(req.member!));

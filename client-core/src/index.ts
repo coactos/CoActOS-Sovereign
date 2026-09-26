@@ -8,3 +8,4 @@ export * from './agreements.js';
 export * from './chat/crypto.js';
 export * from './chat/directory.js';
 export * from './chat/chat-engine.js';
+export * from './meetings.js';

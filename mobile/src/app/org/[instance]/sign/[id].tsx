@@ -55,6 +55,29 @@ function DecisionRecord({ a }: { a: Record<string, any> }) {
   );
 }
 
+function MeetingMinutes({ a }: { a: Record<string, any> }) {
+  const t = useTheme();
+  const line = (label: string, value: string) => (
+    <View style={{ marginTop: 8 }}>
+      <Text style={{ color: t.muted, fontSize: 12 }}>{label}</Text>
+      <Text style={{ color: t.fg, fontSize: 15 }}>{value}</Text>
+    </View>
+  );
+  const when = new Date(a.startedAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+  return (
+    <Card>
+      <Text style={{ color: t.fg, fontSize: 17, fontWeight: '600' }}>Minutes: {a.meeting?.title}</Text>
+      {line('Meeting', `${a.organization?.name}${a.group ? ` · ${a.group.name}` : ''} · ${when}`)}
+      {line('Present', (a.attendance ?? []).map((p: { name: string }) => p.name).join(', ') || 'Not recorded')}
+      {(a.agenda ?? []).map((i: { title: string; status: string; outcome: string; decision: { title: string; status: string } | null }, n: number) => (
+        <View key={n}>{line(`Agenda ${n + 1} · ${i.status.replace('_', ' ')}`, `${i.title}${i.outcome ? ` — ${i.outcome}` : ''}${i.decision ? ` (decision: ${i.decision.status})` : ''}`)}</View>
+      ))}
+      {a.notes ? line('Notes', a.notes) : null}
+      {a.actionItems?.length ? line('Action items', a.actionItems.map((x: { text: string; done: boolean }) => `${x.done ? '✓' : '•'} ${x.text}`).join('\n')) : null}
+    </Card>
+  );
+}
+
 export default function Sign() {
   const t = useTheme();
   const router = useRouter();
@@ -87,14 +110,15 @@ export default function Sign() {
     <Screen title={myTurn ? 'Review and sign' : 'Signatures'} onBack={() => router.back()}>
       {data.artifactType === 'role-assignment' ? <RoleAssignment a={a} intent={mySlot?.intent} />
         : data.artifactType === 'decision-record' ? <DecisionRecord a={a} />
-        : data.artifactType === 'agreement' ? <AgreementText a={a} /> : (
+        : data.artifactType === 'agreement' ? <AgreementText a={a} />
+        : data.artifactType === 'meeting-minutes' ? <MeetingMinutes a={a} /> : (
         <Card><Text style={{ color: t.fg }} selectable>{JSON.stringify(a, null, 2)}</Text></Card>
       )}
 
       <SectionTitle>Signatures</SectionTitle>
       {data.signers.map((s) => (
         <View key={s.position} style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 6 }}>
-          <Text style={{ color: t.fg, flex: 1 }}>{s.displayName}{s.did === me?.did ? ' (you)' : ''} {INTENT_WORDS[s.intent] ?? s.intent}</Text>
+          <Text style={{ color: t.fg, flex: 1 }}>{s.displayName}{s.did === me?.did ? ' (you)' : ''} {data.artifactType === 'meeting-minutes' && s.intent === 'attest-outcome' ? 'attests these are the minutes' : INTENT_WORDS[s.intent] ?? s.intent}</Text>
           {s.revokedAt ? <Badge label="Revoked" tone="danger" />
             : s.signedAt ? <Badge label={`Signed ${new Date(s.signedAt).toLocaleDateString()}`} tone="ok" />
             : <Badge label={data.status === 'open' ? 'Waiting' : 'Not signed'} />}

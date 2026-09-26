@@ -25,6 +25,7 @@ export default function OrgHome() {
   const myRoles = useLoad((s, tok) => s.api.myRoles(tok), []);
   const toSign = useLoad((s, tok) => s.api.signatureRequests(tok), []);
   const agreementsToSign = useLoad((s, tok) => s.api.agreementsToSign(tok), []);
+  const upcoming = useLoad((s, tok) => s.api.meetings(tok, { to: new Date(Date.now() + 14 * 86_400_000).toISOString() }).catch(() => ({ occurrences: [] })), []);
   const conversations = useLoad((s, tok) => s.api.conversations(tok).catch(() => ({ conversations: [] })), []);
   const unread = (conversations.data?.conversations ?? []).reduce((n, c) => n + c.unread, 0);
   const [credentials, setCredentials] = useState<{ held: number; revoked: number } | null>(null);
@@ -120,6 +121,16 @@ export default function OrgHome() {
           ))}
         </Card>
       ) : null}
+      {upcoming.data?.occurrences.filter((o) => !o.cancelled).length ? (
+        <Card>
+          <Text style={{ color: t.fg, fontSize: 17, fontWeight: '600', marginBottom: 4 }}>Coming up</Text>
+          {upcoming.data.occurrences.filter((o) => !o.cancelled).slice(0, 4).map((o) => (
+            <Button key={`${o.meetingId}${o.occurrenceStart}`} kind="link"
+              label={`${new Date(o.startsAt).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })} · ${o.title}${o.circleName ? ` (${o.circleName})` : ''}`}
+              onPress={() => router.push(`${base}/meeting/${o.meetingId}` as never)} />
+          ))}
+        </Card>
+      ) : null}
       {myRoles.data?.roles.length ? (
         <>
           <Text style={{ color: t.fg, fontSize: 18, fontWeight: '600', marginTop: 8, marginBottom: 8 }}>Your roles</Text>
@@ -135,6 +146,7 @@ export default function OrgHome() {
         <>
           <Button label="Notifications" kind="secondary" onPress={() => router.push(`${base}/notifications` as never)} />
           <Button label={unread ? `Chat (${unread} new)` : 'Chat'} kind="secondary" onPress={() => router.push(`${base}/chats` as never)} />
+          <Button label="Meetings" kind="secondary" onPress={() => router.push(`${base}/meetings` as never)} />
           <Button label="Decisions" kind="secondary" onPress={() => router.push(`${base}/decisions` as never)} />
           <Button label="Quick votes" kind="secondary" onPress={() => router.push(`${base}/votes` as never)} />
           <Button label="Tensions" kind="secondary" onPress={() => router.push(`${base}/tensions` as never)} />
@@ -174,5 +186,6 @@ function requestLabel(r: { artifactType: string; intent: string; artifact: Recor
   }
   if (r.artifactType === 'agreement') return `Sign the agreement: ${r.artifact.title} (v${r.artifact.version})`;
   if (r.artifactType === 'decision-record') return `Sign the decision record: ${r.artifact.decision?.title}`;
+  if (r.artifactType === 'meeting-minutes') return `Sign the minutes: ${r.artifact.meeting?.title}`;
   return `Sign: ${r.artifactType}`;
 }

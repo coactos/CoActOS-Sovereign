@@ -11,7 +11,8 @@
     "./protocol": "./src/protocol.ts",
     "./governance": "./src/governance.ts",
     "./decisions": "./src/decisions.ts",
-    "./agreements": "./src/agreements.ts"
+    "./agreements": "./src/agreements.ts",
+    "./meetings": "./src/meetings.ts"
   },
   "scripts": {
     "test": "node --no-warnings --loader ../test-loader.mjs --test test/*.test.ts"

@@ -46,6 +46,7 @@ function Sidebar({ instance }: { instance: string }) {
     ['Home', base],
     [unreadNotifications ? `Notifications (${unreadNotifications})` : 'Notifications', `${base}/notifications`],
     ['Chat', `${base}/chats`],
+    ['Meetings', `${base}/meetings`],
     ['Decisions', `${base}/decisions`],
     ['Votes', `${base}/votes`],
     ['Tensions', `${base}/tensions`],

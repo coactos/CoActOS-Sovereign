@@ -17,7 +17,8 @@ export type NotificationKind =
   | 'decision.started' | 'decision.step' | 'decision.to_attest' | 'decision.completed'
   | 'vote.opened' | 'vote.closed'
   | 'tension.about_you'
-  | 'group.added';
+  | 'group.added'
+  | 'meeting.invited' | 'meeting.changed' | 'meeting.cancelled' | 'meeting.reminder' | 'meeting.rsvp' | 'meeting.minutes';
 
 export interface NewNotification {
   kind: NotificationKind;
