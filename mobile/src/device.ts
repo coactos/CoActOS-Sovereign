@@ -7,7 +7,7 @@ import * as SQLite from 'expo-sqlite';
 import * as SecureStore from 'expo-secure-store';
 import { EmbeddedVtaLayer, type SecretStore } from '@coactos/vta-core';
 import { ExpoSqliteDataSource } from '@coactos/vta-core/expo';
-import { CoactosClient } from '@coactos/client-core';
+import { CoactosClient, type ChatStore } from '@coactos/client-core';
 
 /**
  * Keychain items readable only while the device is unlocked and never synced
@@ -30,6 +30,19 @@ export interface SavedInstance {
   orgName: string;
   role: 'founding_admin' | 'member';
   addedAt: number;
+}
+
+/**
+ * Chat key state for one organization (sender keys this phone made or received),
+ * kept in the app's context database, not in the identity store.
+ */
+export async function chatStore(instance: string): Promise<ChatStore> {
+  const db = await SQLite.openDatabaseAsync('coactos-context.db');
+  await db.execAsync('CREATE TABLE IF NOT EXISTS chat_kv (instance TEXT NOT NULL, k TEXT NOT NULL, v TEXT NOT NULL, PRIMARY KEY (instance, k))');
+  return {
+    get: async (k) => (await db.getFirstAsync<{ v: string }>('SELECT v FROM chat_kv WHERE instance = ? AND k = ?', [instance, k]))?.v ?? null,
+    set: async (k, v) => { await db.runAsync('INSERT OR REPLACE INTO chat_kv (instance, k, v) VALUES (?, ?, ?)', [instance, k, v]); },
+  };
 }
 
 /** The organizations this person has joined (CoActOS context data, not identity data). */

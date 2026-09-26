@@ -42,7 +42,8 @@ export default function Add() {
       const d = await getDevice();
       const api = d.client.client(link.instance);
       if (link.kind === 'link') {
-        const s = await api.linkSession(link.token);
+        // The code is computed here from the browser's keys, so the instance cannot fake a match.
+        const s = await d.client.linkPreview(link.instance, link.token);
         if (s.status !== 'pending') throw new Error(s.status === 'expired' ? 'This sign-in request expired. Reload the page on your computer.' : 'That browser is already linked.');
         setPreview({ link, orgName: s.orgName, label: s.label, fingerprint: s.fingerprint });
       } else {

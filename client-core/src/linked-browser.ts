@@ -4,8 +4,11 @@
  * is linked to a member by that member's phone. It never holds VTA or
  * CoActOS context keys.
  */
-import { signedStatement } from './protocol.js';
+import { primitives } from '@coactos/vta-core';
+import { linkFingerprint, signedStatement } from './protocol.js';
 import { InstanceClient } from './instance-client.js';
+import { ChatEngine, type ChatStore } from './chat/chat-engine.js';
+import type { AgreementKeyPair } from './chat/crypto.js';
 
 /** A key that can sign but whose private half the app cannot read. */
 export interface BrowserSigner {
@@ -43,9 +46,16 @@ export class LinkedBrowserClient {
     return this.#store.get();
   }
 
-  /** Open a link request; show `linkUrl` as a QR code and `fingerprint` as text. */
-  startLink(label: string) {
-    return this.api.createLinkSession({ publicKey: b64(this.#signer.publicKey), label });
+  /**
+   * Open a link request; show `linkUrl` as a QR code and `fingerprint` as text.
+   * `chatAgreementKey` is the browser's X25519 chat key, certified by the phone's approval.
+   * The fingerprint is computed here from the browser's own keys, never taken from the server.
+   */
+  async startLink(label: string, chatAgreementKey?: Uint8Array) {
+    const s = await this.api.createLinkSession({
+      publicKey: b64(this.#signer.publicKey), label, ...(chatAgreementKey ? { chatAgreementKey: b64(chatAgreementKey) } : {}),
+    });
+    return { ...s, fingerprint: linkFingerprint(primitives.sha256, this.#signer.publicKey, chatAgreementKey) };
   }
 
   /** Poll until the phone approves (or the request expires). */
@@ -78,6 +88,14 @@ export class LinkedBrowserClient {
       if ((err as { status?: number }).status === 401) await this.#store.clear();
       throw err;
     }
+  }
+
+  /** This browser's chat engine; `chatKeys` is the key pair it was linked with. */
+  async chatEngine(chatKeys: AgreementKeyPair, store: ChatStore): Promise<ChatEngine> {
+    const link = await this.#store.get();
+    if (!link) throw new Error('This browser is not linked yet.');
+    const info = await this.api.info();
+    return new ChatEngine({ api: this.api, token: () => this.accessToken(), store, domain: info.domain, device: { id: link.deviceId, agreement: chatKeys } });
   }
 
   async unlink(): Promise<void> {

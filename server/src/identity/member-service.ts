@@ -55,6 +55,9 @@ export interface AuthedMember {
 }
 
 export class MemberService {
+  /** Set by the app: a new member joined (e.g. to ask them to sign org-wide agreements). */
+  onJoined: (identityUuid: string) => Promise<void> = async () => {};
+
   readonly deps: MemberServiceDeps;
 
   constructor(deps: MemberServiceDeps) {
@@ -162,6 +165,7 @@ export class MemberService {
       await upsertContext(client, identityUuid, p);
       await client.query('UPDATE app.invites SET uses = uses + 1 WHERE token_hash = $1', [invite.token_hash]);
       await client.query('COMMIT');
+      await this.onJoined(identityUuid).catch(() => {});
       return { orgName: org.org_name, did: p.vta.did };
     } catch (err) {
       await client.query('ROLLBACK').catch(() => {});

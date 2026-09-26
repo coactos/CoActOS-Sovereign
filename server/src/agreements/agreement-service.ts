@@ -25,6 +25,7 @@ import { IdentityError } from '../identity/member-identity.js';
 import type { AuthedMember } from '../identity/member-service.js';
 import type { GovernanceService } from '../governance/governance-service.js';
 import { signingCommunity, type SignatureService } from '../signatures/signature-service.js';
+import type { NotificationService } from '../notifications/notification-service.js';
 
 const SCOPES = new Set(['group', 'org', 'people']);
 
@@ -34,11 +35,13 @@ export class AgreementService {
   readonly #db: Db;
   readonly #gov: GovernanceService;
   readonly #sig: SignatureService;
+  readonly #notify: NotificationService['notify'];
 
-  constructor(deps: { db: Db; governance: GovernanceService; signatures: SignatureService }) {
+  constructor(deps: { db: Db; governance: GovernanceService; signatures: SignatureService; notifications?: NotificationService }) {
     this.#db = deps.db;
     this.#gov = deps.governance;
     this.#sig = deps.signatures;
+    this.#notify = deps.notifications ? deps.notifications.notify.bind(deps.notifications) : async () => {};
     this.#sig.onSigned('agreement', async (c, signer) => {
       const [agreementId, v] = c.subjectId.split(':');
       await this.#db.query(
@@ -218,6 +221,10 @@ export class AgreementService {
       [id, draft.version, JSON.stringify(artifact), `urn:coactos:${org.vtn_did}:agreement:${a.id}:v${draft.version}`, m.identityUuid, publishedAt, ratifiers],
     );
     await this.#db.query('UPDATE app.agreements SET title = $2, updated_at = now() WHERE id = $1', [id, draft.title]);
+    await this.#notify(ratifiers, {
+      kind: 'agreement.to_sign', title: `Please sign “${draft.title}”${draft.version > 1 ? ` (version ${draft.version})` : ''}`,
+      body: 'Read it and sign on your phone.', link: `agreement/${id}`, actor: m.identityUuid,
+    });
     return this.get(m, id);
   }
 
@@ -313,6 +320,23 @@ export class AgreementService {
       await c.query("UPDATE app.agreement_versions SET status = 'active', ratified_at = now() WHERE agreement_id = $1 AND version = $2", [id, version]);
       await c.query('UPDATE app.agreements SET updated_at = now() WHERE id = $1', [id]);
     });
+    await this.#notify(await this.#liveSet(a), { kind: 'agreement.in_force', title: `“${v.title}” is now in force`, link: `agreement/${id}` });
+  }
+
+  /** Someone new is now a signer (joined a group, or the organization): ask them to sign what is in force there. */
+  async notifyNewSigner(identityUuid: string, circleId: string | null) {
+    const rows = (await this.#db.query(
+      circleId
+        ? "SELECT * FROM app.agreements WHERE circle_id = $1 AND signer_scope = 'group' AND retired_at IS NULL"
+        : "SELECT * FROM app.agreements WHERE signer_scope = 'org' AND retired_at IS NULL",
+      circleId ? [circleId] : [],
+    )).rows;
+    for (const a of rows) {
+      const focus = this.#focus(await this.#versions(a.id));
+      if (focus && await this.#outstanding(a, focus.version, identityUuid)) {
+        await this.#notify([identityUuid], { kind: 'agreement.to_sign', title: `Please sign “${focus.title}”`, body: 'It applies to you as a new member.', link: `agreement/${a.id}` });
+      }
+    }
   }
 
   async #progress(a: Record<string, any>, v: { version: number; ratifiers: string[] }) {

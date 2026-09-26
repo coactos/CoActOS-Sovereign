@@ -5,7 +5,7 @@
 #   3. docker compose up -d
 #   4. docker compose logs app | grep "Setup code"   →  open https://<domain>/setup
 #
-# Everything else (database and Redis passwords, session and key secrets) is
+# Everything else (the database password, session and key secrets) is
 # generated on first start by the `init` service.
 
 name: coactos
@@ -43,22 +43,6 @@ services:
       retries: 20
     restart: unless-stopped
 
-  redis:
-    image: redis:7
-    command: ["sh", "-c", "exec redis-server --requirepass \"$$(cat /secrets/redis_password)\" --appendonly yes"]
-    volumes:
-      - redisdata:/data
-      - secrets:/secrets:ro
-    depends_on:
-      init:
-        condition: service_completed_successfully
-    healthcheck:
-      test: ["CMD-SHELL", "redis-cli -a \"$$(cat /secrets/redis_password)\" --no-auth-warning ping | grep -q PONG"]
-      interval: 5s
-      timeout: 5s
-      retries: 20
-    restart: unless-stopped
-
   app:
     <<: *instance-image
     environment:
@@ -66,7 +50,6 @@ services:
       PGHOST: postgres
       PGUSER: coactos
       PGDATABASE: coactos
-      REDIS_HOST: redis
     volumes:
       - appdata:/data
       - secrets:/secrets
@@ -74,8 +57,6 @@ services:
       init:
         condition: service_completed_successfully
       postgres:
-        condition: service_healthy
-      redis:
         condition: service_healthy
     restart: unless-stopped
 
@@ -95,12 +76,12 @@ services:
       - app
     restart: unless-stopped
 
-# Back up pgdata, appdata and secrets. redisdata holds delivery queues;
-# caddydata holds TLS certificates (re-issued automatically if lost).
+# Back up pgdata, appdata and secrets. caddydata holds TLS certificates
+# (re-issued automatically if lost). Chat needs no queue service: the app
+# relays by long polling and keeps history (ciphertext only) in Postgres.
 volumes:
   pgdata:
   appdata:
   secrets:
-  redisdata:
   caddydata:
   caddyconfig:

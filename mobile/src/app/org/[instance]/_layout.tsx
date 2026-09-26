@@ -40,10 +40,12 @@ function Sidebar({ instance }: { instance: string }) {
   const t = useTheme();
   const router = useRouter();
   const pathname = usePathname();
-  const { me } = useOrg();
+  const { me, unreadNotifications } = useOrg();
   const base = `/org/${orgParam(instance)}`;
   const items: Array<[string, string]> = [
     ['Home', base],
+    [unreadNotifications ? `Notifications (${unreadNotifications})` : 'Notifications', `${base}/notifications`],
+    ['Chat', `${base}/chats`],
     ['Decisions', `${base}/decisions`],
     ['Votes', `${base}/votes`],
     ['Tensions', `${base}/tensions`],

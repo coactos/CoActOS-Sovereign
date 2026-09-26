@@ -19,9 +19,8 @@ is deleted and never regenerated.
 | Service | Purpose |
 |---|---|
 | `init` | Runs once per start: creates any missing generated secrets, then exits |
-| `app` | The instance server (setup, API) |
-| `postgres` | App database (internal network only) |
-| `redis` | Realtime fan-out and delivery queues (internal network only) |
+| `app` | The instance server (setup, API, web app, encrypted chat relay) |
+| `postgres` | App database, including chat history as ciphertext (internal network only) |
 | `caddy` | HTTPS on 80/443 with automatic certificates |
 
 ## Data
@@ -31,7 +30,6 @@ is deleted and never regenerated.
 | `pgdata` | App database | Yes |
 | `appdata` | Instance trust DB (org VTN, member public keys, credentials) | Yes |
 | `secrets` | Generated passwords and the community-key secret | Yes: without it the org's keys cannot be decrypted |
-| `redisdata` | Delivery queues | Recommended |
 | `caddydata`, `caddyconfig` | TLS certificates | Optional (re-issued automatically) |
 
 People's own identities (VTAs) and private keys live on their devices, never

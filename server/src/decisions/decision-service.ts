@@ -26,6 +26,7 @@ import { IdentityError } from '../identity/member-identity.js';
 import type { AuthedMember } from '../identity/member-service.js';
 import type { GovernanceService } from '../governance/governance-service.js';
 import { signingCommunity, type SignatureService } from '../signatures/signature-service.js';
+import type { NotificationService } from '../notifications/notification-service.js';
 
 const newId = () => randomBytes(9).toString('base64url');
 const COMMENT_KINDS = new Set(['discussion', 'clarification', 'suggestion', 'advice', 'objection_rationale']);
@@ -40,12 +41,14 @@ export class DecisionService {
   readonly #db: Db;
   readonly #gov: GovernanceService;
   readonly #sig: SignatureService;
+  readonly #notify: NotificationService['notify'];
 
-  constructor(deps: { db: Db; governance: GovernanceService; signatures: SignatureService }) {
+  constructor(deps: { db: Db; governance: GovernanceService; signatures: SignatureService; notifications?: NotificationService }) {
     this.#db = deps.db;
     this.#gov = deps.governance;
     this.#sig = deps.signatures;
-    this.#sig.onSigned('decision-record', async (c) => {
+    this.#notify = deps.notifications ? deps.notifications.notify.bind(deps.notifications) : async () => {};
+    this.#sig.onSigned('decision-record', async (c, signer) => {
       if (!c.complete) return;
       const d = (await this.#db.query(
         "UPDATE app.decisions SET status = 'completed', completed_at = now(), updated_at = now() WHERE id = $1 AND status = 'finalizing' RETURNING tension_id",
@@ -54,6 +57,10 @@ export class DecisionService {
       await this.#db.query("UPDATE app.decision_steps SET status = 'complete', completed_at = now() WHERE decision_id = $1 AND status = 'in_progress'", [c.subjectId]);
       if (d?.tension_id) {
         await this.#db.query("UPDATE app.tensions SET status = 'resolved', resolved_at = now(), updated_at = now() WHERE id = $1", [d.tension_id]);
+      }
+      if (d) {
+        const x = await this.#row(c.subjectId);
+        await this.#notify(await this.#participantUuids(c.subjectId), { kind: 'decision.completed', title: `“${x.title}” was decided`, link: `decision/${x.id}`, actor: signer.identityUuid });
       }
     });
   }
@@ -223,6 +230,10 @@ export class DecisionService {
       await c.query("UPDATE app.decisions SET status = 'active', started_at = now(), updated_at = now() WHERE id = $1", [id]);
       await c.query("UPDATE app.decision_steps SET status = 'in_progress', started_at = now() WHERE decision_id = $1 AND position = 0", [id]);
     });
+    await this.#notify(await this.#participantUuids(id), {
+      kind: 'decision.started', title: `You are part of “${d.title}”`, body: `${TEMPLATE_BY_TYPE[d.decision_type as DecisionType].name} process, started by ${m.displayName}.`,
+      link: `decision/${id}`, actor: m.identityUuid,
+    });
     return this.get(m, id);
   }
 
@@ -259,6 +270,7 @@ export class DecisionService {
       await c.query("UPDATE app.decision_steps SET status = 'in_progress', started_at = now() WHERE id = $1", [next.id]);
       await c.query('UPDATE app.decisions SET updated_at = now() WHERE id = $1', [id]);
     });
+    await this.#notify(await this.#participantUuids(id), { kind: 'decision.step', title: `“${d.title}”: now ${next.title}`, body: next.description, link: `decision/${id}`, actor: m.identityUuid });
     return this.get(m, id);
   }
 
@@ -467,6 +479,7 @@ export class DecisionService {
       );
       await q.query("UPDATE app.decisions SET status = 'finalizing', updated_at = now() WHERE id = $1", [id]);
     });
+    await this.#notify([attester], { kind: 'decision.to_attest', title: `Sign the record of “${d.title}”`, body: 'Review what was decided and sign it on your phone.', link: `decision/${id}`, actor: m.identityUuid });
     return this.get(m, id);
   }
 
@@ -531,6 +544,10 @@ export class DecisionService {
       if (missing) out.push(`${missing} participant${missing === 1 ? ' has' : 's have'} not stated a position.`);
     }
     return out;
+  }
+
+  async #participantUuids(id: string): Promise<string[]> {
+    return (await this.#db.query('SELECT identity_uuid FROM app.decision_participants WHERE decision_id = $1', [id])).rows.map((r) => r.identity_uuid as string);
   }
 
   async #unresolvedObjections(id: string): Promise<number> {

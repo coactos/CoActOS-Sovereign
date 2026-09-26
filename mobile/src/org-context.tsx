@@ -9,6 +9,9 @@ interface OrgState {
   error: string | null;
   /** Needs the person to sign in again (e.g. a linked browser was revoked). */
   signedOut: boolean;
+  /** Unread notifications, kept current by a background long poll. */
+  unreadNotifications: number;
+  setUnreadNotifications(n: number): void;
   reload(): Promise<void>;
 }
 
@@ -19,6 +22,7 @@ export function OrgProvider({ instance, children }: { instance: string; children
   const [me, setMe] = useState<Me | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [signedOut, setSignedOut] = useState(false);
+  const [unreadNotifications, setUnreadNotifications] = useState(0);
 
   const reload = useCallback(async () => {
     setError(null);
@@ -35,7 +39,31 @@ export function OrgProvider({ instance, children }: { instance: string; children
 
   useEffect(() => { void reload(); }, [reload]);
 
-  return <Ctx.Provider value={{ session, me, error, signedOut, reload }}>{children}</Ctx.Provider>;
+  // Live unread count: wait for news on the instance's live channel while the organization is open.
+  useEffect(() => {
+    if (!session || !me) return;
+    let stopped = false;
+    void (async () => {
+      let cursors: { since: number; notificationsSince?: number } = { since: 0 };
+      while (!stopped) {
+        try {
+          const r = await session.api.events(await session.token(), cursors, cursors.notificationsSince === undefined ? 0 : 25);
+          if (stopped) break;
+          setUnreadNotifications(r.unreadNotifications);
+          cursors = { since: r.latestSeq, notificationsSince: r.latestNotification };
+        } catch {
+          await new Promise((ok) => setTimeout(ok, 5000));
+        }
+      }
+    })();
+    return () => { stopped = true; };
+  }, [session, me]);
+
+  return (
+    <Ctx.Provider value={{ session, me, error, signedOut, unreadNotifications, setUnreadNotifications, reload }}>
+      {children}
+    </Ctx.Provider>
+  );
 }
 
 export function useOrg(): OrgState {

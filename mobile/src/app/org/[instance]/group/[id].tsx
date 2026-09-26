@@ -91,6 +91,12 @@ export default function Group() {
 
       <SectionTitle>Decide together</SectionTitle>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 16 }}>
+        {circle.youAreMember ? (
+          <Button label="Group chat" kind="link" onPress={() => void act(async (s, tok) => {
+            const c = (await s.api.conversations(tok)).conversations.find((x) => x.circleId === id);
+            if (c) router.push(`${base}/chat/${c.id}` as never);
+          })} />
+        ) : null}
         <Button label="Decisions" kind="link" onPress={() => router.push(`${base}/decisions?circleId=${id}` as never)} />
         <Button label="Quick votes" kind="link" onPress={() => router.push(`${base}/votes?circleId=${id}` as never)} />
         <Button label="Tensions" kind="link" onPress={() => router.push(`${base}/tensions?circleId=${id}` as never)} />

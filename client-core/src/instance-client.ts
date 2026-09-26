@@ -187,7 +187,9 @@ export interface VoteDetail {
 }
 
 export interface NewVote {
-  circleId?: string | null; title: string; description?: string; voteType: VoteType; options?: string[];
+  circleId?: string | null;
+  /** Start it from a conversation: its members vote. */
+  conversationId?: string; title: string; description?: string; voteType: VoteType; options?: string[];
   allowAbstain?: boolean; anonymous?: boolean; deadline?: string;
 }
 
@@ -227,6 +229,40 @@ export interface NewAgreement {
   circleId?: string | null; kind: AgreementKind; title: string; content: string; signerScope?: SignerScope; people?: string[]; threshold?: RatifyThreshold;
 }
 
+// ── chat ───────────────────────────────────────────────────────────────────
+
+export interface ConversationSummary {
+  id: string; kind: 'group' | 'direct' | 'adhoc'; circleId: string | null; title: string; epoch: number;
+  unread: number; lastSeq: number; lastMessageAt: string | null;
+}
+
+export interface ConversationDetail {
+  id: string; kind: 'group' | 'direct' | 'adhoc'; circleId: string | null; title: string; epoch: number;
+  members: Person[];
+  /** Every device that should receive this epoch's sender keys. */
+  recipients: Array<{ deviceId: string; did: string }>;
+  mySenderKeyId: string | null;
+}
+
+export interface LiveUpdate {
+  latestSeq: number;
+  latestNotification: number;
+  unreadNotifications: number;
+  events: Array<{ type: string; conversationId?: string; seq?: number; epoch?: number; kind?: string }>;
+}
+
+export interface Notification {
+  id: number;
+  kind: string;
+  title: string;
+  body: string;
+  /** App path within the organization, e.g. `decision/<id>`. */
+  link: string | null;
+  actor: string | null;
+  createdAt: string;
+  read: boolean;
+}
+
 export interface RoleDetail {
   role: RoleSummary;
   assignments: Array<{
@@ -252,6 +288,9 @@ export interface NewRole {
 export interface LinkSessionStatus {
   status: 'pending' | 'approved' | 'expired';
   label: string;
+  /** The browser's sign-in and chat keys (base64); the phone computes the code and nonce from these. */
+  publicKey: string;
+  chatAgreementKey: string | null;
   fingerprint: string;
   orgName: string;
   expiresAt: string;
@@ -477,7 +516,7 @@ export class InstanceClient {
   }
 
   // ── linked browsers ───────────────────────────────────────────────────
-  createLinkSession(body: { publicKey: string; label: string }) {
+  createLinkSession(body: { publicKey: string; label: string; chatAgreementKey?: string }) {
     return this.#call<{ sessionId: string; linkUrl: string; fingerprint: string; expiresAt: string }>('POST', '/api/v1/link/sessions', { body });
   }
 
@@ -568,6 +607,72 @@ export class InstanceClient {
   }
   decisionRecords(token: string, id: string) {
     return this.#call<{ recordsDigest: string; currentDigest: string; unchanged: boolean; records: Record<string, any>; record: Record<string, any> }>('GET', `/api/v1/decisions/${encodeURIComponent(id)}/records`, { token });
+  }
+
+  // ── chat (ciphertext only; see chat/chat-engine.ts) ─────────────────────
+
+  chatMe(token: string) {
+    return this.#call<{ deviceId: string }>('GET', '/api/v1/chat/me', { token });
+  }
+  registerPushToken(token: string, pushToken: string | null) {
+    return this.#call<{ deviceId: string; push: boolean }>('POST', '/api/v1/chat/push-token', { token, body: { token: pushToken } });
+  }
+  chatDirectory(token: string, dids: string[]) {
+    return this.#call<{ members: import('./chat/directory.js').DirectoryEntry[] }>('GET', `/api/v1/chat/directory?dids=${encodeURIComponent(dids.join(','))}`, { token });
+  }
+  conversations(token: string) {
+    return this.#call<{ conversations: ConversationSummary[] }>('GET', '/api/v1/chat/conversations', { token });
+  }
+  startConversation(token: string, body: { kind: 'direct'; did: string } | { kind: 'adhoc'; title?: string; dids: string[] }) {
+    return this.#call<{ id: string }>('POST', '/api/v1/chat/conversations', { token, body });
+  }
+  chatConversation(token: string, id: string) {
+    return this.#call<ConversationDetail>('GET', `/api/v1/chat/conversations/${encodeURIComponent(id)}`, { token });
+  }
+  changeConversationMembers(token: string, id: string, body: { add?: string[]; leave?: boolean }) {
+    return this.#call<ConversationDetail | { left: true }>('POST', `/api/v1/chat/conversations/${encodeURIComponent(id)}/members`, { token, body });
+  }
+  publishSenderKey(token: string, id: string, body: { epoch: number; senderKeyId: string; envelopes: Array<{ recipientDeviceId: string; envelope: string }> }) {
+    return this.#call<{ senderKeyId: string }>('POST', `/api/v1/chat/conversations/${encodeURIComponent(id)}/sender-keys`, { token, body });
+  }
+  chatKeyEnvelopes(token: string, after: number) {
+    return this.#call<{
+      envelopes: Array<{ senderKeyId: string; conversationId: string; epoch: number; senderDid: string; senderDeviceId: string; envelope: string }>;
+      cursor: number;
+    }>('GET', `/api/v1/chat/keys?after=${after}`, { token });
+  }
+  sendChatMessage(token: string, id: string, body: { epoch: number; senderKeyId: string; encoding: string; payload: string }) {
+    return this.#call<{ seq: number }>('POST', `/api/v1/chat/conversations/${encodeURIComponent(id)}/messages`, { token, body });
+  }
+  chatMessages(token: string, id: string, after = 0) {
+    return this.#call<{ messages: Array<{ seq: number; epoch: number; senderKeyId: string; encoding: string; payload: string; createdAt: string; senderDid: string; senderName: string }> }>(
+      'GET', `/api/v1/chat/conversations/${encodeURIComponent(id)}/messages?after=${after}`, { token });
+  }
+  markChatRead(token: string, id: string, seq: number) {
+    return this.#call<{ read: number }>('POST', `/api/v1/chat/conversations/${encodeURIComponent(id)}/read`, { token, body: { seq } });
+  }
+  /** Long poll: resolves when there is something after `since`, or after `wait` seconds. */
+  chatEvents(token: string, since: number, wait = 25) {
+    return this.events(token, { since }, wait);
+  }
+
+  /**
+   * Live updates: resolves at once if there are chat messages after `since` or
+   * notifications after `notificationsSince`, else when something happens or
+   * after `wait` seconds.
+   */
+  events(token: string, cursors: { since: number; notificationsSince?: number }, wait = 25) {
+    const n = cursors.notificationsSince !== undefined ? `&nsince=${cursors.notificationsSince}` : '';
+    return this.#call<LiveUpdate>('GET', `/api/v1/events?since=${cursors.since}${n}&wait=${wait}`, { token });
+  }
+
+  // ── notifications ───────────────────────────────────────────────────────
+
+  notifications(token: string, before?: number) {
+    return this.#call<{ notifications: Notification[]; unread: number }>('GET', `/api/v1/notifications${before ? `?before=${before}` : ''}`, { token });
+  }
+  markNotificationsRead(token: string, body: { ids?: number[]; all?: boolean }) {
+    return this.#call<{ unread: number }>('POST', '/api/v1/notifications/read', { token, body });
   }
 
   // ── agreements ──────────────────────────────────────────────────────────

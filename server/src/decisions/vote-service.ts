@@ -13,23 +13,37 @@ import type { Db } from '../db/pg.js';
 import { IdentityError } from '../identity/member-identity.js';
 import type { AuthedMember } from '../identity/member-service.js';
 import type { GovernanceService } from '../governance/governance-service.js';
+import type { NotificationService } from '../notifications/notification-service.js';
 
 const newId = () => randomBytes(9).toString('base64url');
 
 export class VoteService {
   readonly #db: Db;
   readonly #gov: GovernanceService;
+  readonly #notify: NotificationService['notify'];
 
-  constructor(deps: { db: Db; governance: GovernanceService }) {
+  constructor(deps: { db: Db; governance: GovernanceService; notifications?: NotificationService }) {
     this.#db = deps.db;
     this.#gov = deps.governance;
+    this.#notify = deps.notifications ? deps.notifications.notify.bind(deps.notifications) : async () => {};
   }
 
   async create(m: AuthedMember, body: {
-    circleId?: unknown; title?: unknown; description?: unknown; voteType?: unknown; options?: unknown;
+    circleId?: unknown; conversationId?: unknown; title?: unknown; description?: unknown; voteType?: unknown; options?: unknown;
     allowAbstain?: unknown; anonymous?: unknown; deadline?: unknown;
   }) {
-    const circleId = typeof body.circleId === 'string' && body.circleId ? body.circleId : null;
+    // A vote started in a conversation: its members vote; it belongs to the conversation's group, if any.
+    const conversationId = typeof body.conversationId === 'string' && body.conversationId ? body.conversationId : null;
+    let conversationMembers: Array<{ identity_uuid: string }> | null = null;
+    let circleId = typeof body.circleId === 'string' && body.circleId ? body.circleId : null;
+    if (conversationId) {
+      const conv = (await this.#db.query('SELECT circle_id FROM app.conversations WHERE id = $1', [conversationId])).rows[0];
+      conversationMembers = (await this.#db.query(
+        'SELECT identity_uuid FROM app.conversation_members WHERE conversation_id = $1 AND left_epoch IS NULL', [conversationId],
+      )).rows;
+      if (!conv || !conversationMembers.some((x) => x.identity_uuid === m.identityUuid)) throw new IdentityError('You are not in this conversation.', 403);
+      circleId = conv.circle_id;
+    }
     if (circleId && !(await this.#db.query('SELECT 1 FROM app.circles WHERE id = $1 AND archived_at IS NULL', [circleId])).rowCount) {
       throw new IdentityError('No such group.', 404);
     }
@@ -52,17 +66,17 @@ export class VoteService {
       if (Number.isNaN(deadline.getTime()) || deadline.getTime() <= Date.now()) throw new IdentityError('deadline must be a future date and time.');
     }
     const description = typeof body.description === 'string' ? body.description.trim().slice(0, 4000) : '';
-    const voters = circleId
+    const voters = conversationMembers ?? (circleId
       ? (await this.#db.query('SELECT identity_uuid FROM app.circle_members WHERE circle_id = $1', [circleId])).rows
-      : (await this.#db.query('SELECT identity_uuid FROM app.members')).rows;
+      : (await this.#db.query('SELECT identity_uuid FROM app.members')).rows);
     const id = newId();
     const c = await this.#db.connect();
     try {
       await c.query('BEGIN');
       await c.query(
-        `INSERT INTO app.votes (id, circle_id, title, description, vote_type, options, allow_abstain, anonymous, deadline, created_by)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
-        [id, circleId, title, description, body.voteType, JSON.stringify(options), body.allowAbstain !== false, body.anonymous === true, deadline, m.identityUuid],
+        `INSERT INTO app.votes (id, circle_id, title, description, vote_type, options, allow_abstain, anonymous, deadline, created_by, conversation_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+        [id, circleId, title, description, body.voteType, JSON.stringify(options), body.allowAbstain !== false, body.anonymous === true, deadline, m.identityUuid, conversationId],
       );
       for (const v of voters) await c.query('INSERT INTO app.vote_voters (vote_id, identity_uuid) VALUES ($1, $2)', [id, v.identity_uuid]);
       await c.query('COMMIT');
@@ -72,6 +86,7 @@ export class VoteService {
     } finally {
       c.release();
     }
+    await this.#notify(voters.map((v) => v.identity_uuid as string), { kind: 'vote.opened', title: `Vote: ${title}`, link: `vote/${id}`, actor: m.identityUuid });
     return this.get(m, id);
   }
 
@@ -166,7 +181,11 @@ export class VoteService {
     const responses = (await this.#db.query('SELECT response FROM app.vote_responses WHERE vote_id = $1', [id])).rows.map((r) => r.response);
     const results = countVotes(v.vote_type, v.options, responses);
     const status = v.vote_type === 'yes_no' ? (results.winner === 'yes' ? 'passed' : 'failed') : 'completed';
-    await this.#db.query("UPDATE app.votes SET status = $2, results = $3, closed_at = now() WHERE id = $1 AND status = 'open'", [id, status, JSON.stringify(results)]);
+    const closed = await this.#db.query("UPDATE app.votes SET status = $2, results = $3, closed_at = now() WHERE id = $1 AND status = 'open'", [id, status, JSON.stringify(results)]);
+    if (closed.rowCount) {
+      const voters = (await this.#db.query('SELECT identity_uuid FROM app.vote_voters WHERE vote_id = $1', [id])).rows.map((r) => r.identity_uuid as string);
+      await this.#notify(voters, { kind: 'vote.closed', title: `Result of “${v.title}”`, link: `vote/${id}` });
+    }
   }
 
   async #closeIfComplete(id: string) {

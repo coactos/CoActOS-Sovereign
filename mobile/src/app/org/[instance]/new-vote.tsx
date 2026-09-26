@@ -11,7 +11,7 @@ import { Body, Button, Checkbox, ErrorText, Field, Screen, Segmented } from '../
 
 export default function NewVote() {
   const router = useRouter();
-  const { circleId } = useLocalSearchParams<{ circleId?: string }>();
+  const { circleId, conversationId } = useLocalSearchParams<{ circleId?: string; conversationId?: string }>();
   const { session } = useOrg();
   const { data } = useLoad((s, tok) => (circleId ? s.api.circle(tok, circleId) : Promise.resolve(null)), [circleId]);
   const [title, setTitle] = useState('');
@@ -30,9 +30,15 @@ export default function NewVote() {
     setError(null);
     try {
       const v = await session.api.createVote(await session.token(), {
-        circleId: circleId || null, title, description, voteType: type, anonymous, allowAbstain,
+        circleId: circleId || null, ...(conversationId ? { conversationId } : {}), title, description, voteType: type, anonymous, allowAbstain,
         ...(type === 'yes_no' ? {} : { options: optionList }),
       });
+      if (conversationId) {
+        // The chat only carries a pointer; the vote itself is an ordinary shared record.
+        await (await session.chat()).send(conversationId, { t: 'vote', voteId: v.vote.id, title: v.vote.title });
+        router.back();
+        return;
+      }
       router.replace(`/org/${orgParam(session.instance)}/vote/${v.vote.id}` as never);
     } catch (e) {
       setError((e as Error).message);
@@ -48,7 +54,7 @@ export default function NewVote() {
       {type === 'yes_no' ? null : <Field label="Options (one per line)" value={options} onChangeText={setOptions} multiline />}
       <Checkbox label="Anonymous (nobody sees who voted what)" checked={anonymous} onChange={setAnonymous} />
       <Checkbox label="People may abstain" checked={allowAbstain} onChange={setAllowAbstain} />
-      <Body muted>{data ? `Everyone in ${data.circle.name} can vote.` : 'Everyone in the organization can vote.'} It closes when everyone has voted, or when you close it.</Body>
+      <Body muted>{conversationId ? 'Everyone in this conversation can vote.' : data ? `Everyone in ${data.circle.name} can vote.` : 'Everyone in the organization can vote.'} It closes when everyone has voted, or when you close it.</Body>
       <ErrorText error={error} />
       <View style={{ marginBottom: 24 }}>
         <Button label="Open the vote" onPress={create} busy={busy} disabled={!title.trim() || (type !== 'yes_no' && optionList.length < 2)} />

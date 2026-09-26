@@ -18,6 +18,10 @@ import { DecisionService } from './decisions/decision-service.js';
 import { VoteService } from './decisions/vote-service.js';
 import { TensionService } from './decisions/tension-service.js';
 import { AgreementService } from './agreements/agreement-service.js';
+import { ChatService, ExpoPushSender, type PushSender } from './chat/chat-service.js';
+import { EventBus } from './events/event-bus.js';
+import { LiveService } from './events/live-service.js';
+import { NotificationService } from './notifications/notification-service.js';
 import { IdentityError, storedLog } from './identity/member-identity.js';
 import { RateLimiter } from './rate-limit.js';
 import { readSecret } from './secrets.js';
@@ -45,6 +49,8 @@ export interface AppDeps {
   authRequestsPerMinute?: number;
   /** Built web app (expo export --platform web). Served at the instance's own domain. */
   webDir?: string;
+  /** Where content-free push notifications go (default: Expo's push service). */
+  push?: PushSender;
 }
 
 export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
@@ -53,6 +59,9 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const setup = new SetupService(deps);
   const devices = new DeviceService({ db: deps.db, domain: deps.domain, publicUrl: deps.publicUrl });
   const governance = new GovernanceService({ db: deps.db });
+  const bus = new EventBus();
+  const push = deps.push ?? new ExpoPushSender();
+  const notifications = new NotificationService({ db: deps.db, bus, push });
   const members = new MemberService({
     devices,
     governance,
@@ -69,15 +78,29 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     governance,
   });
   const signatures = new SignatureService({ db: deps.db, trust: deps.trust });
-  const roles = new RoleService({ db: deps.db, governance, signatures });
-  const agreements = new AgreementService({ db: deps.db, governance, signatures });
+  const roles = new RoleService({ db: deps.db, governance, signatures, notifications });
+  const agreements = new AgreementService({ db: deps.db, governance, signatures, notifications });
+  const chat = new ChatService({ db: deps.db, trust: deps.trust, bus, push });
+  const live = new LiveService({ bus, chat, notifications });
   circles.onMemberRemoved = async (circleId, who, by) => {
     await roles.endAllInGroup(circleId, who, by);
     await agreements.recheckGroup(circleId);
+    await chat.syncGroup(circleId);
   };
-  const decisions = new DecisionService({ db: deps.db, governance, signatures });
-  const votes = new VoteService({ db: deps.db, governance });
-  const tensions = new TensionService({ db: deps.db, governance, decisions });
+  circles.onMemberAdded = async (circleId, who, by) => {
+    await chat.syncGroup(circleId);
+    const name = (await deps.db.query('SELECT name FROM app.circles WHERE id = $1', [circleId])).rows[0]?.name ?? 'a group';
+    await notifications.notify([who], { kind: 'group.added', title: `You were added to ${name}`, link: `group/${circleId}`, actor: by });
+    await agreements.notifyNewSigner(who, circleId);
+  };
+  members.onJoined = (who) => agreements.notifyNewSigner(who, null);
+  devices.events = {
+    linked: async (identityUuid) => chat.devicesChanged(identityUuid),
+    revoked: async (identityUuid) => chat.devicesChanged(identityUuid),
+  };
+  const decisions = new DecisionService({ db: deps.db, governance, signatures, notifications });
+  const votes = new VoteService({ db: deps.db, governance, notifications });
+  const tensions = new TensionService({ db: deps.db, governance, decisions, notifications });
   // Per-IP limits on unauthenticated endpoints that do crypto or DB work.
   const authLimiter = new RateLimiter(deps.authRequestsPerMinute ?? 120, 60_000);
   const lookupLimiter = new RateLimiter(20, 60_000);
@@ -279,6 +302,35 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.post<Id>(`${API}/agreements/:id/sign`, auth, async (req) => agreements.requestSignature(req.member!, req.params.id));
   app.post<Id & Body>(`${API}/agreements/:id/withdraw-signature`, auth, async (req) => agreements.withdrawSignature(req.member!, req.params.id, req.body ?? {}));
 
+  // ── chat (end-to-end encrypted; the instance relays ciphertext) ───────────
+  app.get(`${API}/chat/me`, auth, async (req) => chat.me(req.member!));
+  app.post<Body>(`${API}/chat/push-token`, auth, async (req) => chat.registerPush(req.member!, req.body ?? {}));
+  app.get<{ Querystring: { dids?: string } }>(`${API}/chat/directory`, auth, async (req) =>
+    chat.directory((req.query.dids ?? '').split(',').filter(Boolean)));
+  app.get(`${API}/chat/conversations`, auth, async (req) => chat.list(req.member!));
+  app.post<Body>(`${API}/chat/conversations`, auth, async (req) => chat.create(req.member!, req.body ?? {}));
+  app.get<Id>(`${API}/chat/conversations/:id`, auth, async (req) => chat.detail(req.member!, req.params.id));
+  app.post<Id & Body>(`${API}/chat/conversations/:id/members`, auth, async (req) => chat.changeMembers(req.member!, req.params.id, req.body ?? {}));
+  app.post<Id & Body>(`${API}/chat/conversations/:id/sender-keys`, auth, async (req) => chat.publishSenderKey(req.member!, req.params.id, req.body ?? {}));
+  app.get<{ Querystring: { after?: string } }>(`${API}/chat/keys`, auth, async (req) => chat.keyEnvelopes(req.member!, Number(req.query.after ?? 0) || 0));
+  app.post<Id & Body>(`${API}/chat/conversations/:id/messages`, auth, async (req) => chat.send(req.member!, req.params.id, req.body ?? {}));
+  app.get<Id & { Querystring: { after?: string } }>(`${API}/chat/conversations/:id/messages`, auth, async (req) =>
+    chat.messages(req.member!, req.params.id, Number(req.query.after ?? 0) || 0));
+  app.post<Id & Body>(`${API}/chat/conversations/:id/read`, auth, async (req) => chat.markRead(req.member!, req.params.id, req.body ?? {}));
+  // Live updates (chat messages and notifications) by long polling.
+  type LiveQ = { Querystring: { since?: string; nsince?: string; wait?: string } };
+  const liveEvents = async (req: { member?: AuthedMember; query: LiveQ['Querystring'] }) => live.events(req.member!, {
+    since: Number(req.query.since ?? 0) || 0,
+    ...(req.query.nsince !== undefined ? { notificationsSince: Number(req.query.nsince) || 0 } : {}),
+  }, Number(req.query.wait ?? 25) || 0);
+  app.get<LiveQ>(`${API}/events`, auth, liveEvents);
+  app.get<LiveQ>(`${API}/chat/events`, auth, liveEvents);
+
+  // Notifications.
+  app.get<{ Querystring: { before?: string } }>(`${API}/notifications`, auth, async (req) =>
+    notifications.list(req.member!, { before: req.query.before ? Number(req.query.before) : undefined }));
+  app.post<Body>(`${API}/notifications/read`, auth, async (req) => notifications.markRead(req.member!, req.body ?? {}));
+
   // Signing ceremonies: what waits for the member's signature, and signing it (on their phone).
   app.get(`${API}/me/signature-requests`, { preHandler: requireMember }, async (req) => signatures.pendingFor(req.member!));
   app.get<Id>(`${API}/signature-ceremonies/:id`, { preHandler: requireMember }, async (req) => signatures.view(req.params.id));
@@ -300,8 +352,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     governance.setRule(req.member!, req.params.id, req.params.action, null));
 
   // ── linked browsers ─────────────────────────────────────────────────────
-  app.post<{ Body: { publicKey?: string; label?: string } }>(`${API}/link/sessions`, { preHandler: limit(authLimiter) }, async (req) =>
-    devices.createSession(req.body?.publicKey, req.body?.label));
+  app.post<{ Body: { publicKey?: string; label?: string; chatAgreementKey?: string } }>(`${API}/link/sessions`, { preHandler: limit(authLimiter) }, async (req) =>
+    devices.createSession(req.body?.publicKey, req.body?.label, req.body?.chatAgreementKey));
   app.get<{ Params: { id: string } }>(`${API}/link/sessions/:id`, { preHandler: limit(authLimiter) }, async (req) =>
     devices.sessionStatus(req.params.id));
   app.post<{ Params: { id: string }; Body: { signature?: string } }>(`${API}/link/sessions/:id/approve`, { preHandler: requireMember }, async (req) =>

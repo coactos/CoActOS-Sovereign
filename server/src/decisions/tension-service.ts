@@ -12,6 +12,7 @@ import { IdentityError } from '../identity/member-identity.js';
 import type { AuthedMember } from '../identity/member-service.js';
 import type { GovernanceService } from '../governance/governance-service.js';
 import type { DecisionService } from './decision-service.js';
+import type { NotificationService } from '../notifications/notification-service.js';
 
 const KINDS = new Set(['process', 'role', 'accountability', 'resource', 'other']);
 
@@ -19,11 +20,13 @@ export class TensionService {
   readonly #db: Db;
   readonly #gov: GovernanceService;
   readonly #decisions: DecisionService;
+  readonly #notify: NotificationService['notify'];
 
-  constructor(deps: { db: Db; governance: GovernanceService; decisions: DecisionService }) {
+  constructor(deps: { db: Db; governance: GovernanceService; decisions: DecisionService; notifications?: NotificationService }) {
     this.#db = deps.db;
     this.#gov = deps.governance;
     this.#decisions = deps.decisions;
+    this.#notify = deps.notifications ? deps.notifications.notify.bind(deps.notifications) : async () => {};
   }
 
   async create(m: AuthedMember, body: { circleId?: unknown; title?: unknown; description?: unknown; kind?: unknown; visibility?: unknown; aboutDid?: unknown }) {
@@ -49,6 +52,12 @@ export class TensionService {
       'INSERT INTO app.tensions (id, circle_id, raised_by, about, title, description, kind, visibility) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)',
       [id, circleId, m.identityUuid, about, title, typeof body.description === 'string' ? body.description.trim().slice(0, 8000) : '', kind, visibility],
     );
+    if (about) {
+      await this.#notify([about], {
+        kind: 'tension.about_you', title: `${m.displayName} raised a tension about you`,
+        body: visibility === 'private' ? 'Only the two of you can see it.' : '', link: `tension/${id}`, actor: m.identityUuid,
+      });
+    }
     return this.get(m, id);
   }
 

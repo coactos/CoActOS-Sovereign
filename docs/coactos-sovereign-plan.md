@@ -20,6 +20,7 @@
 5. [Signed Acts](#5-signed-acts)
 6. [Governance Rules](#6-governance-rules)
 7. [Chat & Notifications](#7-chat--notifications)
+7a. [Meetings](#7a-meetings)
 8. [AI Assistance](#8-ai-assistance)
 9. [Data Model Mapping (CoActOS → Sovereign)](#9-data-model-mapping-coactos--sovereign)
 10. [Trust Stack Integration Notes](#10-trust-stack-integration-notes)
@@ -52,8 +53,8 @@
 | Agreement signers | **Follow the group** (live signer list), verified at signing time (§5.4). |
 | Chat privacy | **End-to-end encrypted in v1.** The instance operator cannot read message content (§7). |
 | Organization signatures | The org VTN is **not** a default signer of anything. Governance rules may require it (or a group VTC) as a signer. |
-| Scope in | Decision processes + quick votes, tensions, purpose, governance metrics, AI decision assistant, circles/teams/projects + members + invites, roles, agreements (scoped signer sets), chat. |
-| Scope out | Tasks/workboards, OKRs/accountability/compliance, budgets/escrow/financials, billing/subscriptions, learning/skills/courses, calendar, tours, time tracking. |
+| Scope in | Decision processes + quick votes, tensions, purpose, governance metrics, AI decision assistant, circles/teams/projects + members + invites, roles, agreements (scoped signer sets), chat, notifications, **meetings** (governance and group meetings, §7a; added 2026-09-25). |
+| Scope out | Tasks/workboards, OKRs/accountability/compliance, budgets/escrow/financials, billing/subscriptions, learning/skills/courses, personal calendar events and interview scheduling, tours, time tracking. |
 | Migration | Clean break. CoActOS code is reference material only; no data import. |
 | AI | Each operator supplies their own provider key; design for local LLMs as well. |
 
@@ -408,7 +409,17 @@ A well-understood scheme (the Signal "Sender Keys" group design), built in `clie
 4. **Membership change** (someone leaves or is removed): every remaining sender rotates their sender key and redistributes it. Removed members cannot read new messages.
 5. **Joiners** receive current sender keys only, so they can read **from join time onward and never earlier history**. This is enforced cryptographically: pre-join messages were encrypted under chain keys the joiner never receives, and there is no history re-share feature.
 
+**As built (Phase 9).**
+- Recipients are **devices**: each member's phone (chat key = its CoActOS context agreement key, delegated by the VTA) and each linked browser (its own X25519 chat key, covered by the phone-signed link approval, whose nonce now includes the full SHA-256 of the browser's keys). Before sealing a sender key, a device verifies every recipient device itself (VTA log → delegation → browser approval), so an instance cannot slip in a device of its own.
+- Sender keys are sealed with the trust stack's HPKE in **Auth mode** (`hpkeAuthSeal`, sender device's agreement key), which authenticates the sending device; TSP framing is not used for these envelopes.
+- Every change of members **or of their devices** starts a new epoch; devices make a fresh sender key on their next message. A member sees messages of the epochs they belonged in.
+- Devices keep each received chain's starting point so history stays readable (weaker forward secrecy than Signal's deletion of old keys; for the Phase 12 review).
+- The link code is computed on each side from the keys (previously the browser showed a code sent by the server).
+
 ### 7.3 Delivery (unchanged from CoActOS's model, now carrying ciphertext)
+
+**As built (Phase 9): no Redis.** An instance runs one app process, so fan-out is in-process and Postgres is both the history and the offline queue (each device keeps a read cursor). Clients long-poll (`/chat/events`, up to 25 s), which needs no extra infrastructure and passes any proxy. Redis was removed from the compose stack; it can return if an instance ever runs several app processes. The original design follows for reference.
+
 
 - WebSocket gateway; Redis pub/sub for fan-out; a Redis Stream per device as the offline queue; Postgres for encrypted history (`payload` = ciphertext, `encoding` = scheme version).
 - **Push via Expo Push (APNs/FCM) with content-free notifications** ("New message in Team X"). The app fetches and decrypts on open. Twilio/SMS or email later, as an optional content-free channel.
@@ -428,6 +439,36 @@ Metadata: who is in which conversation, who sent a message when, and message siz
 ### 7.6 Later
 
 Replace Sender Keys with an MLS-style group protocol in lp2ptoip's `src/` (better post-compromise security, efficient large-group rekeying). Messages carry an `encoding` version, so both schemes can coexist during migration.
+
+### 7.7 Notifications (Phase 9)
+
+A per-person feed, ported from CoActOS's notification feed for the features in scope: roles (offered, accepted, declined, interest in a role you manage), agreements (to sign when published or when you join; in force), decisions (you are part of one, next step, record to sign, decided), quick votes (opened, result), tensions (raised about you), and being added to a group. Rows live in Postgres; the app shows them with an unread count, updated live through the same long-poll channel as chat. Devices that are not connected get a push that carries no details ("You have something new to look at"), so nothing about the organization's business reaches Apple, Google or Expo. Meetings (§7a) add invitations, changes, cancellations and reminders.
+
+---
+
+## 7a. Meetings
+
+Added to scope on 2026-09-25: governance meetings and other group meetings are central to how small organizations and communities govern together. Ported from CoActOS's calendar events, limited to meetings of the organization and its groups (no personal calendar events, no interview scheduling).
+
+**What a meeting is**
+- Belongs to a group (team/project) or the organization, or is about a tension or a decision; can also be a small ad-hoc meeting between named people.
+- Kinds: **governance** (roles, rules, agreements, processing tensions), **tactical/operational**, **retrospective**, **other**.
+- Title, description, start/end (or all day), place and/or an external video link (no video hosting on the instance), facilitator, participants with RSVP (invited / going / maybe / not going).
+- **Recurrence**: daily/weekly/monthly with interval, weekdays, end by date or count; single occurrences can be moved or cancelled; RSVPs per occurrence.
+
+**Agenda and outcomes**
+- Ordered agenda items (tension, proposal, review, check-in, other) with time allocated and status; participants can propose items before the meeting.
+- A governance meeting's agenda can be built from the group's open tensions; an item can open a decision in live mode ("Decide now", the realtime process of Phase 7) or link an existing decision.
+- Notes, action items and links during the meeting; at the end, **minutes** listing attendance, items covered, decisions opened or made (with links to their signed records) and action items.
+- **Signed minutes (optional, per governance rule)**: the facilitator attests the minutes with a Verified Signature Credential (`artifactType: 'meeting-minutes'`, intent `attest-outcome`), like a decision record.
+
+**Around the meeting**
+- Notifications (§7.7): invited, changed, cancelled, reminder before start (in-process scheduler), RSVPs to the organizer; each meeting links to its group's chat.
+- **Calendar subscription**: each person gets a private iCalendar feed URL (secret token, revocable) so meetings show in their own calendar apps. The app states what this exposes: meeting titles and times go to whichever calendar service the person subscribes with.
+- Governance rule `meeting.schedule` (default: members of the group; organization-wide meetings: any member), managed like the other rules (§6).
+- Visibility follows the group: meeting details and notes are readable by the group's members (organization-wide meetings by everyone). Notes are not end-to-end encrypted, like decisions and agreements; chat stays the private channel.
+
+**Acceptance**: a recurring governance meeting whose agenda is built from open tensions; participants RSVP; in the meeting a tension is processed into a consent decision with "Decide now"; the facilitator signs the minutes; invitations, changes and reminders arrive as notifications; a participant subscribes to the iCalendar feed.
 
 ---
 
@@ -611,7 +652,8 @@ Each phase ends with passing tests and a demoable slice.
 | **6b. Signature credentials** | `SignatureCredential` (VSC) build on device, verify/store/replicate on instance, status-list revocation, signing-ceremony aggregator; first used by role assignment + acceptance | Role assignment produces two verifiable VSCs, verifiable offline from the device copy ✅ Done 2026-09-25: VSC build/verify in `vta-core` (portable; key-at-time from the rotation log; delegation embedded; context key as did:key), signing ceremonies on the instance (ordered signers, per-signer community and status-list slot, membership-at-signing check, revocation on decline/withdraw/end/leave), role offers are drafts until the offerer signs (“assign”) and are accepted by signing (“accept”). Laptops can prepare an offer; phones show “Waiting for your signature” and a review screen. vta-core 37/37 (5 VSC), server 56/56 (5 ceremony); verified live: offer prepared on the laptop, signed and accepted on the iPhone simulator, both VSCs stored with status slots. Divergence D16, upstream request R3. |
 | **7. Decisions, votes & tensions** | Port decision processes (all types, async + realtime), steps, participants, objections, comments, templates, proposal history; quick votes; tensions → proposals; decision records attested by VSC with `recordsDigest` | Full consent process end to end with a verifiable signed record ✅ Done 2026-09-25: all six decision types from CoActOS's templates (consent, consensus, integrative, advice, consultative, individual action), async or live (auto-refreshing) mode, steps with guidance (advance, skip, reopen with reason, pause, cancel), participants and facilitator, threaded comments with questions/suggestions/advice and suggestion status, proposal amendments with full version history (amending clears stated positions), consent positions and objections (raise, work on, resolve, withdraw), consensus agree/stand aside/block. Finalizing records the outcome and asks the attester (decider, or facilitator for group processes) to sign the decision record on their phone (VSC attest-outcome); the record carries recordsDigest over positions, objections and proposal versions, re-checkable from the app; an unsigned record can be taken back and corrected. Quick votes (yes/no, pick one, pick any, ranked with instant runoff; anonymous option; voter snapshot; close on all voted, deadline or by the creator). Tensions (group or private visibility) become proposals and resolve when the decision completes. New governed actions: decision.start, vote.start, tension.raise. Server 63/63 (7 decision/vote/tension tests); verified live: proposed and run on the laptop, record signed on the iPhone simulator, digest check on the laptop; a yes/no vote from the laptop. Not yet: org-defined templates (built-ins only), governance rules adding co-signers to records, notifications (Phase 9), AI summaries (Phase 10). |
 | **8. Agreements** | Templates, drafting, live signer sets (people/groups), versioning, VSC signing, ratification, outstanding signers for joiners, withdrawal | Group agreement ratifies; a new member is prompted and signs; a leaver drops off the outstanding list ✅ Done 2026-09-25: agreements for a group or the organization from CoActOS's templates (charter, communication norms, code of conduct, working agreement) or blank; signed by a live set (the group's members, everyone, or named people); drafts are editable, publishing freezes the text as the signed artifact; ratification by all or a majority of the signers at publication (leavers drop off, also re-checked when someone leaves); a new version stays pending while the previous one remains in force, then supersedes it; joiners appear as outstanding signers and are listed under “Agreements for you to sign”; each signature is a VSC (assent) made on the phone; withdrawing a signature or retiring the agreement revokes signatures via the status list. New governed action agreement.manage. Server 67/67 (4 agreement tests); verified live: working agreement drafted and published on the laptop, signed on the iPhone simulator, in force on both. Not yet: governance consequences for unsigned agreements (e.g. “may not propose decisions until signed”), org-defined templates. |
-| **9. Chat & notifications** | E2E Sender Keys in `client-core`, circle/DM/group conversations, rekey on membership change, WS + Redis delivery of ciphertext, offline queue, content-free Expo Push, in-chat votes | Offline member receives push and decrypts backlog on reconnect; removed member cannot decrypt new messages; DB contains no plaintext |
+| **9. Chat & notifications** | E2E Sender Keys in `client-core`, circle/DM/group conversations, rekey on membership change, WS + Redis delivery of ciphertext, offline queue, content-free Expo Push, in-chat votes | Offline member receives push and decrypts backlog on reconnect; removed member cannot decrypt new messages; DB contains no plaintext ✅ Done 2026-09-25 (push: server side): Sender Keys chat in `client-core/src/chat/` (HPKE-Auth key delivery to verified devices, HMAC chain, ChaCha20-Poly1305 + Ed25519 per message), group conversations that follow group membership, direct messages, small groups, votes started in a conversation (the chat carries only a pointer), long-poll delivery, unread counts, content-free push through Expo's service to registered devices. client-core 12/12 (3 chat crypto), server 74/74 (7 chat: offline push + backlog, linked browser, removal, joiner, no plaintext in DB, forged directory entries, long-poll wake-up, in-chat vote). Verified live: phone ↔ linked browser in Kitchen's group chat, both directions, live delivery; the browser correctly cannot read what predates it; demo DB holds only ciphertext. Notifications (§7.7): feed with unread count for roles, agreements, decisions, votes, tensions and group membership, live via the shared event bus, detail-free push to devices not connected; server 7 notification tests. Not yet: the app does not register for push (needs `expo-notifications` and an EAS project id); on-device message search; chat key backup on restore. |
+| **9b. Meetings** | Meetings for the organization, groups, tensions/decisions and ad-hoc groups (§7a): kinds, times, place/video link, facilitator, RSVPs, recurrence with per-occurrence changes; agendas (proposed items, built from open tensions, time allocated); "Decide now" from an agenda item; notes, action items, minutes, optional facilitator-signed minutes (VSC); notifications and reminders; private iCalendar feed; governance rule `meeting.schedule`; screens on phone and web | A recurring governance meeting processes a tension into a consent decision via its agenda; minutes signed; invitations and reminders arrive; the iCalendar feed shows the series |
 | **10. Purpose, metrics & AI** | Purpose + history, governance metrics/snapshots, AI provider layer (incl. local), decision assistant | Assistant works with Anthropic and with a local Ollama model |
 | **11. Peer VRCs** | In-person QR exchange and instance-relayed relationship ceremony; wallet view; (optional) endorsements | Two people mint mutual VRCs |
 | **12. Hardening & distribution** | Security review, rate limits, audit log, backups of trust DB volume, operator docs, app store builds | Release candidate |

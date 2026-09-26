@@ -20,6 +20,7 @@ import { IdentityError } from '../identity/member-identity.js';
 import type { AuthedMember } from '../identity/member-service.js';
 import type { GovernanceService } from '../governance/governance-service.js';
 import { signingCommunity, type SignatureService } from '../signatures/signature-service.js';
+import type { NotificationService } from '../notifications/notification-service.js';
 
 export interface RoleSummary {
   id: string;
@@ -52,17 +53,30 @@ export class RoleService {
   readonly #db: Db;
   readonly #gov: GovernanceService;
   readonly #sig: SignatureService;
+  readonly #notify: NotificationService['notify'];
 
-  constructor(deps: { db: Db; governance: GovernanceService; signatures: SignatureService }) {
+  constructor(deps: { db: Db; governance: GovernanceService; signatures: SignatureService; notifications?: NotificationService }) {
     this.#db = deps.db;
     this.#gov = deps.governance;
     this.#sig = deps.signatures;
+    this.#notify = deps.notifications ? deps.notifications.notify.bind(deps.notifications) : async () => {};
     this.#sig.onSigned('role-assignment', async (c, signer) => {
       if (signer.intent === 'assign') {
         const a = (await this.#db.query("UPDATE app.role_assignments SET status = 'offered', offered_at = now() WHERE id = $1 AND status = 'draft' RETURNING role_id, identity_uuid", [c.subjectId])).rows[0];
-        if (a) await this.#db.query("UPDATE app.role_interests SET status = 'offered', responded_at = now() WHERE role_id = $1 AND identity_uuid = $2 AND status = 'open'", [a.role_id, a.identity_uuid]);
+        if (a) {
+          await this.#db.query("UPDATE app.role_interests SET status = 'offered', responded_at = now() WHERE role_id = $1 AND identity_uuid = $2 AND status = 'open'", [a.role_id, a.identity_uuid]);
+          const x = await this.#about(c.subjectId);
+          await this.#notify([x.assignee], {
+            kind: 'role.offered', title: `${x.offeredByName} offered you the role ${x.roleName}`, body: 'Review it and sign on your phone to accept.',
+            link: `role/${x.roleId}`, actor: x.offeredBy,
+          });
+        }
       } else if (signer.intent === 'accept') {
-        await this.#db.query("UPDATE app.role_assignments SET status = 'accepted', responded_at = now() WHERE id = $1 AND status = 'offered'", [c.subjectId]);
+        const r = await this.#db.query("UPDATE app.role_assignments SET status = 'accepted', responded_at = now() WHERE id = $1 AND status = 'offered'", [c.subjectId]);
+        if (r.rowCount) {
+          const x = await this.#about(c.subjectId);
+          await this.#notify([x.offeredBy], { kind: 'role.accepted', title: `${x.assigneeName} accepted the role ${x.roleName}`, link: `role/${x.roleId}`, actor: x.assignee });
+        }
       }
     });
   }
@@ -239,6 +253,8 @@ export class RoleService {
     if (a.status !== 'offered') throw new IdentityError('This offer is not waiting for an answer.', 409);
     if (accept) throw new IdentityError('Accept a role by signing it on your phone.', 409);
     await this.#db.query("UPDATE app.role_assignments SET status = 'declined', responded_at = now() WHERE id = $1", [assignmentId]);
+    const x = await this.#about(assignmentId);
+    await this.#notify([x.offeredBy], { kind: 'role.declined', title: `${x.assigneeName} declined the role ${x.roleName}`, link: `role/${x.roleId}`, actor: x.assignee });
     if (a.ceremony_id) await this.#sig.revoke(a.ceremony_id, 'offer declined');
     return this.get(m, a.role_id);
   }
@@ -266,6 +282,12 @@ export class RoleService {
     if (open.rowCount) throw new IdentityError('You have already expressed interest in this role.', 409);
     await this.#db.query('INSERT INTO app.role_interests (id, role_id, identity_uuid, message) VALUES ($1, $2, $3, $4)',
       [newId(), roleId, m.identityUuid, text(body.message, 'message', 2000)]);
+    // Those who assign roles here (by default: the group's admins and organization admins).
+    const managers = (await this.#db.query(
+      `SELECT identity_uuid FROM app.members WHERE is_org_admin
+        UNION SELECT identity_uuid FROM app.circle_members WHERE circle_id = $1 AND is_admin`, [row.circle_id],
+    )).rows.map((r) => r.identity_uuid as string);
+    await this.#notify(managers, { kind: 'role.interest', title: `${m.displayName} is interested in the role ${row.name}`, link: `role/${roleId}`, actor: m.identityUuid });
     return this.get(m, roleId);
   }
 
@@ -292,6 +314,20 @@ export class RoleService {
         [a.id, endedBy, a.status === 'accepted' ? 'ended' : 'withdrawn']);
       if (a.ceremony_id) await this.#sig.revoke(a.ceremony_id, 'left the group');
     }
+  }
+
+  /** Names and people around one assignment, for notifications. */
+  async #about(assignmentId: string) {
+    const r = (await this.#db.query(
+      `SELECT a.identity_uuid, a.offered_by, r.id AS role_id, r.name, m.display_name AS assignee_name, o.display_name AS offered_by_name
+         FROM app.role_assignments a JOIN app.roles r ON r.id = a.role_id
+         JOIN app.members m ON m.identity_uuid = a.identity_uuid JOIN app.members o ON o.identity_uuid = a.offered_by
+        WHERE a.id = $1`, [assignmentId],
+    )).rows[0];
+    return {
+      assignee: r.identity_uuid as string, offeredBy: r.offered_by as string, roleId: r.role_id as string, roleName: r.name as string,
+      assigneeName: r.assignee_name as string, offeredByName: r.offered_by_name as string,
+    };
   }
 
   /** Roles the member holds or has been offered. */

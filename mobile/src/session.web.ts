@@ -2,8 +2,8 @@
  * Organization sessions on the web: a linked browser for the organization whose
  * instance served this page (same origin). See session.ts for the phone.
  */
-import { LinkedBrowserClient, type InstanceClient } from '@coactos/client-core';
-import { browserSigner, linkStore } from './browser-key';
+import { LinkedBrowserClient, type ChatEngine, type InstanceClient } from '@coactos/client-core';
+import { browserChatStore, browserSigner, chatKeys, linkStore } from './browser-key';
 import type { SavedInstance } from './device';
 
 export interface OrgSession {
@@ -11,6 +11,7 @@ export interface OrgSession {
   api: InstanceClient;
   token(): Promise<string>;
   kind: 'phone' | 'browser';
+  chat(): Promise<ChatEngine>;
 }
 
 export const IS_WEB = true;
@@ -26,7 +27,12 @@ export function browserClient(): Promise<LinkedBrowserClient> {
 
 export async function openOrg(_instance: string): Promise<OrgSession> {
   const c = await browserClient();
-  return { instance: WEB_INSTANCE, api: c.api, token: () => c.accessToken(), kind: 'browser' };
+  const chat = async () => {
+    const keys = await chatKeys();
+    if (!keys) throw new Error('This browser was linked before chat existed. Sign out this browser and link it again with your phone to use chat.');
+    return c.chatEngine(keys, browserChatStore);
+  };
+  return { instance: WEB_INSTANCE, api: c.api, token: () => c.accessToken(), kind: 'browser', chat };
 }
 
 export async function knownOrgs(): Promise<SavedInstance[]> {

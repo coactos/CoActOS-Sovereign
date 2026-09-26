@@ -15,7 +15,7 @@ import { Body, Button, Card, ErrorText, Field, Screen, shortDid, useTheme } from
 export default function OrgHome() {
   const t = useTheme();
   const router = useRouter();
-  const { session, me, error, reload } = useOrg();
+  const { session, me, error, reload, unreadNotifications } = useOrg();
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState('');
   const [invite, setInvite] = useState<(InviteCreated & { svg: string }) | null>(null);
@@ -25,6 +25,8 @@ export default function OrgHome() {
   const myRoles = useLoad((s, tok) => s.api.myRoles(tok), []);
   const toSign = useLoad((s, tok) => s.api.signatureRequests(tok), []);
   const agreementsToSign = useLoad((s, tok) => s.api.agreementsToSign(tok), []);
+  const conversations = useLoad((s, tok) => s.api.conversations(tok).catch(() => ({ conversations: [] })), []);
+  const unread = (conversations.data?.conversations ?? []).reduce((n, c) => n + c.unread, 0);
   const [credentials, setCredentials] = useState<{ held: number; revoked: number } | null>(null);
   // Laptop-width browsers already have these sections in the sidebar.
   const { width } = useWindowDimensions();
@@ -98,6 +100,9 @@ export default function OrgHome() {
           {credentials.revoked ? ` (${credentials.revoked} revoked)` : ''}.
         </Body>
       ) : null}
+      {unreadNotifications ? (
+        <Button label={`${unreadNotifications} new notification${unreadNotifications === 1 ? '' : 's'}`} onPress={() => router.push(`${base}/notifications` as never)} />
+      ) : null}
       {toSign.data?.requests.length ? (
         <Card>
           <Text style={{ color: t.fg, fontSize: 17, fontWeight: '600', marginBottom: 4 }}>Waiting for your signature</Text>
@@ -128,6 +133,8 @@ export default function OrgHome() {
       <ErrorText error={actionError} />
       {hasSidebar ? null : (
         <>
+          <Button label="Notifications" kind="secondary" onPress={() => router.push(`${base}/notifications` as never)} />
+          <Button label={unread ? `Chat (${unread} new)` : 'Chat'} kind="secondary" onPress={() => router.push(`${base}/chats` as never)} />
           <Button label="Decisions" kind="secondary" onPress={() => router.push(`${base}/decisions` as never)} />
           <Button label="Quick votes" kind="secondary" onPress={() => router.push(`${base}/votes` as never)} />
           <Button label="Tensions" kind="secondary" onPress={() => router.push(`${base}/tensions` as never)} />

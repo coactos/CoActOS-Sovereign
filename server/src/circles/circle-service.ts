@@ -67,6 +67,8 @@ export class CircleService {
   readonly #gov: GovernanceService;
   /** Set by the app: what else ends when someone leaves a group (their roles in it). */
   onMemberRemoved: (circleId: string, identityUuid: string, by: string) => Promise<void> = async () => {};
+  /** Set by the app: someone joined a group (its conversation follows). */
+  onMemberAdded: (circleId: string, identityUuid: string, by: string) => Promise<void> = async () => {};
 
   constructor(deps: { db: Db; trust: TrustDb; domain: string; communityKeySecret: string; governance: GovernanceService }) {
     this.#db = deps.db;
@@ -218,6 +220,7 @@ export class CircleService {
       });
     }
     await this.#db.query('INSERT INTO app.circle_members (circle_id, identity_uuid, is_admin) VALUES ($1, $2, $3)', [id, target.identity_uuid, isAdmin]);
+    await this.onMemberAdded(id, target.identity_uuid, m.identityUuid);
     await event(this.#db, id, m.identityUuid, 'member_added', { did: target.did, name: target.display_name, isAdmin });
     return this.get(m, id);
   }

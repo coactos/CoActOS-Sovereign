@@ -5,3 +5,6 @@ export * from './linked-browser.js';
 export * from './governance.js';
 export * from './decisions.js';
 export * from './agreements.js';
+export * from './chat/crypto.js';
+export * from './chat/directory.js';
+export * from './chat/chat-engine.js';

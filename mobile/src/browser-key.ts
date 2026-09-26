@@ -4,7 +4,7 @@
  * the private key. It is linked to a member by their phone; it is not a VTA
  * key and not the CoActOS context key.
  */
-import type { BrowserSigner, LinkStore } from '@coactos/client-core';
+import { newAgreementKeyPair, type AgreementKeyPair, type BrowserSigner, type ChatStore, type LinkStore } from '@coactos/client-core';
 
 const DB = 'coactos-browser';
 const STORE = 'kv';
@@ -41,6 +41,24 @@ export async function browserSigner(): Promise<BrowserSigner> {
     sign: async (data) => new Uint8Array(await crypto.subtle.sign({ name: 'Ed25519' }, privateKey, data as BufferSource)),
   };
 }
+
+/**
+ * This browser's chat key (X25519). Made when linking, so the phone's approval
+ * covers it. Kept in IndexedDB like the rest of the browser's state.
+ */
+export async function chatKeys(create = false): Promise<AgreementKeyPair | null> {
+  const k = await get<AgreementKeyPair>('chatKeys');
+  if (k || !create) return k ?? null;
+  const fresh = newAgreementKeyPair();
+  await put('chatKeys', fresh);
+  return fresh;
+}
+
+/** Chat key state (sender keys made or received) in IndexedDB. */
+export const browserChatStore: ChatStore = {
+  get: async (k) => (await get<string>(`chat:${k}`)) ?? null,
+  set: async (k, v) => { await put(`chat:${k}`, v); },
+};
 
 export const linkStore: LinkStore = {
   get: async () => (await get<{ deviceId: string; did: string }>('link')) ?? null,

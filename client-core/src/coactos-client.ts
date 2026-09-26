@@ -11,8 +11,9 @@ import {
   type AppContextBundle,
   type RotationLogEntry,
 } from '@coactos/vta-core';
-import { CONTEXT_ID, parseCoactosLink, signedStatement, type SignedPurpose } from './protocol.js';
+import { CONTEXT_ID, linkFingerprint, linkNonce, parseCoactosLink, signedStatement, type SignedPurpose } from './protocol.js';
 import { InstanceClient, type CeremonyView, type IdentityPresentation } from './instance-client.js';
+import { ChatEngine, type ChatStore } from './chat/chat-engine.js';
 
 const b64 = (u: Uint8Array) => Buffer.from(u).toString('base64');
 /** Renew the access token this long before it expires. */
@@ -111,13 +112,22 @@ export class CoactosClient {
    * Approve a browser that asked to be linked (coactos://link?… scanned on the
    * phone). Check `fingerprint` matches what the browser shows before calling.
    */
+  /** What the phone shows before approving a browser: its label and the code computed here from its keys. */
+  async linkPreview(instance: string, sessionId: string) {
+    const session = await this.client(instance).linkSession(sessionId);
+    const keys = linkKeys(session);
+    return { ...session, fingerprint: linkFingerprint(primitives.sha256, keys.authKey, keys.chatKey) };
+  }
+
   async approveLink(instance: string, sessionId: string): Promise<{ deviceId: string; label: string; expiresAt: string }> {
     const api = this.client(instance);
     const session = await api.linkSession(sessionId);
     if (session.status !== 'pending') throw new Error(session.status === 'expired' ? 'This link request expired.' : 'This browser is already linked.');
     const bundle = await this.#context();
     const info = await api.info();
-    const nonce = `${sessionId}:${session.fingerprint.replace(/ /g, '')}`;
+    const keys = linkKeys(session);
+    // The approval covers the browser's sign-in key and chat key (full hash), computed here, not taken from the server.
+    const nonce = linkNonce(primitives.sha256, sessionId, keys.authKey, keys.chatKey);
     const signature = this.#sign(bundle, 'link', info.domain, nonce);
     return api.approveLink(await this.accessToken(instance), sessionId, signature);
   }
@@ -165,6 +175,17 @@ export class CoactosClient {
     return ceremony;
   }
 
+  /** This phone's chat engine for an organization: its chat key is the CoActOS context agreement key. */
+  async chatEngine(instance: string, store: ChatStore): Promise<ChatEngine> {
+    const api = this.client(instance);
+    const [bundle, info] = await Promise.all([this.#context(), api.info()]);
+    const { deviceId } = await api.chatMe(await this.accessToken(instance));
+    return new ChatEngine({
+      api, token: () => this.accessToken(instance), store, domain: info.domain,
+      device: { id: deviceId, agreement: { secretKey: bundle.agreementKeyPair.secretKey, publicKey: bundle.agreementKeyPair.publicKey } },
+    });
+  }
+
   /** Sign the version of an agreement that is waiting for this person's signature. */
   async signAgreement(instance: string, agreementId: string) {
     const { ceremonyId } = await this.client(instance).requestAgreementSignature(await this.accessToken(instance), agreementId);
@@ -198,4 +219,11 @@ export class CoactosClient {
   forgetTokens(): void {
     this.#tokens.clear();
   }
+}
+
+function linkKeys(session: { publicKey: string; chatAgreementKey: string | null }) {
+  return {
+    authKey: new Uint8Array(Buffer.from(session.publicKey, 'base64')),
+    chatKey: session.chatAgreementKey ? new Uint8Array(Buffer.from(session.chatAgreementKey, 'base64')) : null,
+  };
 }

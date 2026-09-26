@@ -78,7 +78,7 @@ export interface RunningInstance {
 }
 
 /** A real instance listening on 127.0.0.1 (so device code talks to it over HTTP). */
-export async function startInstance(domain = 'org.example.com', opts: { authRequestsPerMinute?: number; webDir?: string } = {}): Promise<RunningInstance> {
+export async function startInstance(domain = 'org.example.com', opts: { authRequestsPerMinute?: number; webDir?: string; push?: import('../src/chat/chat-service.ts').PushSender } = {}): Promise<RunningInstance> {
   const env = await createTestEnv();
   const port = await freePort();
   const url = `http://127.0.0.1:${port}`;
