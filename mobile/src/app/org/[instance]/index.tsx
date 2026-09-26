@@ -170,6 +170,7 @@ export default function OrgHome() {
           <Button label="Rules" kind="secondary" onPress={() => router.push(`${base}/rules` as never)} />
           <Button label="Metrics" kind="secondary" onPress={() => router.push(`${base}/metrics` as never)} />
           {me?.isOrgAdmin ? <Button label="AI assistant" kind="secondary" onPress={() => router.push(`${base}/ai-settings` as never)} /> : null}
+          {me?.isOrgAdmin ? <Button label="Audit log" kind="secondary" onPress={() => router.push(`${base}/audit` as never)} /> : null}
         </>
       )}
       {me?.can['org.invite'] ? (

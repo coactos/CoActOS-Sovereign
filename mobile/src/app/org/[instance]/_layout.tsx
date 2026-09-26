@@ -58,7 +58,7 @@ function Sidebar({ instance }: { instance: string }) {
     ['People you know', `${base}/connect`],
     ['Rules', `${base}/rules`],
     ['Metrics', `${base}/metrics`],
-    ...(me?.isOrgAdmin ? [['AI assistant', `${base}/ai-settings`] as [string, string]] : []),
+    ...(me?.isOrgAdmin ? [['AI assistant', `${base}/ai-settings`] as [string, string], ['Audit log', `${base}/audit`] as [string, string]] : []),
     ['This browser', `${base}/devices`],
   ];
   const active = (href: string) => (href === base ? pathname === base : pathname.startsWith(href));

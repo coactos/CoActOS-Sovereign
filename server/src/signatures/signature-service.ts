@@ -127,6 +127,16 @@ export class SignatureService {
     };
   }
 
+  /** A ceremony, for someone involved in it: a signer, whoever started it, or an org admin. */
+  async viewFor(m: AuthedMember, id: string): Promise<CeremonyView> {
+    const c = await this.#ceremony(id);
+    const involved = m.isOrgAdmin || c.created_by === m.identityUuid || Boolean((await this.#db.query(
+      'SELECT 1 FROM app.ceremony_signers WHERE ceremony_id = $1 AND identity_uuid = $2', [id, m.identityUuid],
+    )).rowCount);
+    if (!involved) throw new IdentityError('No such signing request.', 404);
+    return this.view(id);
+  }
+
   async view(id: string): Promise<CeremonyView> {
     const c = await this.#ceremony(id);
     const rows = (await this.#db.query(

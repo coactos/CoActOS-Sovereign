@@ -7,7 +7,7 @@ import QRCode from 'qrcode';
 import type { Db } from './db/pg.js';
 import type { TrustDb } from './trust/trust-db.js';
 import { SetupError, SetupService } from './setup/setup-service.js';
-import { configuredPage, setupPage } from './setup/setup-page.js';
+import { configuredPage, setupPage, SETUP_SCRIPT_HASH } from './setup/setup-page.js';
 import { MemberService, type AuthedMember } from './identity/member-service.js';
 import { DeviceService } from './identity/device-service.js';
 import { CircleService } from './circles/circle-service.js';
@@ -29,6 +29,7 @@ import { AiService } from './ai/ai-service.js';
 import { DecisionAssistant } from './ai/decision-assistant.js';
 import { ConversationService } from './ai/conversations.js';
 import { RelationshipService } from './relationships/relationship-service.js';
+import { AuditLog } from './audit/audit-log.js';
 import { IdentityError, storedLog } from './identity/member-identity.js';
 import { RateLimiter } from './rate-limit.js';
 import { readSecret } from './secrets.js';
@@ -58,11 +59,20 @@ export interface AppDeps {
   webDir?: string;
   /** Where content-free push notifications go (default: Expo's push service). */
   push?: PushSender;
+  /** Per-IP limit on API requests per minute (default 600), and per-member limit on changes (default 120). */
+  requestsPerMinute?: number;
+  writesPerMinute?: number;
+  /**
+   * Which proxies may set X-Forwarded-For (default: loopback and private networks,
+   * i.e. the stack's own Caddy). A public address never can, so clients cannot
+   * spoof their IP to get around rate limits.
+   */
+  trustProxy?: string;
 }
 
 export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
-  // trustProxy: the instance always sits behind the stack's Caddy.
-  const app = Fastify({ logger: deps.logger ?? false, trustProxy: true, bodyLimit: 256 * 1024 });
+  // The instance sits behind the stack's Caddy; only it (a private address) may set the client IP.
+  const app = Fastify({ logger: deps.logger ?? false, trustProxy: deps.trustProxy ?? 'loopback, linklocal, uniquelocal', bodyLimit: 256 * 1024 });
   const setup = new SetupService(deps);
   const devices = new DeviceService({ db: deps.db, domain: deps.domain, publicUrl: deps.publicUrl });
   const governance = new GovernanceService({ db: deps.db });
@@ -121,16 +131,48 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   decisions.setFinalizeGuard((m, id) => assistant.finalizeGuard(m, id));
   const conversations = new ConversationService({ db: deps.db, ai, governance, purpose });
   const relationships = new RelationshipService({ db: deps.db, trust: deps.trust.ds, notifications, domain: deps.domain, publicUrl: deps.publicUrl });
-  app.addHook('onClose', async () => clearInterval(reminderTimer));
+  const audit = new AuditLog({ db: deps.db });
+  const pruneTimer = setInterval(() => { void audit.prune().catch((err) => app.log.error(err)); }, 6 * 3_600_000);
+  pruneTimer.unref();
+  app.addHook('onClose', async () => { clearInterval(reminderTimer); clearInterval(pruneTimer); });
+  // Audit: changes and sign-in attempts, after the response (bodies are never stored).
+  app.addHook('onResponse', async (req, reply) => {
+    const member = (req as { member?: AuthedMember }).member;
+    const route = req.routeOptions?.url;
+    if (!audit.wants(req.method, route, Boolean(member))) return;
+    const params = { ...(req.params ?? {}) } as Record<string, unknown>;
+    let identityUuid = member?.identityUuid ?? null;
+    const did = (req as { auditDid?: unknown }).auditDid;
+    if (!identityUuid && typeof did === 'string') {
+      if (reply.statusCode < 400) {
+        identityUuid = (await deps.db.query('SELECT identity_uuid FROM app.members WHERE did = $1', [did]).catch(() => null))?.rows[0]?.identity_uuid ?? null;
+      } else {
+        params.claimedDid = did.slice(0, 120);
+      }
+    }
+    await audit.record({
+      identityUuid, deviceId: member?.deviceId ?? null, ip: req.ip, method: req.method, route, params, status: reply.statusCode,
+    }).catch((err) => app.log.error(err));
+  });
   // Per-IP limits on unauthenticated endpoints that do crypto or DB work.
   const authLimiter = new RateLimiter(deps.authRequestsPerMinute ?? 120, 60_000);
   const lookupLimiter = new RateLimiter(20, 60_000);
+  const setupLimiter = new RateLimiter(10, 60_000);
+  const apiLimiter = new RateLimiter(deps.requestsPerMinute ?? 600, 60_000);
+  const writeLimiter = new RateLimiter(deps.writesPerMinute ?? 120, 60_000);
   const limit = (limiter: RateLimiter) => async (req: { ip: string }) => {
     if (!limiter.take(req.ip)) throw new IdentityError('Too many requests. Wait a minute and try again.', 429);
   };
-  const requireMember = async (req: { headers: { authorization?: string }; member?: AuthedMember }) => {
+  const requireMember = async (req: { method: string; headers: { authorization?: string }; member?: AuthedMember }) => {
     req.member = await members.authenticate(req.headers.authorization);
+    if (req.method !== 'GET' && !writeLimiter.take(req.member.identityUuid)) {
+      throw new IdentityError('You are making changes very quickly. Wait a minute and try again.', 429);
+    }
   };
+  // Every API call counts toward a per-IP limit (long polls included: one per 25 s).
+  app.addHook('onRequest', async (req) => {
+    if (req.url.startsWith('/api/') && !apiLimiter.take(req.ip)) throw new IdentityError('Too many requests. Wait a minute and try again.', 429);
+  });
 
   app.setErrorHandler((err: Error & { statusCode?: number }, _req, reply) => {
     if (err instanceof SetupError) return reply.status(err.status).send({ error: err.message });
@@ -140,10 +182,22 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     return reply.status(500).send({ error: 'Internal error' });
   });
 
+  const https = deps.publicUrl.startsWith('https://');
   app.addHook('onSend', async (_req, reply) => {
     reply.header('x-content-type-options', 'nosniff');
     reply.header('referrer-policy', 'no-referrer');
     reply.header('x-frame-options', 'DENY');
+    reply.header('cross-origin-opener-policy', 'same-origin');
+    reply.header('permissions-policy', 'camera=(self), microphone=(), geolocation=(), payment=(), usb=()');
+    if (https) reply.header('strict-transport-security', 'max-age=31536000');
+    // Pages: only this instance's own scripts (the setup page's one inline script by hash);
+    // styles inline (react-native-web); data from this instance only; never framed.
+    if (String(reply.getHeader('content-type') ?? '').startsWith('text/html')) {
+      reply.header('content-security-policy', [
+        "default-src 'self'", `script-src 'self' ${SETUP_SCRIPT_HASH}`, "style-src 'self' 'unsafe-inline'", "img-src 'self' data: blob:",
+        "connect-src 'self'", "font-src 'self' data:", "object-src 'none'", "base-uri 'none'", "form-action 'self'", "frame-ancestors 'none'",
+      ].join('; '));
+    }
   });
 
   app.get('/healthz', { logLevel: 'warn' }, async () => {
@@ -201,27 +255,33 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     return reply.type('text/html').header('cache-control', 'no-store').send(setupPage(deps.domain));
   });
 
-  app.post<{ Body: { setupCode?: string; orgName?: string } }>('/setup/start', async (req) => {
+  app.post<{ Body: { setupCode?: string; orgName?: string } }>('/setup/start', { preHandler: limit(setupLimiter) }, async (req) => {
     const { token, enrollUrl, expiresAt } = await setup.start(req.body?.setupCode, req.body?.orgName);
     const qrSvg = await QRCode.toString(enrollUrl, { type: 'svg', errorCorrectionLevel: 'M', margin: 1 });
     return { token, enrollUrl, expiresAt, qrSvg };
   });
 
-  app.get<{ Querystring: { token?: string } }>('/setup/status', async (req) => setup.status(req.query.token));
+  app.get<{ Querystring: { token?: string } }>('/setup/status', { preHandler: limit(authLimiter) }, async (req) => setup.status(req.query.token));
 
   // Device-facing endpoints.
-  app.get<{ Querystring: { token?: string } }>(`${API}/setup/challenge`, async (req) => setup.challenge(req.query.token));
-  app.post<{ Body: Record<string, unknown> }>(`${API}/setup/enroll`, async (req) => setup.enroll(req.body ?? {}));
+  app.get<{ Querystring: { token?: string } }>(`${API}/setup/challenge`, { preHandler: limit(authLimiter) }, async (req) => setup.challenge(req.query.token));
+  app.post<{ Body: Record<string, unknown> }>(`${API}/setup/enroll`, { preHandler: limit(authLimiter) }, async (req) => setup.enroll(req.body ?? {}));
 
   // ── joining & sign-in ───────────────────────────────────────────────────
   app.post<{ Body: { did?: string } }>(`${API}/auth/challenge`, { preHandler: limit(authLimiter) }, async (req) =>
     members.challenge(req.body?.did));
-  app.post<{ Body: Record<string, unknown> }>(`${API}/auth/login`, { preHandler: limit(authLimiter) }, async (req) =>
-    members.login(req.body ?? {}));
+  app.post<{ Body: Record<string, unknown> }>(`${API}/auth/login`, { preHandler: limit(authLimiter) }, async (req) => {
+    // For the audit log: who signed in (verified on success), or who the attempt claimed to be.
+    (req as { auditDid?: unknown }).auditDid = req.body?.did;
+    return members.login(req.body ?? {});
+  });
   app.get<{ Querystring: { token?: string } }>(`${API}/invites/info`, { preHandler: limit(authLimiter) }, async (req) =>
     members.inviteInfo(req.query.token));
-  app.post<{ Body: Record<string, unknown> }>(`${API}/join`, { preHandler: limit(authLimiter) }, async (req) =>
-    members.join(req.body ?? {}));
+  app.post<{ Body: Record<string, unknown> }>(`${API}/join`, { preHandler: limit(authLimiter) }, async (req) => {
+    const joined = await members.join(req.body ?? {});
+    (req as { auditDid?: unknown }).auditDid = joined.did;
+    return joined;
+  });
 
   // ── members (signed in) ─────────────────────────────────────────────────
   app.get(`${API}/me`, { preHandler: requireMember }, async (req) => members.me(req.member!));
@@ -375,6 +435,9 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.post<Id>(`${API}/decisions/:id/final-review`, auth, async (req) => assistant.requestFinalReview(req.member!, req.params.id));
   app.post<Id & Body>(`${API}/decisions/:id/final-review/respond`, auth, async (req) => assistant.respondFinalReview(req.member!, req.params.id, req.body ?? {}));
 
+  app.get<{ Querystring: { before?: string; did?: string; failures?: string } }>(`${API}/audit`, auth, async (req) =>
+    audit.list(req.member!, { before: req.query.before, did: req.query.did, failures: req.query.failures === '1' }));
+
   // ── peer relationships (relayed ceremony; the credentials live on phones) ─
   app.post<Body>(`${API}/relationships`, auth, async (req) => relationships.create(req.member!, req.body ?? {}));
   app.post<Body>(`${API}/relationships/join`, auth, async (req) => relationships.join(req.member!, req.body ?? {}));
@@ -421,7 +484,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
 
   // Signing ceremonies: what waits for the member's signature, and signing it (on their phone).
   app.get(`${API}/me/signature-requests`, { preHandler: requireMember }, async (req) => signatures.pendingFor(req.member!));
-  app.get<Id>(`${API}/signature-ceremonies/:id`, { preHandler: requireMember }, async (req) => signatures.view(req.params.id));
+  app.get<Id>(`${API}/signature-ceremonies/:id`, { preHandler: requireMember }, async (req) => signatures.viewFor(req.member!, req.params.id));
   app.post<Id>(`${API}/signature-ceremonies/:id/request`, { preHandler: requireMember }, async (req) => signatures.request(req.member!, req.params.id));
   app.post<Id & { Body: { vc?: unknown } }>(`${API}/signature-ceremonies/:id/sign`, { preHandler: requireMember }, async (req) =>
     signatures.sign(req.member!, req.params.id, req.body?.vc));

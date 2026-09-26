@@ -1,0 +1,90 @@
+/** Organization admins: the audit log — changes made and sign-in attempts, newest first. */
+import { useState } from 'react';
+import { Text, View } from 'react-native';
+import { useRouter } from 'expo-router';
+import type { AuditEntry } from '@coactos/client-core';
+import { useLoad } from '../../../use-load';
+import { Badge, Body, Button, ErrorText, Screen, Segmented, useTheme } from '../../../ui';
+
+/** Plain words for the routes people will see most (anything else shows its route). */
+const WORDS: Array<[RegExp, string]> = [
+  [/^POST \/api\/v1\/auth\/login$/, 'Signed in'],
+  [/^POST \/api\/v1\/join$/, 'Joined the organization'],
+  [/^POST \/setup\/start$/, 'Tried the setup code'],
+  [/^POST \/api\/v1\/setup\/enroll$/, 'Set up the organization'],
+  [/^POST \/api\/v1\/link\/sessions$/, 'A browser asked to be linked'],
+  [/^POST \/api\/v1\/link\/sessions\/:id\/approve$/, 'Linked a browser'],
+  [/^POST \/api\/v1\/devices\/:id\/revoke$/, 'Signed out a browser'],
+  [/^POST \/api\/v1\/invites$/, 'Created an invitation'],
+  [/^PATCH \/api\/v1\/me$/, 'Changed their name'],
+  [/governance\/rules\/:action$/, 'Changed a governance rule'],
+  [/^POST \/api\/v1\/circles$/, 'Created a group'],
+  [/^PATCH \/api\/v1\/circles\/:id$/, 'Edited a group'],
+  [/circles\/:id\/members(\/remove)?$/, 'Changed group members'],
+  [/circles\/:id\/admins$/, 'Changed group admins'],
+  [/circles\/:id\/formalize$/, 'Made a group formal'],
+  [/\/roles/, 'Changed roles'],
+  [/\/role-/, 'Answered about a role'],
+  [/\/agreements/, 'Worked on an agreement'],
+  [/\/decisions/, 'Worked on a decision'],
+  [/\/votes/, 'Worked on a vote'],
+  [/\/tensions/, 'Worked on a tension'],
+  [/\/meeting/, 'Worked on a meeting'],
+  [/\/signature-ceremonies\/:id\/sign$/, 'Signed something'],
+  [/\/purpose$/, 'Changed the purpose'],
+  [/\/ai\/providers/, 'Changed AI providers'],
+  [/\/ai\/conversations/, 'Used the AI assistant'],
+  [/\/relationships/, 'Confirmed knowing someone'],
+  [/\/calendar\/feed$/, 'Changed their calendar feed'],
+  [/\/chat\//, 'Changed a conversation'],
+];
+
+const describe = (e: AuditEntry) => {
+  const key = `${e.method} ${e.route}`;
+  const word = WORDS.find(([r]) => r.test(key))?.[1];
+  return word ?? key;
+};
+
+export default function Audit() {
+  const t = useTheme();
+  const router = useRouter();
+  const [filter, setFilter] = useState<'all' | 'failures'>('all');
+  const [more, setMore] = useState<AuditEntry[]>([]);
+  const { data, error, session } = useLoad(async (s, tok) => {
+    setMore([]);
+    return s.api.auditLog(tok, { failures: filter === 'failures' });
+  }, [filter]);
+  const entries = [...(data?.entries ?? []), ...more];
+  const loadMore = async () => {
+    if (!session || !entries.length) return;
+    const r = await session.api.auditLog(await session.token(), { before: entries.at(-1)!.id, failures: filter === 'failures' });
+    setMore([...more, ...r.entries]);
+  };
+
+  return (
+    <Screen title="Audit log" onBack={() => router.back()}>
+      <Body muted style={{ fontSize: 13 }}>
+        Changes made in this organization and sign-in attempts, kept for a year. It records who, when, from which address and what kind of change,
+        never the content (messages, proposals and the like are not in it).
+      </Body>
+      <Segmented label="Show" value={filter} onChange={setFilter} options={[['all', 'Everything'], ['failures', 'Refused or failed']]} />
+      <ErrorText error={error} />
+      {entries.map((e) => (
+        <View key={e.id} style={{ paddingVertical: 6, borderBottomWidth: 0.5, borderColor: t.border }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+            <Text style={{ color: t.fg, flex: 1, fontSize: 14 }}>
+              <Text style={{ fontWeight: '600' }}>{e.who?.displayName ?? 'Someone not signed in'}</Text> · {describe(e)}
+            </Text>
+            {e.status >= 400 ? <Badge label={e.status === 403 ? 'Not allowed' : e.status === 429 ? 'Too many' : `Failed ${e.status}`} tone="danger" /> : null}
+          </View>
+          <Text style={{ color: t.muted, fontSize: 12 }}>
+            {new Date(e.at).toLocaleString()} · {e.ip}{e.viaBrowser ? ' · linked browser' : ''}
+            {Object.keys(e.params).length ? ` · ${Object.entries(e.params).map(([k, v]) => `${k} ${v}`).join(', ')}` : ''}
+          </Text>
+        </View>
+      ))}
+      {data && !entries.length ? <Body muted>Nothing yet.</Body> : null}
+      {entries.length && entries.length % 100 === 0 ? <Button label="Older" kind="link" onPress={() => void loadMore()} /> : null}
+    </Screen>
+  );
+}

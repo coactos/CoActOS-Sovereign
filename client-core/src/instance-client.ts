@@ -365,6 +365,11 @@ export interface ConnectionSession {
   expiresAt: string; createdAt: string;
 }
 
+export interface AuditEntry {
+  id: number; at: string; who: Person | null; viaBrowser: boolean; ip: string;
+  method: string; route: string; params: Record<string, string>; status: number;
+}
+
 export interface LiveUpdate {
   latestSeq: number;
   latestNotification: number;
@@ -876,6 +881,15 @@ export class InstanceClient {
   }
   declineConnection(token: string, id: string) {
     return this.#call<{ session: ConnectionSession }>('POST', `/api/v1/relationships/${encodeURIComponent(id)}/decline`, { token, body: {} });
+  }
+
+  /** Organization admins: changes and sign-in attempts, newest first (100 at a time). */
+  auditLog(token: string, opts: { before?: number; did?: string; failures?: boolean } = {}) {
+    const q = new URLSearchParams();
+    if (opts.before) q.set('before', String(opts.before));
+    if (opts.did) q.set('did', opts.did);
+    if (opts.failures) q.set('failures', '1');
+    return this.#call<{ entries: AuditEntry[] }>('GET', `/api/v1/audit${q.size ? `?${q}` : ''}`, { token });
   }
 
   // ── meetings ────────────────────────────────────────────────────────────

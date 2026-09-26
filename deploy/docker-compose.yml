@@ -53,6 +53,10 @@ services:
     volumes:
       - appdata:/data
       - secrets:/secrets
+    # Lets the optional AI assistant reach a model server (e.g. Ollama) on this host
+    # as http://host.docker.internal:11434/v1 (Docker Desktop has it built in).
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     depends_on:
       init:
         condition: service_completed_successfully

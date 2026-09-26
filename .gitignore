@@ -10,3 +10,6 @@ dist/
 .DS_Store
 ios/
 android/
+
+# Instance backups hold the organization's secrets: never commit them.
+deploy/backups/

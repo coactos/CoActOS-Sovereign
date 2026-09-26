@@ -4,6 +4,8 @@
  * vLLM, llama.cpp server, …) for local models.
  */
 import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from 'node:crypto';
+import { lookup } from 'node:dns/promises';
+import { isIP } from 'node:net';
 
 export type ProviderKind = 'anthropic' | 'openai' | 'openai-compatible';
 export const PROVIDER_KINDS: readonly ProviderKind[] = ['anthropic', 'openai', 'openai-compatible'];
@@ -59,19 +61,20 @@ const TIMEOUT_MS = 180_000;
 export async function complete(p: ProviderConfig, req: CompletionRequest, timeoutMs = TIMEOUT_MS): Promise<CompletionResult> {
   const base = (p.baseUrl || DEFAULT_BASE[p.kind] || '').replace(/\/+$/, '');
   if (!base) throw new ProviderError('No server address set for this provider.');
+  await refuseLinkLocal(base);
   const signal = AbortSignal.timeout(timeoutMs);
   const messages: ChatMessage[] = req.messages ?? [{ role: 'user', content: req.prompt ?? '' }];
   let res: Response;
   try {
     if (p.kind === 'anthropic') {
       res = await fetch(`${base}/v1/messages`, {
-        method: 'POST', signal,
+        method: 'POST', signal, redirect: 'error',
         headers: { 'content-type': 'application/json', 'anthropic-version': '2023-06-01', ...(p.apiKey ? { 'x-api-key': p.apiKey } : {}) },
         body: JSON.stringify({ model: p.model, max_tokens: req.maxTokens, system: req.system, messages }),
       });
     } else {
       const send = (jsonMode: boolean) => fetch(`${base}/chat/completions`, {
-        method: 'POST', signal,
+        method: 'POST', signal, redirect: 'error',
         headers: { 'content-type': 'application/json', ...(p.apiKey ? { authorization: `Bearer ${p.apiKey}` } : {}) },
         body: JSON.stringify({
           model: p.model, max_tokens: req.maxTokens,
@@ -103,6 +106,22 @@ export async function complete(p: ProviderConfig, req: CompletionRequest, timeou
     text: body.choices?.[0]?.message?.content ?? '',
     inputTokens: body.usage?.prompt_tokens ?? 0, outputTokens: body.usage?.completion_tokens ?? 0,
   };
+}
+
+/**
+ * Providers may be local (loopback, private networks: e.g. Ollama next to the
+ * instance), but never link-local addresses such as cloud metadata services
+ * (169.254.169.254), which an admin-set address must not be able to reach.
+ */
+export async function refuseLinkLocal(base: string): Promise<void> {
+  const host = new URL(base).hostname.replace(/^\[|\]$/g, '');
+  const addresses = isIP(host) ? [host] : (await lookup(host, { all: true }).catch(() => [])).map((a) => a.address);
+  for (const a of addresses) {
+    const v4 = a.startsWith('::ffff:') ? a.slice(7) : a;
+    if (/^169\.254\./.test(v4) || /^fe[89ab][0-9a-f]:/i.test(a) || v4 === '0.0.0.0' || a === '::') {
+      throw new ProviderError('That address is not allowed for an AI provider.');
+    }
+  }
 }
 
 /** The first JSON object in a model's answer (models sometimes wrap it in prose or a code fence). */

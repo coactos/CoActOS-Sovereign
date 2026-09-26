@@ -1,4 +1,5 @@
 /** The operator-facing setup page (static HTML + a little JS; no build step). */
+import { createHash } from 'node:crypto';
 
 const esc = (s: string) =>
   s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
@@ -18,6 +19,26 @@ const STYLE = `
   .qr { background:#fff; border-radius:8px; padding:12px; max-width:280px; margin:16px auto; } .qr svg { display:block; width:100%; height:auto; }
   code { word-break:break-all; font-size:12px; color:var(--muted); } ol { padding-left:20px; }
 `;
+
+/** The setup page's only script, allowed by its hash in the Content-Security-Policy. */
+const SETUP_SCRIPT = `const $ = (id) => document.getElementById(id);
+$('start').addEventListener('submit', async (e) => {
+  e.preventDefault(); $('err').textContent = '';
+  const r = await fetch('/setup/start', { method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ setupCode: $('code').value, orgName: $('org').value }) });
+  const j = await r.json();
+  if (!r.ok) { $('err').textContent = j.error || 'Something went wrong.'; return; }
+  $('step1').hidden = true; $('step2').hidden = false;
+  $('qr').innerHTML = j.qrSvg; $('link').textContent = j.enrollUrl;
+  const poll = setInterval(async () => {
+    const s = await (await fetch('/setup/status?token=' + encodeURIComponent(j.token))).json();
+    if (s.completed) { clearInterval(poll); $('step2').hidden = true; $('done').hidden = false;
+      $('doneMsg').textContent = s.orgName + ' is set up. You can close this page.'; }
+    else if (s.expired) { clearInterval(poll); $('waiting').textContent = 'This code expired. Reload the page to start again.'; }
+  }, 2000);
+});
+`;
+export const SETUP_SCRIPT_HASH = `'sha256-${createHash('sha256').update(SETUP_SCRIPT).digest('base64')}'`;
 
 function page(title: string, body: string): string {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
@@ -52,24 +73,7 @@ export function setupPage(domain: string): string {
   <p id="waiting" style="text-align:center;color:var(--muted)">Waiting for your phone…</p>
 </div>
 <div class="card" id="done" hidden><p class="ok" id="doneMsg"></p></div>
-<script>
-const $ = (id) => document.getElementById(id);
-$('start').addEventListener('submit', async (e) => {
-  e.preventDefault(); $('err').textContent = '';
-  const r = await fetch('/setup/start', { method: 'POST', headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ setupCode: $('code').value, orgName: $('org').value }) });
-  const j = await r.json();
-  if (!r.ok) { $('err').textContent = j.error || 'Something went wrong.'; return; }
-  $('step1').hidden = true; $('step2').hidden = false;
-  $('qr').innerHTML = j.qrSvg; $('link').textContent = j.enrollUrl;
-  const poll = setInterval(async () => {
-    const s = await (await fetch('/setup/status?token=' + encodeURIComponent(j.token))).json();
-    if (s.completed) { clearInterval(poll); $('step2').hidden = true; $('done').hidden = false;
-      $('doneMsg').textContent = s.orgName + ' is set up. You can close this page.'; }
-    else if (s.expired) { clearInterval(poll); $('waiting').textContent = 'This code expired. Reload the page to start again.'; }
-  }, 2000);
-});
-</script>`);
+<script>${SETUP_SCRIPT}</script>`);
 }
 
 export function configuredPage(orgName: string): string {

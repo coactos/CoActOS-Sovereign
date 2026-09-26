@@ -4,6 +4,9 @@
  *   start          run the server (default)
  *   init-secrets   create any missing generated secrets, then exit
  *                  (the compose stack's one-shot `init` service)
+ *   backup-trust <file>
+ *                  write a consistent copy of the instance trust DB (safe while
+ *                  the server runs; used by deploy/backup.sh)
  */
 import { loadConfig, trustDbPath } from './config.js';
 import { destroySetupCode, initSecrets, readOptionalSecret, readSecret } from './secrets.js';
@@ -17,6 +20,17 @@ async function main(command: string): Promise<void> {
     const secretsDir = process.env.COACTOS_SECRETS_DIR ?? '/secrets';
     const created = initSecrets(secretsDir);
     console.log(created.length ? `[init] created secrets: ${created.join(', ')}` : '[init] secrets already present');
+    return;
+  }
+
+  if (command === 'backup-trust') {
+    const dest = process.argv[3];
+    if (!dest) throw new Error('usage: backup-trust <file>');
+    const { DatabaseSync } = await import('node:sqlite');
+    const src = new DatabaseSync(trustDbPath(loadConfig()), { readOnly: true });
+    src.exec(`VACUUM INTO '${dest.replace(/'/g, "''")}'`);
+    src.close();
+    console.log(`[backup] trust DB copied to ${dest}`);
     return;
   }
 

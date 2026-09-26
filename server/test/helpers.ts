@@ -78,11 +78,12 @@ export interface RunningInstance {
 }
 
 /** A real instance listening on 127.0.0.1 (so device code talks to it over HTTP). */
-export async function startInstance(domain = 'org.example.com', opts: { authRequestsPerMinute?: number; webDir?: string; push?: import('../src/chat/chat-service.ts').PushSender } = {}): Promise<RunningInstance> {
+export async function startInstance(domain = 'org.example.com', opts: { authRequestsPerMinute?: number; requestsPerMinute?: number; writesPerMinute?: number; webDir?: string; push?: import('../src/chat/chat-service.ts').PushSender } = {}): Promise<RunningInstance> {
   const env = await createTestEnv();
   const port = await freePort();
   const url = `http://127.0.0.1:${port}`;
-  const app = await buildApp({ db: env.db, trust: env.trust, secretsDir: env.secretsDir, domain, publicUrl: url, ...opts });
+  // Tests make many calls quickly from one address; the per-IP and per-member limits have their own test.
+  const app = await buildApp({ db: env.db, trust: env.trust, secretsDir: env.secretsDir, domain, publicUrl: url, requestsPerMinute: 100_000, writesPerMinute: 100_000, ...opts });
   await app.listen({ host: '127.0.0.1', port });
   return {
     env, app, url, domain,
