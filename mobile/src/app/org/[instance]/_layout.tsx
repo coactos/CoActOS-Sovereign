@@ -55,6 +55,7 @@ function Sidebar({ instance }: { instance: string }) {
     ['Teams & projects', `${base}/groups`],
     ['Roles', `${base}/roles`],
     ['Members', `${base}/members`],
+    ['People you know', `${base}/connect`],
     ['Rules', `${base}/rules`],
     ['Metrics', `${base}/metrics`],
     ...(me?.isOrgAdmin ? [['AI assistant', `${base}/ai-settings`] as [string, string]] : []),

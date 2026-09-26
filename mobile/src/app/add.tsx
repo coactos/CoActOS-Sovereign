@@ -3,6 +3,7 @@
  *   setup → become an organization's founding admin
  *   join  → join by invitation
  *   link  → approve a computer's browser to sign in as you
+ *   connect → someone's in-person code: confirm you know each other
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
@@ -40,6 +41,13 @@ export default function Add() {
     try {
       const link = parseCoactosLink(value);
       const d = await getDevice();
+      if (link.kind === 'connect') {
+        const known = (await d.instances.list()).some((x) => x.url === link.instance);
+        if (!known) throw new Error('That code is from an organization this phone is not part of.');
+        const { instance, session } = await d.client.joinConnection(value);
+        router.replace(`/org/${orgParam(instance)}/connection/${session.id}` as never);
+        return;
+      }
       const api = d.client.client(link.instance);
       if (link.kind === 'link') {
         // The code is computed here from the browser's keys, so the instance cannot fake a match.

@@ -20,6 +20,7 @@ export type NotificationKind =
   | 'group.added'
   | 'purpose.changed'
   | 'decision.final_review' | 'decision.final_review_done'
+  | 'relationship.requested' | 'relationship.accepted' | 'relationship.completed'
   | 'meeting.invited' | 'meeting.changed' | 'meeting.cancelled' | 'meeting.reminder' | 'meeting.rsvp' | 'meeting.minutes';
 
 export interface NewNotification {

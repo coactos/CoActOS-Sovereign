@@ -351,6 +351,20 @@ export interface AssistantView {
   finalReview: FinalReview | null;
 }
 
+// ── peer relationships ─────────────────────────────────────────────────────
+
+export interface ConnectionSession {
+  id: string; method: 'in_person' | 'relayed';
+  status: 'open' | 'paired' | 'requested' | 'accepted' | 'completed' | 'declined' | 'cancelled' | 'expired';
+  instance: string; nonce: string; you: 'initiator' | 'responder';
+  me: Person; peer: Person | null;
+  request: { message: Record<string, any>; signature: string } | null;
+  accept: { message: Record<string, any>; signature: string } | null;
+  peerVrc: Record<string, any> | null;
+  youUploaded: boolean; youReceived: boolean;
+  expiresAt: string; createdAt: string;
+}
+
 export interface LiveUpdate {
   latestSeq: number;
   latestNotification: number;
@@ -835,6 +849,33 @@ export class InstanceClient {
   }
   askDecisionAssistant(token: string, decisionId: string, kind: AnalysisKind) {
     return this.#call<AssistantView>('POST', `/api/v1/decisions/${encodeURIComponent(decisionId)}/assistant`, { token, body: { kind } });
+  }
+
+  // ── peer relationships (the ceremony relay; credentials stay on phones) ─
+
+  createConnection(token: string, did?: string) {
+    return this.#call<{ session: ConnectionSession; link: string | null }>('POST', '/api/v1/relationships', { token, body: did ? { did } : {} });
+  }
+  joinConnection(token: string, code: string) {
+    return this.#call<{ session: ConnectionSession }>('POST', '/api/v1/relationships/join', { token, body: { token: code } });
+  }
+  connection(token: string, id: string) {
+    return this.#call<{ session: ConnectionSession }>('GET', `/api/v1/relationships/${encodeURIComponent(id)}`, { token });
+  }
+  pendingConnections(token: string) {
+    return this.#call<{ sessions: ConnectionSession[] }>('GET', '/api/v1/relationships/pending', { token });
+  }
+  connectionStep(token: string, id: string, step: 'request' | 'accept', signed: unknown) {
+    return this.#call<{ session: ConnectionSession }>('POST', `/api/v1/relationships/${encodeURIComponent(id)}/${step}`, { token, body: { signed } });
+  }
+  uploadConnectionVrc(token: string, id: string, vc: unknown) {
+    return this.#call<{ session: ConnectionSession }>('POST', `/api/v1/relationships/${encodeURIComponent(id)}/vrc`, { token, body: { vc } });
+  }
+  connectionReceived(token: string, id: string) {
+    return this.#call<{ session: ConnectionSession }>('POST', `/api/v1/relationships/${encodeURIComponent(id)}/received`, { token, body: {} });
+  }
+  declineConnection(token: string, id: string) {
+    return this.#call<{ session: ConnectionSession }>('POST', `/api/v1/relationships/${encodeURIComponent(id)}/decline`, { token, body: {} });
   }
 
   // ── meetings ────────────────────────────────────────────────────────────

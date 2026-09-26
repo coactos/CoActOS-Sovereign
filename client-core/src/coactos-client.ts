@@ -6,13 +6,15 @@
 import {
   decodeRotationLogEntry,
   encodeRotationLogEntry,
+  handshakeDigest,
   primitives,
   type AgentHost,
+  type HandshakeMessage,
   type AppContextBundle,
   type RotationLogEntry,
 } from '@coactos/vta-core';
 import { CONTEXT_ID, linkFingerprint, linkNonce, parseCoactosLink, signedStatement, type SignedPurpose } from './protocol.js';
-import { InstanceClient, type CeremonyView, type IdentityPresentation } from './instance-client.js';
+import { InstanceClient, type CeremonyView, type ConnectionSession, type IdentityPresentation } from './instance-client.js';
 import { ChatEngine, type ChatStore } from './chat/chat-engine.js';
 
 const b64 = (u: Uint8Array) => Buffer.from(u).toString('base64');
@@ -203,6 +205,97 @@ export class CoactosClient {
       kept++;
     }
     return kept;
+  }
+
+  // ── peer relationships (plan Phase 11, divergence D17) ──────────────────
+
+  /** Show a code for someone standing with you to scan. */
+  async startInPersonConnection(instance: string) {
+    return this.client(instance).createConnection(await this.accessToken(instance));
+  }
+
+  /** "We know each other", to a member you are not with: signs your side right away. */
+  async connectWith(instance: string, did: string): Promise<ConnectionSession> {
+    const { session } = await this.client(instance).createConnection(await this.accessToken(instance), did);
+    return this.confirmConnection(instance, session.id);
+  }
+
+  /** You scanned someone's connection code. */
+  async joinConnection(rawLink: string): Promise<{ instance: string; session: ConnectionSession }> {
+    const link = parseCoactosLink(rawLink);
+    if (link.kind !== 'connect') throw new Error('That is not a connection code.');
+    const { session } = await this.client(link.instance).joinConnection(await this.accessToken(link.instance), link.token);
+    return { instance: link.instance, session };
+  }
+
+  /** One connection step at a time on this phone (the VTA database takes one transaction at a time). */
+  #connectionQueue: Promise<unknown> = Promise.resolve();
+  #serial<T>(fn: () => Promise<T>): Promise<T> {
+    const run = this.#connectionQueue.then(fn, fn);
+    this.#connectionQueue = run.catch(() => {});
+    return run;
+  }
+
+  /** The person pressed "I know this person": sign this side of the handshake (the VTA's own key), then carry on. */
+  confirmConnection(instance: string, sessionId: string): Promise<ConnectionSession> {
+    return this.#serial(() => this.#confirmConnection(instance, sessionId));
+  }
+
+  async #confirmConnection(instance: string, sessionId: string): Promise<ConnectionSession> {
+    const api = this.client(instance);
+    const tok = await this.accessToken(instance);
+    let { session: s } = await api.connection(tok, sessionId);
+    if (s.status === 'completed') return s;
+    if (s.status === 'expired') throw new Error('This connection attempt expired. Start again.');
+    if (s.status === 'declined' || s.status === 'cancelled') throw new Error('This connection is closed.');
+    if (!s.peer) throw new Error('Nobody has scanned your code yet.');
+    const base = { instance: s.instance, session: s.id, nonce: s.nonce, method: s.method, to: s.peer.did };
+    if (s.you === 'initiator' && !s.request) {
+      const signed = await this.#agent.signRelationshipMessage({ ...base, type: 'coactos-relationship-request' });
+      s = (await api.connectionStep(tok, s.id, 'request', signed)).session;
+    } else if (s.you === 'responder' && s.request && !s.accept) {
+      const signed = await this.#agent.signRelationshipMessage({
+        ...base, type: 'coactos-relationship-accept', requestDigest: handshakeDigest(s.request.message as HandshakeMessage),
+      });
+      s = (await api.connectionStep(tok, s.id, 'accept', signed)).session;
+    }
+    return this.#syncConnection(instance, s.id);
+  }
+
+  /**
+   * Move the ceremony along on this phone: once both have signed, mint this
+   * person's VRC and hand it over; keep the other person's VRC when it arrives.
+   */
+  syncConnection(instance: string, sessionId: string): Promise<ConnectionSession> {
+    return this.#serial(() => this.#syncConnection(instance, sessionId));
+  }
+
+  async #syncConnection(instance: string, sessionId: string): Promise<ConnectionSession> {
+    const api = this.client(instance);
+    const tok = await this.accessToken(instance);
+    let { session: s } = await api.connection(tok, sessionId);
+    if (!s.peer || !s.request || !s.accept) return s;
+    const { rotationLog } = await api.didLog(s.peer.did);
+    const complete = () => this.#agent.completeRelationship({
+      instance: s.instance, session: s.id, nonce: s.nonce, method: s.method,
+      peer: { did: s.peer!.did, name: s.peer!.displayName, rotationLog },
+      request: s.request as never, accept: s.accept as never,
+    });
+    if (!s.youUploaded) {
+      const vc = await complete();
+      s = (await api.uploadConnectionVrc(tok, s.id, vc)).session;
+    }
+    if (s.peerVrc && !s.youReceived) {
+      await complete(); // idempotent: makes sure this phone recorded the relationship first
+      await this.#agent.keepPeerVrc(s.peerVrc as never, rotationLog);
+      s = (await api.connectionReceived(tok, s.id)).session;
+    }
+    return s;
+  }
+
+  /** The people this person has confirmed they know (from the wallet on this phone). */
+  relationships() {
+    return this.#agent.listRelationships();
   }
 
   async syncCredentials(instance: string): Promise<{ held: number; revoked: number }> {

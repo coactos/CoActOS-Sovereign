@@ -60,6 +60,8 @@ export {
   type VtaSummary,
   type HeldCredential,
   type SignatureRequest,
+  type HeldRelationship,
+  type CompleteRelationshipInput,
 } from './identity/vta-layer.js';
 export { rotationKeyPair, rotationSeed, ROTATION_DERIVATION_SCHEME } from './identity/seed-keys.js';
 export { createScidVhFromSeed } from './identity/create-from-seed.js';
@@ -87,3 +89,7 @@ export {
 } from './credentials/signature-credential.js';
 export type { SignatureClaim, SignatureIntent, VerifiedSignature } from './credentials/signature-credential.js';
 export { recordSignatureCredential, listSignatureCredentials } from './credentials/signature-store.js';
+export {
+  buildPeerVrc, handshakeDigest, safetyCode, signHandshake, verifyHandshake, verifyPeerVrc, RelationshipError, RELATIONSHIP_CREDENTIAL,
+} from './credentials/relationship-credential.js';
+export type { HandshakeMessage, PeerRelationshipClaim, RelationshipMethod, SignedHandshake, VerifiedPeerVrc } from './credentials/relationship-credential.js';

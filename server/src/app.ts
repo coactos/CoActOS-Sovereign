@@ -28,6 +28,7 @@ import { MetricsService } from './metrics/metrics-service.js';
 import { AiService } from './ai/ai-service.js';
 import { DecisionAssistant } from './ai/decision-assistant.js';
 import { ConversationService } from './ai/conversations.js';
+import { RelationshipService } from './relationships/relationship-service.js';
 import { IdentityError, storedLog } from './identity/member-identity.js';
 import { RateLimiter } from './rate-limit.js';
 import { readSecret } from './secrets.js';
@@ -119,6 +120,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   // As in CoActOS, finalizing runs the AI check (when set up) and keeps its summary with the record.
   decisions.setFinalizeGuard((m, id) => assistant.finalizeGuard(m, id));
   const conversations = new ConversationService({ db: deps.db, ai, governance, purpose });
+  const relationships = new RelationshipService({ db: deps.db, trust: deps.trust.ds, notifications, domain: deps.domain, publicUrl: deps.publicUrl });
   app.addHook('onClose', async () => clearInterval(reminderTimer));
   // Per-IP limits on unauthenticated endpoints that do crypto or DB work.
   const authLimiter = new RateLimiter(deps.authRequestsPerMinute ?? 120, 60_000);
@@ -372,6 +374,17 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.post<Id>(`${API}/decisions/:id/finalize-check`, auth, async (req) => assistant.check(req.member!, req.params.id));
   app.post<Id>(`${API}/decisions/:id/final-review`, auth, async (req) => assistant.requestFinalReview(req.member!, req.params.id));
   app.post<Id & Body>(`${API}/decisions/:id/final-review/respond`, auth, async (req) => assistant.respondFinalReview(req.member!, req.params.id, req.body ?? {}));
+
+  // ── peer relationships (relayed ceremony; the credentials live on phones) ─
+  app.post<Body>(`${API}/relationships`, auth, async (req) => relationships.create(req.member!, req.body ?? {}));
+  app.post<Body>(`${API}/relationships/join`, auth, async (req) => relationships.join(req.member!, req.body ?? {}));
+  app.get(`${API}/relationships/pending`, auth, async (req) => relationships.pending(req.member!));
+  app.get<Id>(`${API}/relationships/:id`, auth, async (req) => relationships.get(req.member!, req.params.id));
+  app.post<Id & Body>(`${API}/relationships/:id/request`, auth, async (req) => relationships.request(req.member!, req.params.id, req.body ?? {}));
+  app.post<Id & Body>(`${API}/relationships/:id/accept`, auth, async (req) => relationships.accept(req.member!, req.params.id, req.body ?? {}));
+  app.post<Id & Body>(`${API}/relationships/:id/vrc`, auth, async (req) => relationships.uploadVrc(req.member!, req.params.id, req.body ?? {}));
+  app.post<Id>(`${API}/relationships/:id/received`, auth, async (req) => relationships.received(req.member!, req.params.id));
+  app.post<Id>(`${API}/relationships/:id/decline`, auth, async (req) => relationships.decline(req.member!, req.params.id));
 
   // ── meetings ────────────────────────────────────────────────────────────
   type Range = { Querystring: { circleId?: string; org?: string; from?: string; to?: string } };

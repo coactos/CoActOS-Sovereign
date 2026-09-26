@@ -43,6 +43,10 @@ import {
   type SignatureClaim, type VerifiedSignature,
 } from '../credentials/signature-credential.js';
 import { listSignatureCredentials, recordSignatureCredential } from '../credentials/signature-store.js';
+import {
+  buildPeerVrc, signHandshake, verifyHandshake, verifyPeerVrc,
+  type HandshakeMessage, type RelationshipMethod, type SignedHandshake,
+} from '../credentials/relationship-credential.js';
 
 /** Platform secure storage (expo-secure-store on devices; in-memory in tests). */
 export interface SecretStore {
@@ -97,6 +101,34 @@ export interface AgentHost {
   /** Keep a copy of a signature (anyone's), verified against the signer's rotation log. */
   keepSignature(vc: DtgCredentialVc, signerRotationLog: string[]): Promise<VerifiedSignature>;
   listSignatures(artifactId?: string): Promise<Array<{ uuid: string; status: string; vc: DtgCredentialVc }>>;
+  /** Sign this person's side of a relationship handshake ("I know this person"), with the VTA's own key. */
+  signRelationshipMessage(message: Omit<HandshakeMessage, 'from' | 'rootKeyVersion' | 'at'>): Promise<SignedHandshake>;
+  /** Both sides have signed: verify the handshake, mint this person's peer VRC, and record the relationship. */
+  completeRelationship(input: CompleteRelationshipInput): Promise<DtgCredentialVc>;
+  /** Keep the other person's peer VRC about this person (verified against their rotation log). */
+  keepPeerVrc(vc: DtgCredentialVc, issuerRotationLog: string[]): Promise<void>;
+  listRelationships(): Promise<HeldRelationship[]>;
+}
+
+export interface CompleteRelationshipInput {
+  instance: string;
+  session: string;
+  nonce: string;
+  method: RelationshipMethod;
+  peer: { did: string; name: string; rotationLog: string[] };
+  request: SignedHandshake;
+  accept: SignedHandshake;
+}
+
+export interface HeldRelationship {
+  peerDid: string;
+  peerName: string;
+  method: RelationshipMethod | null;
+  establishedAt: number;
+  /** Both VRCs held: mine about them, and theirs about me. */
+  verified: boolean;
+  issued: DtgCredentialVc | null;
+  received: DtgCredentialVc | null;
 }
 
 /** What an app asks its VTA to sign. The digests are computed here, not trusted from the app. */
@@ -397,6 +429,158 @@ export class EmbeddedVtaLayer implements AgentHost {
 
   listSignatures(artifactId?: string) {
     return listSignatureCredentials(this.#db, artifactId);
+  }
+
+  // ── peer relationships (divergence D17) ─────────────────────────────────
+
+  async signRelationshipMessage(message: Omit<HandshakeMessage, 'from' | 'rootKeyVersion' | 'at'>): Promise<SignedHandshake> {
+    const vta = await this.getVta();
+    if (!vta) throw new VtaLayerError('No VTA on this device.');
+    if (message.to === vta.did) throw new VtaLayerError('You cannot connect with yourself.');
+    const root = rotationKeyPair(await this.#rootSeed(), vta.rootKeyVersion);
+    return signHandshake({ ...message, from: vta.did, rootKeyVersion: vta.rootKeyVersion, at: new Date().toISOString() }, root.secretKey);
+  }
+
+  async completeRelationship(input: CompleteRelationshipInput): Promise<DtgCredentialVc> {
+    const self = await this.#self();
+    const vta = await this.getVta();
+    if (!self || !vta) throw new VtaLayerError('No VTA on this device.');
+    const peer = verifyVtaLog(input.peer.did, input.peer.rotationLog);
+    const own = await this.rotationLog();
+    const iAmInitiator = input.request.message.from === vta.did;
+    const initiator = iAmInitiator ? vta.did : peer.did;
+    const responder = iAmInitiator ? peer.did : vta.did;
+    const base = { instance: input.instance, session: input.session, nonce: input.nonce };
+    let rfiDigest: string;
+    let rfaReplyDigest: string;
+    try {
+      rfiDigest = verifyHandshake(input.request, iAmInitiator ? own : peer.log, { ...base, type: 'coactos-relationship-request', from: initiator, to: responder });
+      rfaReplyDigest = verifyHandshake(input.accept, iAmInitiator ? peer.log : own, { ...base, type: 'coactos-relationship-accept', from: responder, to: initiator, requestDigest: rfiDigest });
+    } catch (err) {
+      throw new VtaLayerError(`The connection could not be verified: ${(err as Error).message}`);
+    }
+    if (input.request.message.method !== input.method) throw new VtaLayerError('The connection could not be verified: method mismatch');
+
+    const peerIdentity = await this.#ensurePeer(peer.did, peer.document, input.peer.name);
+    const existing = await this.#db.get<{ w3c_vc_json: string }>(
+      "SELECT w3c_vc_json FROM credentials WHERE vc_type = 'vrc' AND issuer_identity_id = ? AND subject_identity_id = ? AND credential_digest = ?",
+      self.identityId, peerIdentity.id, rfaReplyDigest,
+    );
+    if (existing) return JSON.parse(existing.w3c_vc_json);
+
+    const root = rotationKeyPair(await this.#rootSeed(), vta.rootKeyVersion);
+    const vc = buildPeerVrc({
+      issuerDid: vta.did, subjectDid: peer.did, rootSecretKey: root.secretKey, rootKeyVersion: vta.rootKeyVersion,
+      rfiDigest, rfaReplyDigest, method: input.method,
+    });
+    const now = Math.floor(Date.now() / 1000);
+    const selfDoc = await this.#db.get<{ uuid: string }>('SELECT uuid FROM did_documents WHERE id = ?', self.didDocumentId);
+    const peerDoc = await this.#db.get<{ id: number; uuid: string }>('SELECT id, uuid FROM did_documents WHERE identity_id = ? AND is_primary = 1', peerIdentity.id);
+    const hexOf = (d: string) => Uint8Array.from(d.replace(/^sha256:/, '').match(/../g)!.map((h) => parseInt(h, 16)));
+    await this.#db.transaction(async (tx) => {
+      await credentialsRepo.create(tx, {
+        vcType: 'vrc',
+        issuerIdentityId: self.identityId, issuerIdentityUuid: self.identityUuid,
+        subjectIdentityId: peerIdentity.id, subjectIdentityUuid: peerIdentity.uuid,
+        w3cVcJson: JSON.stringify(vc),
+        claim: JSON.stringify({ relationshipType: 'peer-relationship', method: input.method, session: input.session, instance: input.instance }),
+        validFrom: now,
+        credentialDigest: rfaReplyDigest,
+      });
+      const rel = await tx.get<{ id: number }>('SELECT id FROM relationships WHERE local_identity_id = ? AND remote_identity_id = ?', self.identityId, peerIdentity.id);
+      if (rel) {
+        await tx.run(
+          "UPDATE relationships SET direction = 'bidirectional', status = 'established', rfi_digest = ?, rfa_reply_digest = ?, personhood_status = 'acknowledged', updated_at = ? WHERE id = ?",
+          hexOf(rfiDigest), hexOf(rfaReplyDigest), now, rel.id,
+        );
+      } else {
+        await tx.run(
+          `INSERT INTO relationships (local_identity_id, local_identity_uuid, remote_identity_id, remote_identity_uuid, local_did_document_id, local_did_document_uuid,
+             remote_did_document_id, remote_did_document_uuid, direction, status, remote_transport, rfi_digest, rfa_reply_digest, personhood_status, uuid, recorded_by_node, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'bidirectional', 'established', ?, ?, ?, 'acknowledged', ?, 'coactos', ?, ?)`,
+          self.identityId, self.identityUuid, peerIdentity.id, peerIdentity.uuid, self.didDocumentId, selfDoc?.uuid ?? null,
+          peerDoc?.id ?? null, peerDoc?.uuid ?? null, JSON.stringify({ relayedBy: input.instance }), hexOf(rfiDigest), hexOf(rfaReplyDigest),
+          globalThis.crypto.randomUUID(), now, now,
+        );
+      }
+    });
+    return vc;
+  }
+
+  async keepPeerVrc(vc: DtgCredentialVc, issuerRotationLog: string[]): Promise<void> {
+    const self = await this.#self();
+    if (!self) throw new VtaLayerError('No VTA on this device.');
+    const issuer = verifyVtaLog(vc.issuer, issuerRotationLog);
+    let verified;
+    try {
+      verified = verifyPeerVrc(vc, issuer.log, { subject: self.did });
+    } catch (err) {
+      throw new VtaLayerError(`Their credential could not be verified: ${(err as Error).message}`);
+    }
+    const peerIdentity = await this.#ensurePeer(issuer.did, issuer.document, null);
+    const rel = await this.#db.get<{ id: number; rfa: Uint8Array | null }>(
+      'SELECT id, rfa_reply_digest AS rfa FROM relationships WHERE local_identity_id = ? AND remote_identity_id = ?', self.identityId, peerIdentity.id,
+    );
+    const relRfa = rel?.rfa ? `sha256:${Array.from(rel.rfa, (b) => b.toString(16).padStart(2, '0')).join('')}` : null;
+    if (!rel || relRfa !== verified.claim.rfaReplyDigest) throw new VtaLayerError('That credential is not about a connection this phone made.');
+    const existing = await this.#db.get('SELECT 1 FROM credentials WHERE vc_type = \'vrc\' AND issuer_identity_id = ? AND subject_identity_id = ? AND credential_digest = ?',
+      peerIdentity.id, self.identityId, verified.claim.rfaReplyDigest);
+    if (existing) return;
+    await this.#db.transaction(async (tx) => {
+      await credentialsRepo.create(tx, {
+        vcType: 'vrc',
+        issuerIdentityId: peerIdentity.id, issuerIdentityUuid: peerIdentity.uuid,
+        subjectIdentityId: self.identityId, subjectIdentityUuid: self.identityUuid,
+        w3cVcJson: JSON.stringify(vc),
+        claim: JSON.stringify({ relationshipType: 'peer-relationship', method: verified.claim.method }),
+        validFrom: Math.floor(Date.parse(vc.validFrom) / 1000),
+        credentialDigest: verified.claim.rfaReplyDigest,
+      });
+      await tx.run("UPDATE relationships SET personhood_status = 'verified', updated_at = ? WHERE id = ?", Math.floor(Date.now() / 1000), rel.id);
+    });
+  }
+
+  async listRelationships(): Promise<HeldRelationship[]> {
+    const self = await this.#self();
+    if (!self) return [];
+    const rows = await this.#db.all<{ remote_identity_id: number; name: string | null; did: string; personhood_status: string | null; created_at: number }>(
+      `SELECT r.remote_identity_id, i.name, d.did, r.personhood_status, r.created_at FROM relationships r
+         JOIN identities i ON i.id = r.remote_identity_id
+         JOIN did_documents d ON d.identity_id = r.remote_identity_id AND d.is_primary = 1
+        WHERE r.local_identity_id = ? AND r.status = 'established' ORDER BY r.created_at DESC`, self.identityId,
+    );
+    const out: HeldRelationship[] = [];
+    for (const r of rows) {
+      const vcs = await this.#db.all<{ issuer_identity_id: number; w3c_vc_json: string }>(
+        "SELECT issuer_identity_id, w3c_vc_json FROM credentials WHERE vc_type = 'vrc' AND ((issuer_identity_id = ? AND subject_identity_id = ?) OR (issuer_identity_id = ? AND subject_identity_id = ?)) ORDER BY id DESC",
+        self.identityId, r.remote_identity_id, r.remote_identity_id, self.identityId,
+      );
+      const issued = vcs.find((v) => v.issuer_identity_id === self.identityId);
+      const received = vcs.find((v) => v.issuer_identity_id === r.remote_identity_id);
+      const issuedVc = issued ? JSON.parse(issued.w3c_vc_json) as DtgCredentialVc : null;
+      out.push({
+        peerDid: r.did, peerName: r.name ?? '', establishedAt: r.created_at,
+        method: ((issuedVc?.credentialSubject as { method?: RelationshipMethod })?.method) ?? null,
+        verified: r.personhood_status === 'verified' && Boolean(issued && received),
+        issued: issuedVc, received: received ? JSON.parse(received.w3c_vc_json) : null,
+      });
+    }
+    return out;
+  }
+
+  async #ensurePeer(did: string, document: DidDocument, name: string | null) {
+    let peer = await identitiesRepo.findByRealDid(this.#db, did);
+    if (!peer) {
+      await this.#db.transaction(async (tx) => {
+        const uuid = didToUuid(did);
+        const id = await identitiesRepo.create(tx, { uuid, realDid: did, role: 'vta', custody: 'remote', subjectKind: 'human', name: name ?? undefined });
+        await didDocumentsRepo.create(tx, { identityId: id, identityUuid: uuid, did, method: 'did:scid:vh', documentJson: JSON.stringify(document), isPrimary: true });
+      });
+      peer = await identitiesRepo.findByRealDid(this.#db, did);
+    } else if (name) {
+      await this.#db.run('UPDATE identities SET name = ?, updated_at = ? WHERE id = ?', name, Math.floor(Date.now() / 1000), peer.id);
+    }
+    return peer!;
   }
 
   async #currentDelegation(identityId: number, contextId: string, rootKeyVersion: number, now: number): Promise<DtgCredentialVc | null> {

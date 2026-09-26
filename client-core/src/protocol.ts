@@ -21,7 +21,9 @@ export type CoactosLink =
   | { kind: 'setup'; instance: string; token: string }
   | { kind: 'join'; instance: string; token: string }
   /** A browser asking to be linked; `token` is the link session id. */
-  | { kind: 'link'; instance: string; token: string };
+  | { kind: 'link'; instance: string; token: string }
+  /** Someone's in-person connection code ("we know each other"); `token` is the code's secret. */
+  | { kind: 'connect'; instance: string; token: string };
 
 /** Parse a coactos://setup, coactos://join or coactos://link link (what the QR codes carry). */
 export function parseCoactosLink(raw: string): CoactosLink {
@@ -35,7 +37,7 @@ export function parseCoactosLink(raw: string): CoactosLink {
   const kind = (u.hostname || u.pathname.replace(/^\/+/, '')).toLowerCase();
   const instance = u.searchParams.get('instance')?.replace(/\/+$/, '');
   const token = u.searchParams.get('token');
-  if ((kind !== 'setup' && kind !== 'join' && kind !== 'link') || !instance || !token) {
+  if ((kind !== 'setup' && kind !== 'join' && kind !== 'link' && kind !== 'connect') || !instance || !token) {
     throw new Error('This CoActOS link is incomplete.');
   }
   const scheme = new URL(instance).protocol;
