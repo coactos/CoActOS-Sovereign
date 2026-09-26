@@ -48,6 +48,8 @@ export type GovernedAction =
   | 'tension.raise'
   | 'agreement.manage'
   | 'meeting.schedule'
+  | 'purpose.edit'
+  | 'ai.assist'
   | 'rules.edit';
 
 export interface ActionInfo {
@@ -74,6 +76,8 @@ export const GOVERNED_ACTIONS: readonly ActionInfo[] = [
   { action: 'tension.raise', label: 'Raise a tension', description: 'Name a gap between how things are and how they could be.', orgOnly: false, inGroup: true },
   { action: 'agreement.manage', label: 'Manage agreements', description: 'Draft, publish, revise and retire agreements (charters, norms, codes of conduct).', orgOnly: false, inGroup: true },
   { action: 'meeting.schedule', label: 'Schedule meetings', description: 'Schedule governance and other meetings, and run them.', orgOnly: false, inGroup: true },
+  { action: 'purpose.edit', label: 'Change the purpose', description: 'Change the organization’s mission, vision and values (each change is kept in its history).', orgOnly: true, inGroup: false },
+  { action: 'ai.assist', label: 'Use the AI assistant', description: 'Ask the AI assistant to review proposals and discussions (when an AI provider is set up).', orgOnly: false, inGroup: true },
   { action: 'rules.edit', label: 'Change these rules', description: 'Change who may do each of these things. Organization admins always can.', orgOnly: false, inGroup: true },
 ];
 
@@ -103,6 +107,8 @@ export const DEFAULT_RULES: Readonly<Record<GovernedAction, RuleCondition>> = {
   'tension.raise': { actor_is_verified_member: true },
   'agreement.manage': ADMINS,
   'meeting.schedule': { actor_is_verified_member: true },
+  'purpose.edit': { actor_is_org_admin: true },
+  'ai.assist': { actor_is_verified_member: true },
   'rules.edit': ADMINS,
 };
 

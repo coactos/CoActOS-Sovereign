@@ -18,6 +18,8 @@ export type NotificationKind =
   | 'vote.opened' | 'vote.closed'
   | 'tension.about_you'
   | 'group.added'
+  | 'purpose.changed'
+  | 'decision.final_review' | 'decision.final_review_done'
   | 'meeting.invited' | 'meeting.changed' | 'meeting.cancelled' | 'meeting.reminder' | 'meeting.rsvp' | 'meeting.minutes';
 
 export interface NewNotification {

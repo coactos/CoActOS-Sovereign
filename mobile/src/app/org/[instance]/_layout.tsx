@@ -44,6 +44,7 @@ function Sidebar({ instance }: { instance: string }) {
   const base = `/org/${orgParam(instance)}`;
   const items: Array<[string, string]> = [
     ['Home', base],
+    ['Purpose', `${base}/purpose`],
     [unreadNotifications ? `Notifications (${unreadNotifications})` : 'Notifications', `${base}/notifications`],
     ['Chat', `${base}/chats`],
     ['Meetings', `${base}/meetings`],
@@ -55,6 +56,8 @@ function Sidebar({ instance }: { instance: string }) {
     ['Roles', `${base}/roles`],
     ['Members', `${base}/members`],
     ['Rules', `${base}/rules`],
+    ['Metrics', `${base}/metrics`],
+    ...(me?.isOrgAdmin ? [['AI assistant', `${base}/ai-settings`] as [string, string]] : []),
     ['This browser', `${base}/devices`],
   ];
   const active = (href: string) => (href === base ? pathname === base : pathname.startsWith(href));

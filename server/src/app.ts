@@ -23,6 +23,11 @@ import { EventBus } from './events/event-bus.js';
 import { LiveService } from './events/live-service.js';
 import { NotificationService } from './notifications/notification-service.js';
 import { MeetingService } from './meetings/meeting-service.js';
+import { PurposeService } from './purpose/purpose-service.js';
+import { MetricsService } from './metrics/metrics-service.js';
+import { AiService } from './ai/ai-service.js';
+import { DecisionAssistant } from './ai/decision-assistant.js';
+import { ConversationService } from './ai/conversations.js';
 import { IdentityError, storedLog } from './identity/member-identity.js';
 import { RateLimiter } from './rate-limit.js';
 import { readSecret } from './secrets.js';
@@ -107,6 +112,13 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const reminderTimer = setInterval(() => { void meetings.tick().catch((err) => app.log.error(err)); }, 60_000);
   reminderTimer.unref();
   app.decorate('meetings', meetings); // tests drive reminders with meetings.tick(now)
+  const purpose = new PurposeService({ db: deps.db, governance, notifications });
+  const metrics = new MetricsService({ db: deps.db });
+  const ai = new AiService({ db: deps.db, instanceSecret: readSecret(deps.secretsDir, 'session_secret') });
+  const assistant = new DecisionAssistant({ db: deps.db, ai, governance, decisions, purpose, notifications });
+  // As in CoActOS, finalizing runs the AI check (when set up) and keeps its summary with the record.
+  decisions.setFinalizeGuard((m, id) => assistant.finalizeGuard(m, id));
+  const conversations = new ConversationService({ db: deps.db, ai, governance, purpose });
   app.addHook('onClose', async () => clearInterval(reminderTimer));
   // Per-IP limits on unauthenticated endpoints that do crypto or DB work.
   const authLimiter = new RateLimiter(deps.authRequestsPerMinute ?? 120, 60_000);
@@ -337,6 +349,29 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.get<{ Querystring: { before?: string } }>(`${API}/notifications`, auth, async (req) =>
     notifications.list(req.member!, { before: req.query.before ? Number(req.query.before) : undefined }));
   app.post<Body>(`${API}/notifications/read`, auth, async (req) => notifications.markRead(req.member!, req.body ?? {}));
+
+  // ── purpose, metrics, AI assistant ──────────────────────────────────────
+  app.get(`${API}/purpose`, auth, async (req) => purpose.get(req.member!));
+  app.put<Body>(`${API}/purpose`, auth, async (req) => purpose.update(req.member!, req.body ?? {}));
+  app.get<{ Querystring: { circleId?: string; period?: string } }>(`${API}/metrics`, auth, async (req) =>
+    metrics.dashboard(req.member!, { circleId: req.query.circleId || null, period: req.query.period }));
+  app.get(`${API}/ai/status`, auth, async () => ({ enabled: await ai.enabled() }));
+  app.get(`${API}/ai/providers`, auth, async (req) => ai.providers(req.member!));
+  app.post<Body>(`${API}/ai/providers`, auth, async (req) => ai.addProvider(req.member!, req.body ?? {}));
+  app.patch<Id & Body>(`${API}/ai/providers/:id`, auth, async (req) => ai.updateProvider(req.member!, req.params.id, req.body ?? {}));
+  app.delete<Id>(`${API}/ai/providers/:id`, auth, async (req) => ai.removeProvider(req.member!, req.params.id));
+  app.post<Id>(`${API}/ai/providers/:id/test`, auth, async (req) => ai.testProvider(req.member!, req.params.id));
+  app.get(`${API}/ai/usage`, auth, async (req) => ai.usage(req.member!));
+  app.post<Body>(`${API}/ai/conversations`, auth, async (req) => conversations.start(req.member!, req.body ?? {}));
+  app.get<Id>(`${API}/ai/conversations/:id`, auth, async (req) => conversations.get(req.member!, req.params.id));
+  app.post<Id & Body>(`${API}/ai/conversations/:id/messages`, auth, async (req) => conversations.say(req.member!, req.params.id, req.body ?? {}));
+  app.post<Id>(`${API}/ai/conversations/:id/finish`, auth, async (req) => conversations.finish(req.member!, req.params.id));
+  app.delete<Id>(`${API}/ai/conversations/:id`, auth, async (req) => conversations.remove(req.member!, req.params.id));
+  app.get<Id>(`${API}/decisions/:id/assistant`, auth, async (req) => assistant.latest(req.member!, req.params.id));
+  app.post<Id & Body>(`${API}/decisions/:id/assistant`, auth, async (req) => assistant.analyze(req.member!, req.params.id, req.body?.kind));
+  app.post<Id>(`${API}/decisions/:id/finalize-check`, auth, async (req) => assistant.check(req.member!, req.params.id));
+  app.post<Id>(`${API}/decisions/:id/final-review`, auth, async (req) => assistant.requestFinalReview(req.member!, req.params.id));
+  app.post<Id & Body>(`${API}/decisions/:id/final-review/respond`, auth, async (req) => assistant.respondFinalReview(req.member!, req.params.id, req.body ?? {}));
 
   // ── meetings ────────────────────────────────────────────────────────────
   type Range = { Querystring: { circleId?: string; org?: string; from?: string; to?: string } };

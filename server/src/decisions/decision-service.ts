@@ -42,6 +42,12 @@ export class DecisionService {
   readonly #gov: GovernanceService;
   readonly #sig: SignatureService;
   readonly #notify: NotificationService['notify'];
+  #finalizeGuard: ((m: AuthedMember, id: string) => Promise<Record<string, unknown> | null>) | null = null;
+
+  /** Checked when finalizing (the AI assistant's check, when set up): may block, and returns a summary to keep with the record. */
+  setFinalizeGuard(fn: (m: AuthedMember, id: string) => Promise<Record<string, unknown> | null>) {
+    this.#finalizeGuard = fn;
+  }
 
   constructor(deps: { db: Db; governance: GovernanceService; signatures: SignatureService; notifications?: NotificationService }) {
     this.#db = deps.db;
@@ -145,7 +151,7 @@ export class DecisionService {
       proposalVersions: versions.rows.map((v) => ({ version: v.version, text: v.text, note: v.note, editedBy: v.display_name, editedAt: v.edited_at })),
       record: rec ? {
         outcome: rec.outcome, rationale: rec.rationale, recordsDigest: rec.records_digest, record: rec.record,
-        ceremony: await this.#sig.view(rec.ceremony_id), createdAt: rec.created_at,
+        ceremony: await this.#sig.view(rec.ceremony_id), createdAt: rec.created_at, aiSummary: rec.ai_summary as Record<string, any> | null,
       } : null,
       you: {
         isRunner,
@@ -427,6 +433,7 @@ export class DecisionService {
     if (blockers.length) throw new IdentityError(`Not ready to finalize: ${blockers.join(' ')}`, 409);
     const outcome = text(body.outcome, 'outcome', 8000, 1);
     const rationale = text(body.rationale, 'rationale', 8000);
+    const aiSummary = this.#finalizeGuard ? await this.#finalizeGuard(m, id) : null;
     const template = TEMPLATE_BY_TYPE[d.decision_type as DecisionType];
     const attester: string = template.attester === 'facilitator' ? (d.facilitator ?? d.proposed_by) : d.proposed_by;
 
@@ -474,8 +481,8 @@ export class DecisionService {
         signers: [{ identityUuid: attester, intent: 'attest-outcome', communityDid: await signingCommunity(this.#db, attester, d.circle_id) }],
       });
       await q.query(
-        'INSERT INTO app.decision_records (decision_id, outcome, rationale, decided_by, record, records_digest, ceremony_id) VALUES ($1, $2, $3, $4, $5, $6, $7)',
-        [id, outcome, rationale, m.identityUuid, JSON.stringify(record), recordsDigest, ceremonyId],
+        'INSERT INTO app.decision_records (decision_id, outcome, rationale, decided_by, record, records_digest, ceremony_id, ai_summary) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)',
+        [id, outcome, rationale, m.identityUuid, JSON.stringify(record), recordsDigest, ceremonyId, aiSummary ? JSON.stringify(aiSummary) : null],
       );
       await q.query("UPDATE app.decisions SET status = 'finalizing', updated_at = now() WHERE id = $1", [id]);
     });

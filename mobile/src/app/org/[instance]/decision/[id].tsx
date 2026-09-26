@@ -3,7 +3,7 @@
  * discussion, and (once decided) the signed record. Live sessions refresh
  * every few seconds.
  */
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { POSITIONS, POSITION_WORDS, TEMPLATE_BY_TYPE, artifactDigestHint, type DecisionDetail, type Position } from '../../../../decision-client';
@@ -12,6 +12,9 @@ import { useLoad } from '../../../../use-load';
 import { IS_WEB, orgParam } from '../../../../session';
 import { COMMENT_KINDS, DECISION_STATUS } from '../../../../decision-words';
 import { Badge, Body, Button, Card, ErrorText, Field, Screen, SectionTitle, Segmented, useTheme } from '../../../../ui';
+import { AssistantCard } from '../../../../assistant-card';
+import { useAiEnabled } from '../../../../ai-drafts';
+import type { FinalizeCheck } from '@coactos/client-core';
 
 type Comment = DecisionDetail['comments'][number];
 
@@ -22,6 +25,8 @@ export default function Decision() {
   const { me } = useOrg();
   const { data, error, act, reload, session } = useLoad((s, tok) => s.api.decision(tok, id), [id]);
   const base = session ? `/org/${orgParam(session.instance)}` : '';
+  const [draft, setDraft] = useState<string | null>(null);
+  const onDraft = useCallback((text: string | null) => setDraft(text), []);
 
   // Live sessions: keep everyone's screen current.
   const live = data?.decision.mode === 'realtime' && (data.decision.status === 'active' || data.decision.status === 'finalizing');
@@ -56,6 +61,8 @@ export default function Decision() {
 
       <Proposal data={data} act={act} />
 
+      <AssistantCard decisionId={id} status={d.status} hasComments={comments.length > 0} onDraft={onDraft} />
+
       {data.record ? <Record data={data} base={base} onSign={(cid) => router.push(`${base}/sign/${cid}` as never)}
         onWithdraw={() => void act((s, tok) => s.api.withdrawDecisionRecord(tok, id))} /> : null}
 
@@ -65,7 +72,7 @@ export default function Decision() {
           onReopen={(reason) => void act((api, tok) => api.api.reopenDecisionStep(tok, id, s.id, reason))} />
       ))}
 
-      {you.isRunner && ['draft', 'active', 'paused'].includes(d.status) ? <RunnerControls data={data} isLast={isLast} act={act} /> : null}
+      {you.isRunner && ['draft', 'active', 'paused'].includes(d.status) ? <RunnerControls data={data} isLast={isLast} act={act} suggestedOutcome={draft} /> : null}
 
       {positionsOpen && you.isParticipant && positionKind ? (
         <Card>
@@ -194,7 +201,7 @@ function StepRow({ step, current, canReopen, onReopen }: {
   );
 }
 
-function RunnerControls({ data, isLast, act }: { data: DecisionDetail; isLast: boolean; act: Act }) {
+function RunnerControls({ data, isLast, act, suggestedOutcome }: { data: DecisionDetail; isLast: boolean; act: Act; suggestedOutcome: string | null }) {
   const t = useTheme();
   const { decision: d, you } = data;
   // The outcome starts as the current proposal and follows its amendments until edited here.
@@ -203,6 +210,22 @@ function RunnerControls({ data, isLast, act }: { data: DecisionDetail; isLast: b
   useEffect(() => { if (!outcomeEdited) setOutcome(d.currentProposal); }, [d.currentProposal, outcomeEdited]);
   const [rationale, setRationale] = useState('');
   const [confirmCancel, setConfirmCancel] = useState(false);
+  const ai = useAiEnabled();
+  const [check, setCheck] = useState<FinalizeCheck | null>(null);
+  const [checking, setChecking] = useState(false);
+  const finalize = () => act((s, tok) => s.api.finalizeDecision(tok, d.id, outcome, rationale)).then((ok) => { if (ok) setCheck(null); });
+  // As in CoActOS: with the assistant set up, finalizing first checks the decision.
+  const tryFinalize = async () => {
+    if (!ai) return void finalize();
+    setChecking(true);
+    let c: FinalizeCheck | null = null;
+    await act(async (s, tok) => { c = await s.api.finalizeCheck(tok, d.id); });
+    setChecking(false);
+    const r = c as FinalizeCheck | null;
+    if (!r) return;
+    if (r.canFinalize && !r.reason) return void finalize();
+    setCheck(r);
+  };
   const run = (action: 'start' | 'pause' | 'resume' | 'cancel' | 'advance', body: Record<string, unknown> = {}) =>
     void act((s, tok) => s.api.decisionAction(tok, d.id, action, body));
   return (
@@ -219,10 +242,35 @@ function RunnerControls({ data, isLast, act }: { data: DecisionDetail; isLast: b
       {d.status === 'active' && isLast ? (
         <>
           <Field label="What was decided" value={outcome} onChangeText={(v) => { setOutcome(v); setOutcomeEdited(true); }} multiline maxLength={8000} />
+          {suggestedOutcome && suggestedOutcome !== outcome ? (
+            <Button label="Use the assistant’s draft outcome" kind="link" onPress={() => { setOutcome(suggestedOutcome); setOutcomeEdited(true); }} />
+          ) : null}
           <Field label="Why (optional)" value={rationale} onChangeText={setRationale} multiline maxLength={8000} />
           {you.finalizeBlockers.map((b) => <Text key={b} style={{ color: t.danger, fontSize: 13 }}>• {b}</Text>)}
-          <Button label="Finalize decision" disabled={!you.canFinalize || !outcome.trim()}
-            onPress={() => void act((s, tok) => s.api.finalizeDecision(tok, d.id, outcome, rationale))} />
+          <Button label={checking ? 'The assistant is checking the decision…' : 'Finalize decision'} disabled={!you.canFinalize || !outcome.trim() || checking}
+            busy={checking} onPress={() => void tryFinalize()} />
+          {check ? (
+            <View style={{ marginTop: 8 }}>
+              {check.aiError ? <Text style={{ color: t.muted, fontSize: 12 }}>The assistant could not be reached ({check.aiError}); you can finalize without its summary.</Text> : null}
+              {check.reason ? <Text style={{ color: check.canFinalize ? t.fg : t.danger, fontSize: 14, marginBottom: 4 }}>{check.reason}</Text> : null}
+              {check.needsFinalReview && check.analysis?.result.proposalAnalysis?.flaggedSections?.length ? (
+                <>
+                  <Text style={{ color: t.muted, fontSize: 12 }}>Not discussed (AI-generated):</Text>
+                  {check.analysis.result.proposalAnalysis.flaggedSections.map((f: string, i: number) => <Text key={i} style={{ color: t.fg, fontSize: 14 }}>• {f}</Text>)}
+                </>
+              ) : null}
+              {check.warnings.map((w, i) => <Text key={i} style={{ color: t.fg, fontSize: 13 }}>• {w}</Text>)}
+              {check.needsFinalReview ? (
+                <Button label="Ask everyone to review the final proposal" onPress={() => void act((s, tok) => s.api.requestFinalReview(tok, d.id)).then((ok) => ok && setCheck(null))} />
+              ) : null}
+              {check.canFinalize ? (
+                <View style={{ flexDirection: 'row', gap: 12 }}>
+                  <View style={{ flex: 1 }}><Button label="Finalize anyway" onPress={() => void finalize()} /></View>
+                  <View style={{ flex: 1 }}><Button label="Go back" kind="secondary" onPress={() => setCheck(null)} /></View>
+                </View>
+              ) : <Button label="Close" kind="link" onPress={() => setCheck(null)} />}
+            </View>
+          ) : null}
           <Text style={{ color: t.muted, fontSize: 12, marginTop: 4 }}>
             The record is then signed by {TEMPLATE_BY_TYPE[d.decisionType].attester === 'decider' ? 'the decider' : 'the facilitator (or the proposer if there is none)'} on their phone.
           </Text>
@@ -354,6 +402,25 @@ function Record({ data, onSign, onWithdraw }: { data: DecisionDetail; base: stri
         <Text style={{ color: t.muted, fontSize: 13, marginTop: 8 }}>Waiting for {signer?.displayName}’s signature.</Text>
       )}
       <Text style={{ color: t.muted, fontSize: 12, marginTop: 4 }}>Fingerprint: {artifactDigestHint(rec.record)}</Text>
+      {rec.aiSummary ? (
+        <View style={{ marginTop: 10, paddingTop: 8, borderTopWidth: 0.5, borderColor: t.border }}>
+          <Text style={{ color: t.muted, fontSize: 12 }}>SUMMARY · AI-generated ({rec.aiSummary.model}), not part of the signed record</Text>
+          {rec.aiSummary.summary ? <Text style={{ color: t.fg, fontSize: 14, marginTop: 4 }}>{rec.aiSummary.summary}</Text> : null}
+          {rec.aiSummary.keyDiscussionPoints?.length ? (
+            <View style={{ marginTop: 4 }}>
+              <Text style={{ color: t.muted, fontSize: 12 }}>Key discussion points</Text>
+              {rec.aiSummary.keyDiscussionPoints.map((x, i) => <Text key={i} style={{ color: t.fg, fontSize: 14 }}>• {x}</Text>)}
+            </View>
+          ) : null}
+          {rec.aiSummary.integratedSuggestions?.length ? (
+            <View style={{ marginTop: 4 }}>
+              <Text style={{ color: t.muted, fontSize: 12 }}>Suggestions taken in</Text>
+              {rec.aiSummary.integratedSuggestions.map((x, i) => <Text key={i} style={{ color: t.fg, fontSize: 14 }}>• {x}</Text>)}
+            </View>
+          ) : null}
+          <Text style={{ color: t.muted, fontSize: 12, marginTop: 4 }}>{rec.aiSummary.participantCount} people took part · {rec.aiSummary.commentCount} comments</Text>
+        </View>
+      ) : null}
       {myTurn ? (IS_WEB
         ? <Body muted style={{ marginTop: 8, marginBottom: 0 }}>Sign it in the CoActOS app on your phone.</Body>
         : <Button label="Review and sign the record" onPress={() => onSign(rec.ceremony.id)} />) : null}

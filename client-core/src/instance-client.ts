@@ -161,7 +161,11 @@ export interface DecisionDetail {
   objections: Array<{ id: string; stepId: string; raisedBy: Person; text: string; status: 'raised' | 'resolving' | 'resolved' | 'withdrawn'; resolution: string | null; resolvedBy: string | null; resolvedAt: string | null; createdAt: string }>;
   comments: Array<{ id: string; stepId: string | null; parentId: string | null; author: Person; kind: string; content: string; suggestionStatus: 'pending' | 'integrated' | 'declined' | null; createdAt: string; editedAt: string | null }>;
   proposalVersions: Array<{ version: number; text: string; note: string; editedBy: string; editedAt: string }>;
-  record: { outcome: string; rationale: string; recordsDigest: string; record: Record<string, any>; ceremony: CeremonyView; createdAt: string } | null;
+  record: {
+    outcome: string; rationale: string; recordsDigest: string; record: Record<string, any>; ceremony: CeremonyView; createdAt: string;
+    /** The AI summary kept when it was finalized (not part of the signed record). */
+    aiSummary: DecisionAiSummary | null;
+  } | null;
   you: { isRunner: boolean; isProposer: boolean; isParticipant: boolean; position: Position | null; canFinalize: boolean; finalizeBlockers: string[] };
 }
 
@@ -288,6 +292,63 @@ export interface MeetingSessionDetail {
   people: Array<Person & { rsvp: Rsvp; attended: boolean }>;
   ceremony: CeremonyView | null;
   you: { canRun: boolean };
+}
+
+// ── purpose, metrics, AI ───────────────────────────────────────────────────
+
+export interface PurposeValue { name: string; description: string }
+export interface PurposeVersion {
+  version: number; mission: string; vision: string; values: PurposeValue[]; keywords: string[];
+  changedBy: string; changeReason: string; decision: { id: string; title: string } | null; createdAt: string;
+}
+export interface PurposeView { purpose: PurposeVersion | null; history: PurposeVersion[]; you: { canEdit: boolean } }
+
+export type MetricsPeriod = 'month' | 'quarter' | 'year';
+export interface PeriodMetrics {
+  decisionsStarted: number; decisionsCompleted: number; avgDecisionHours: number | null;
+  objectionsRaised: number; objectionsResolved: number; votesHeld: number; voteTurnout: number | null;
+  tensionsRaised: number; tensionsResolved: number; meetingsHeld: number; meetingAttendance: number | null;
+  agreementsRatified: number; activePeople: number;
+}
+export interface MetricsDashboard {
+  scope: { circleId: string; name: string } | null;
+  period: MetricsPeriod;
+  periods: Array<{ start: string; end: string; current: boolean; metrics: PeriodMetrics }>;
+  now: { members: number; rolesDefined: number; rolesFilled: number; openTensions: number; decisionsInProgress: number; agreementsInForce: number };
+}
+
+export type AiProviderKind = 'anthropic' | 'openai' | 'openai-compatible';
+export interface AiProvider { id: string; kind: AiProviderKind; label: string; model: string; baseUrl: string | null; enabled: boolean; hasKey: boolean; keyHint: string | null }
+export interface AiUsage {
+  byMonth: Array<{ month: string; providerKind: string; model: string; calls: number; failed: number; inputTokens: number; outputTokens: number }>;
+  last30Days: Array<{ feature: string; calls: number; tokens: number }>;
+}
+export type AnalysisKind = 'proposal' | 'suggestions' | 'finalize';
+export interface DecisionAiSummary {
+  summary: string; keyDiscussionPoints: string[]; integratedSuggestions: string[];
+  participantCount: number; commentCount: number; providerKind: string; model: string; createdAt: string;
+}
+export interface FinalReview {
+  round: number; proposalVersion: number; flaggedSections: string[]; requestedBy: string; createdAt: string; stale: boolean;
+  responses: Array<{ did: string; displayName: string; approved: boolean | null; feedback: string; respondedAt: string | null }>;
+  you: { mustRespond: boolean };
+}
+export interface FinalizeCheck {
+  aiAvailable: boolean; aiError: string | null;
+  analysis: { result: Record<string, any>; providerKind: string; model: string; createdAt: string } | null;
+  canFinalize: boolean; needsFinalReview: boolean; reason: string | null; warnings: string[]; finalReview: FinalReview | null;
+}
+export type AiConversationKind = 'purpose' | 'role' | 'agreement' | 'project';
+export interface AiConversation {
+  id: string; kind: AiConversationKind; status: 'active' | 'completed';
+  messages: Array<{ role: 'user' | 'assistant'; content: string }>; output: Record<string, any> | null; createdAt: string;
+}
+
+export interface AssistantView {
+  enabled: boolean;
+  canUse: boolean;
+  analyses: Partial<Record<AnalysisKind, { kind: AnalysisKind; result: Record<string, any>; providerKind: string; model: string; askedBy: string; createdAt: string }>>;
+  finalReview: FinalReview | null;
 }
 
 export interface LiveUpdate {
@@ -710,6 +771,70 @@ export class InstanceClient {
   events(token: string, cursors: { since: number; notificationsSince?: number }, wait = 25) {
     const n = cursors.notificationsSince !== undefined ? `&nsince=${cursors.notificationsSince}` : '';
     return this.#call<LiveUpdate>('GET', `/api/v1/events?since=${cursors.since}${n}&wait=${wait}`, { token });
+  }
+
+  // ── purpose, metrics, AI ────────────────────────────────────────────────
+
+  purpose(token: string) {
+    return this.#call<PurposeView>('GET', '/api/v1/purpose', { token });
+  }
+  updatePurpose(token: string, body: { mission?: string; vision?: string; values?: PurposeValue[]; keywords?: string[]; changeReason?: string; decisionId?: string }) {
+    return this.#call<PurposeView>('PUT', '/api/v1/purpose', { token, body });
+  }
+  metrics(token: string, opts: { circleId?: string; period?: MetricsPeriod } = {}) {
+    const q = new URLSearchParams();
+    if (opts.circleId) q.set('circleId', opts.circleId);
+    if (opts.period) q.set('period', opts.period);
+    return this.#call<MetricsDashboard>('GET', `/api/v1/metrics${q.size ? `?${q}` : ''}`, { token });
+  }
+  aiStatus(token: string) {
+    return this.#call<{ enabled: boolean }>('GET', '/api/v1/ai/status', { token });
+  }
+  aiProviders(token: string) {
+    return this.#call<{ providers: AiProvider[]; defaults: Record<AiProviderKind, string | null> }>('GET', '/api/v1/ai/providers', { token });
+  }
+  addAiProvider(token: string, body: { kind: AiProviderKind; model?: string; baseUrl?: string; apiKey?: string; label?: string }) {
+    return this.#call<{ providers: AiProvider[] }>('POST', '/api/v1/ai/providers', { token, body });
+  }
+  updateAiProvider(token: string, id: string, body: { enabled?: boolean; model?: string; label?: string; baseUrl?: string; apiKey?: string; move?: 'up' | 'down' }) {
+    return this.#call<{ providers: AiProvider[] }>('PATCH', `/api/v1/ai/providers/${encodeURIComponent(id)}`, { token, body });
+  }
+  removeAiProvider(token: string, id: string) {
+    return this.#call<{ providers: AiProvider[] }>('DELETE', `/api/v1/ai/providers/${encodeURIComponent(id)}`, { token });
+  }
+  testAiProvider(token: string, id: string) {
+    return this.#call<{ ok: boolean; reply?: string; error?: string; ms: number }>('POST', `/api/v1/ai/providers/${encodeURIComponent(id)}/test`, { token, body: {} });
+  }
+  aiUsage(token: string) {
+    return this.#call<AiUsage>('GET', '/api/v1/ai/usage', { token });
+  }
+  decisionAssistant(token: string, decisionId: string) {
+    return this.#call<AssistantView>('GET', `/api/v1/decisions/${encodeURIComponent(decisionId)}/assistant`, { token });
+  }
+  /** Before finalizing: the assistant's check (when set up), final-review state and warnings. */
+  finalizeCheck(token: string, decisionId: string) {
+    return this.#call<FinalizeCheck>('POST', `/api/v1/decisions/${encodeURIComponent(decisionId)}/finalize-check`, { token, body: {} });
+  }
+  requestFinalReview(token: string, decisionId: string) {
+    return this.#call<AssistantView>('POST', `/api/v1/decisions/${encodeURIComponent(decisionId)}/final-review`, { token, body: {} });
+  }
+  respondFinalReview(token: string, decisionId: string, approved: boolean, feedback = '') {
+    return this.#call<AssistantView>('POST', `/api/v1/decisions/${encodeURIComponent(decisionId)}/final-review/respond`, { token, body: { approved, feedback } });
+  }
+  startAiConversation(token: string, kind: AiConversationKind, context: Record<string, string | undefined> = {}) {
+    return this.#call<{ conversation: AiConversation }>('POST', '/api/v1/ai/conversations', { token, body: { kind, context } });
+  }
+  sayInAiConversation(token: string, id: string, content: string) {
+    return this.#call<{ conversation: AiConversation }>('POST', `/api/v1/ai/conversations/${encodeURIComponent(id)}/messages`, { token, body: { content } });
+  }
+  finishAiConversation(token: string, id: string) {
+    return this.#call<{ conversation: AiConversation }>('POST', `/api/v1/ai/conversations/${encodeURIComponent(id)}/finish`, { token, body: {} });
+  }
+  deleteAiConversation(token: string, id: string) {
+    return this.#call<{ ok: boolean }>('DELETE', `/api/v1/ai/conversations/${encodeURIComponent(id)}`, { token });
+  }
+  askDecisionAssistant(token: string, decisionId: string, kind: AnalysisKind) {
+    return this.#call<AssistantView>('POST', `/api/v1/decisions/${encodeURIComponent(decisionId)}/assistant`, { token, body: { kind } });
   }
 
   // ── meetings ────────────────────────────────────────────────────────────

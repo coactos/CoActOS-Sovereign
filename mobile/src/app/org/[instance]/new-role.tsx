@@ -4,6 +4,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useOrg } from '../../../org-context';
 import { orgParam } from '../../../session';
 import { Body, Button, ErrorText, Field, Screen } from '../../../ui';
+import { DraftWithAssistant, useDraft } from '../../../ai-drafts';
 
 const lines = (s: string) => s.split('\n').map((x) => x.trim()).filter(Boolean);
 
@@ -18,6 +19,13 @@ export default function NewRole() {
   const [decisionRights, setDecisionRights] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  useDraft('role', (o) => {
+    setName(o.name || name);
+    setPurpose(o.purpose ?? '');
+    setResponsibilities((o.responsibilities ?? []).join('\n'));
+    setAccountabilities((o.accountabilities ?? []).join('\n'));
+    setDecisionRights(o.decisionRights ?? '');
+  });
 
   const create = async () => {
     if (!session) return;
@@ -37,6 +45,7 @@ export default function NewRole() {
 
   return (
     <Screen title={circleId ? 'Define a role' : 'Define an organization-wide role'} onBack={() => router.back()}>
+      <DraftWithAssistant kind="role" context={{ circleId, name, purpose }} />
       <Field label="Role name" value={name} onChangeText={setName} maxLength={120} autoFocus />
       <Field label="Purpose" value={purpose} onChangeText={setPurpose} multiline />
       <Field label="Responsibilities (one per line)" value={responsibilities} onChangeText={setResponsibilities} multiline />

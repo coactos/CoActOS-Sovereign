@@ -146,6 +146,7 @@ export default function OrgHome() {
         <>
           <Button label="Notifications" kind="secondary" onPress={() => router.push(`${base}/notifications` as never)} />
           <Button label={unread ? `Chat (${unread} new)` : 'Chat'} kind="secondary" onPress={() => router.push(`${base}/chats` as never)} />
+          <Button label="Purpose" kind="secondary" onPress={() => router.push(`${base}/purpose` as never)} />
           <Button label="Meetings" kind="secondary" onPress={() => router.push(`${base}/meetings` as never)} />
           <Button label="Decisions" kind="secondary" onPress={() => router.push(`${base}/decisions` as never)} />
           <Button label="Quick votes" kind="secondary" onPress={() => router.push(`${base}/votes` as never)} />
@@ -156,6 +157,8 @@ export default function OrgHome() {
           <Button label="Members" kind="secondary" onPress={() => router.push(`${base}/members` as never)} />
           <Button label={IS_WEB ? 'This browser' : 'Signed-in computers'} kind="secondary" onPress={() => router.push(`${base}/devices` as never)} />
           <Button label="Rules" kind="secondary" onPress={() => router.push(`${base}/rules` as never)} />
+          <Button label="Metrics" kind="secondary" onPress={() => router.push(`${base}/metrics` as never)} />
+          {me?.isOrgAdmin ? <Button label="AI assistant" kind="secondary" onPress={() => router.push(`${base}/ai-settings` as never)} /> : null}
         </>
       )}
       {me?.can['org.invite'] ? (

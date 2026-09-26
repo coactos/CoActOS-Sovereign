@@ -102,6 +102,7 @@ export default function Group() {
         <Button label="Quick votes" kind="link" onPress={() => router.push(`${base}/votes?circleId=${id}` as never)} />
         <Button label="Tensions" kind="link" onPress={() => router.push(`${base}/tensions?circleId=${id}` as never)} />
         <Button label="Agreements" kind="link" onPress={() => router.push(`${base}/agreements?circleId=${id}` as never)} />
+        <Button label="Metrics" kind="link" onPress={() => router.push(`${base}/metrics?circleId=${id}` as never)} />
       </View>
 
       <SectionTitle>Roles</SectionTitle>

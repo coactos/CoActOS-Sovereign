@@ -7,6 +7,7 @@ import { useOrg } from '../../../org-context';
 import { useLoad } from '../../../use-load';
 import { orgParam } from '../../../session';
 import { Body, Button, Checkbox, ErrorText, Field, Screen, SectionTitle, Segmented, useTheme } from '../../../ui';
+import { DraftWithAssistant, useDraft } from '../../../ai-drafts';
 
 export default function NewAgreement() {
   const t = useTheme();
@@ -26,6 +27,11 @@ export default function NewAgreement() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  useDraft('agreement', (o) => {
+    setKind(o.kind === 'other' ? 'blank' : o.kind);
+    if (o.title) setTitle(o.title);
+    if (o.content) setContent(o.content);
+  });
   const pick = (k: AgreementKind | 'blank') => {
     setKind(k);
     const tpl = AGREEMENT_TEMPLATES.find((x) => x.kind === k);
@@ -50,6 +56,7 @@ export default function NewAgreement() {
 
   return (
     <Screen title={data?.circle ? `Agreement for ${data.circle.circle.name}` : 'New agreement'} onBack={() => router.back()}>
+      <DraftWithAssistant kind="agreement" context={{ circleId }} />
       <SectionTitle>Start from</SectionTitle>
       {[...AGREEMENT_TEMPLATES.map((x) => ({ k: x.kind as AgreementKind | 'blank', title: x.title, description: x.description })),
         { k: 'blank' as const, title: 'Blank', description: 'Write your own' }].map((x) => (
