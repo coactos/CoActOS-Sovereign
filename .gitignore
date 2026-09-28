@@ -14,4 +14,3 @@ android/
 # Instance backups hold the organization's secrets: never commit them.
 deploy/backups/
 
-package-lock.json
