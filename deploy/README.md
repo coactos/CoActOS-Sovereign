@@ -4,6 +4,10 @@ One organization per instance. People's identities and keys stay on their
 phones; the instance hosts the organization's shared work (governance,
 decisions, agreements, meetings, encrypted chat) and relays between people.
 
+Setting up a fresh server for the first time? Follow [QUICKSTART.md](QUICKSTART.md)
+step by step (DNS first, install Docker, deploy, claim). The rest of this file is
+the operator reference.
+
 ## Install
 
 You need a server with Docker (Compose v2), a DNS name pointing at it, and

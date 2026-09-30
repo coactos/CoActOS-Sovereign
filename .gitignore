@@ -13,3 +13,6 @@ android/
 
 # Instance backups hold the organization's secrets: never commit them.
 deploy/backups/
+
+# Local development instance (trust DB and secrets).
+.dev/
