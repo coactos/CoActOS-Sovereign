@@ -14,8 +14,9 @@ Two one-time things, both required:
 1. **A DNS name for the instance, resolving to this server.** Caddy obtains a
    Let's Encrypt certificate on its first start using an HTTP-01 challenge, so
    the name must already resolve to the server *before* you start the stack.
-   Create the A record (for example `coactos.truststackers.com` → the server's
-   public IP) and wait for it to propagate.
+   Create the A record (for example `coactos.example.com` → the server's
+   public IP) and wait for it to resolve. Any hostname you control works; it
+   does not have to match the organization's name.
 2. **Ports 80 and 443 open** (TCP, and UDP 443 for HTTP/3). Nothing else is
    published to the host.
 
@@ -56,7 +57,7 @@ cp .env.example .env
 Set the one required value in `.env`:
 
 ```bash
-COACTOS_DOMAIN=coactos.truststackers.com
+COACTOS_DOMAIN=coactos.example.com
 ```
 
 Everything else (the database password, the session secret and the
@@ -77,13 +78,77 @@ RAM. `app` should become `healthy`. Later starts are just `docker compose up -d`
 
 ## 5. Verify (this does not consume the setup code)
 
+**First, check DNS.** Caddy cannot obtain a certificate until your hostname
+resolves publicly to this server — Let's Encrypt has to reach this machine at
+that name to prove you control it. So a name that does not resolve yet gets no
+certificate, and browsers report the site as not secure:
+
 ```bash
-curl -sSI https://coactos.truststackers.com/healthz   # expect: HTTP/... 200
-docker compose logs app | grep "Setup code"
+dig +short coactos.example.com            # should print this server's public IP
 ```
 
-Then open `https://coactos.truststackers.com/setup` in a browser. If the page
-loads with no certificate warning, the instance is up and unclaimed.
+An A record's TTL does not delay it appearing; TTL only controls how long
+resolvers cache it. But a name that was *queried before the record existed* can
+be negatively cached, so also try a public resolver:
+
+```bash
+dig +short coactos.example.com @1.1.1.1
+dig +short NS coactos.example.com         # then query that nameserver directly
+```
+
+If the authoritative nameserver returns the IP but your resolver does not, it is
+just caching — nothing is wrong. Verify with `dig @<authoritative nameserver>`,
+not `ping`: an A record's TTL controls caching, and a *negative* answer (NXDOMAIN)
+can be cached for as long as the zone's SOA minimum (which is sometimes 24 hours),
+so a resolver can keep saying "unknown host" after the record exists.
+
+Common reasons a name never resolves, all of which mean "the record does not
+exist in the authoritative zone" rather than "still propagating":
+
+- **The record was added at the registrar**, but the domain's nameservers point
+  somewhere else (a host or CDN). Add it where `dig +short NS <domain>` points.
+- **The hostname is reversed.** Read DNS right-to-left: `a.b.com` lives in the
+  zone for `b.com`. A name is only usable if you control its parent zone.
+- **A CDN is proxying the record.** A Cloudflare-proxied ("orange cloud") record
+  answers with the CDN's IPs, not this server, so the certificate challenge can
+  never reach Caddy. Set the record to **DNS only** (grey cloud).
+- **The record points at the wrong address** — a web host or CDN, not this
+  server's public IP.
+
+**Then check the stack and the certificate:**
+
+```bash
+docker compose ps                                     # app + postgres healthy, caddy running
+docker compose logs app | grep "Setup code"
+docker compose logs caddy | grep -i -E 'certificate|acme|error'
+curl -sSI https://coactos.example.com/healthz         # expect: HTTP/... 200
+```
+
+Open `https://coactos.example.com/setup` in a browser. The instance is up and
+unclaimed when the page loads with no certificate warning.
+
+> **Accessing it by IP address will always warn.** Public CAs do not issue
+> certificates for bare IP addresses, so Caddy serves its own self-signed one and
+> the browser says "connection is not secure". That is expected, not a fault.
+> Ports 80 and 443 must be reachable from the internet, or the certificate
+> challenge fails. Use the hostname.
+
+> **The hostname is permanent once you claim the instance.** `COACTOS_DOMAIN` is
+> written into every signed statement and stored with the organization, so pick
+> the final hostname now. Renaming afterwards breaks existing signatures and
+> `coactos://` links.
+
+> **Hostname typing rules:** `COACTOS_DOMAIN` is a bare lowercase hostname, for
+> example `coactos.example.com` or `truststackers.coactos.com` — no `https://`,
+> no trailing slash. It must be a name whose DNS *you* control, and its A record
+> must point at this server. Any name works; it does not have to be a subdomain
+> of the organization's name.
+
+**To prove the deployment before DNS is ready (optional, pre-claim only):** point
+`COACTOS_DOMAIN` at a hostname that resolves to this server's IP automatically,
+for example `203.0.113.10.sslip.io`, run `docker compose up -d`, and confirm a
+real certificate appears. Switch back to your final hostname *before* claiming
+the instance (see the note above).
 
 ## 6. Claim the instance
 
@@ -107,7 +172,7 @@ once; after this it is deleted and never regenerated.
 
 ## 7. Sign in on the web (same identity as the phone)
 
-Open `https://coactos.truststackers.com/` → it shows a sign-in QR → scan it with
+Open `https://coactos.example.com/` → it shows a sign-in QR → scan it with
 the same phone app and approve the browser. The web session and the phone app
 now act as the same VTA.
 
@@ -128,6 +193,9 @@ the security notes.
 - **No certificate, or `https://` fails right after start:** the DNS record was
   not resolving when Caddy first ran. Fix DNS, then
   `docker compose restart caddy`.
+- **"Connection is not secure" when browsing by IP address:** expected. Public
+  CAs do not issue certificates for bare IPs, so Caddy serves its own
+  self-signed certificate. Use the hostname.
 - **`app` never becomes healthy:** `docker compose logs app`. A
   `COACTOS_DOMAIN is required` error means `.env` is missing or unset.
 - **Setup page says the instance is already set up:** something (or someone)
