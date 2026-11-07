@@ -10,7 +10,10 @@ import type { DeviceStack } from './index.js';
 export type AgentRequest =
   | { id: string; op: 'identity.current' }
   | { id: string; op: 'identity.oobi' }
-  | { id: string; op: 'credentials.list' };
+  | { id: string; op: 'credentials.list' }
+  | { id: string; op: 'relationships.list' }
+  | { id: string; op: 'relationships.graph' }
+  | { id: string; op: 'communities.list' };
 
 export type AgentResponse =
   | { id: string; ok: true; result: unknown }
@@ -23,6 +26,9 @@ export async function handleAgentRequest(stack: DeviceStack, req: AgentRequest):
       case 'identity.current': return { id: req.id, ok: true, result: await stack.identity.current() };
       case 'identity.oobi': return { id: req.id, ok: true, result: await stack.relationships.oobi() };
       case 'credentials.list': return { id: req.id, ok: true, result: await stack.credentials.list() };
+      case 'relationships.list': return { id: req.id, ok: true, result: await stack.relationships.list() };
+      case 'relationships.graph': return { id: req.id, ok: true, result: await stack.relationships.graph() };
+      case 'communities.list': return { id: req.id, ok: true, result: await stack.communities.list() };
       default: return { id: req.id, ok: false, error: `unknown op: ${(req as { op: string }).op}` };
     }
   } catch (e) {

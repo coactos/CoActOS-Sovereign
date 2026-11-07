@@ -26,6 +26,13 @@ test('the bridge dispatches identity / oobi / credentials ops (and errors)', asy
     assert.ok(creds.ok);
     assert.ok(Array.isArray((creds as { result: unknown[] }).result));
 
+    const rels = await handleAgentRequest(stack, { id: '5', op: 'relationships.list' });
+    assert.ok(rels.ok && Array.isArray((rels as { result: unknown[] }).result), 'relationships.list returns an array');
+    const graph = await handleAgentRequest(stack, { id: '6', op: 'relationships.graph' });
+    assert.ok(graph.ok, 'relationships.graph returns a result');
+    const communities = await handleAgentRequest(stack, { id: '7', op: 'communities.list' });
+    assert.ok(communities.ok && Array.isArray((communities as { result: unknown[] }).result), 'communities.list returns an array');
+
     const bad = await handleAgentRequest(stack, { id: '4', op: 'nope' as never });
     assert.equal(bad.ok, false, 'unknown ops return an error, not a throw');
   } finally {
