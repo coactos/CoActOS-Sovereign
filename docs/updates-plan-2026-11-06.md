@@ -317,3 +317,9 @@ Therefore the server keeps the **vendored DTG format** for issued credentials un
 Deliberately **not yet a workspace** — adding one would require the Dockerfile to copy its `package.json` too. Run its test directly: `node --no-warnings --loader ./test-loader.mjs --test device-agent/test/agent.test.ts`.
 
 **Next:** the shell (Capacitor + nodejs-mobile) that runs this agent alongside the Expo web UI, plus the UI<->agent event bridge; then swap `vta-core`/`client-core` trust calls for `TrustStack` domain calls.
+
+## 24. S3 bridge (UI <-> agent)
+
+`device-agent/src/bridge.ts` is the typed contract the WebView UI uses: `handleAgentRequest(stack, { id, op })` dispatches `identity.current`, `identity.oobi`, `credentials.list` (and returns errors for unknown ops) against the `TrustStack`. Test `device-agent/test/bridge.test.ts`. Extend `AgentRequest` as the app needs more domains.
+
+**Next (S3 shell):** the Capacitor + nodejs-mobile shell that runs this agent alongside the Expo web UI, wiring this bridge over the shell's postMessage; then retire `vta-core`/`client-core` trust calls in favor of `TrustStack` domain calls, and finally adopt `createVtc`/`mintMembershipVmc`/Model A (plan §21).
