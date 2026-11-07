@@ -323,3 +323,21 @@ Deliberately **not yet a workspace** — adding one would require the Dockerfile
 `device-agent/src/bridge.ts` is the typed contract the WebView UI uses: `handleAgentRequest(stack, { id, op })` dispatches `identity.current`, `identity.oobi`, `credentials.list` (and returns errors for unknown ops) against the `TrustStack`. Test `device-agent/test/bridge.test.ts`. Extend `AgentRequest` as the app needs more domains.
 
 **Next (S3 shell):** the Capacitor + nodejs-mobile shell that runs this agent alongside the Expo web UI, wiring this bridge over the shell's postMessage; then retire `vta-core`/`client-core` trust calls in favor of `TrustStack` domain calls, and finally adopt `createVtc`/`mintMembershipVmc`/Model A (plan §21).
+
+## 25. S3 shell: follow `agent-app-mobile` patterns (verified against its source)
+
+Read the actual repo (`package.json`, `capacitor.config.json`, `www/nodejs/index.js`, `www/`). The CoActOS device shell should mirror it:
+
+- **Stack:** Capacitor 8 (`@capacitor/{core,android,ios,cli}`) + `@capawesome/capacitor-nodejs` ~0.2.
+- **`capacitor.config.json`:** `{ appId, appName, webDir: "www", plugins: { Nodejs: { nodeDir: "nodejs", startMode: "auto" } } }`.
+- **Layout:** `www/` = WebView UI (`index.html`/`main.js`/`styles.css`); `www/nodejs/` = embedded Node project (`index.js` = composition root, committed `bootstrap.env`); `patches/`; `scripts/` (`setup.mjs` vendors the stack + shims argon2 + patches the plugin; `init-bootstrap.mjs`; `check-bridge.mjs`/`check-ui.mjs`; `run-android/ios.mjs`).
+- **Bridge = Capacitor's `bridge` module** (`require('bridge')` via NODE_PATH -> `const { channel, app } = bridge`): UI fires `channel.on('<op>', payload)`; Node replies `send('<event>', data)` (`status` progress + terminal events + `hello`/`ready`). One op per event.
+- **App-api only:** the app programs against `@p2p-trust-stack/app-api`; `runtime/*` never imported; `@p2p-trust-stack/core` only for the OOBI helper.
+
+**Two hard gotchas (from their code) the CoActOS shell MUST handle:**
+1. **Import the stack dynamically, after setting `process.env.P2PTS_HOME`.** Importing `@p2p-trust-stack/app-api` has a module-level side effect (`new AgentRegistry()` -> `ensureP2ptsHome()` mkdir); Android's default `/data/.p2pts` is not writable -> crash. Set `P2PTS_HOME` to `app.datadir()` first.
+2. **The `nodejs-mobile` default runtime is Node 18.20.4** - no `node:sqlite` (needs >=22.5) and no `WebAssembly` on iOS (libp2p-noise needs WASM; the plugin adds a `deps/polywasm` polyfill). `scripts/setup.mjs` must upgrade/patch the runtime, and probe both at boot.
+
+**CoActOS variation:** agent-app-mobile uses a plain-JS UI; CoActOS's is Expo, so the shell loads the **Expo web export** into `www/` (still plain files).
+
+**Correction to §22/§24:** the bridge is Capacitor's `channel`/`send` (not a bespoke postMessage); `device-agent/src/bridge.ts` should be wrapped by (or expressed as) `channel.on`/`send` handlers (same idea as their `check-bridge`).
