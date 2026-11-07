@@ -14,7 +14,7 @@ import type pg from 'pg';
 import { buildCoactosLink, signedStatement } from '@coactos/client-core/protocol';
 import type { Db } from '../db/pg.js';
 import type { TrustDb } from '../trust/trust-db.js';
-import * as identitiesRepo from '../../../src/db/repositories/identities-repo.js';
+import * as identitiesRepo from '@p2p-trust-stack/core/db/repositories/identities-repo.js';
 import { admitWithCredential, isRevoked } from '../trust/membership-credentials.js';
 import {
   IdentityError,
@@ -263,14 +263,14 @@ export class MemberService {
 
   /** The member's own membership credentials (org and groups), to keep on their device. */
   async myCredentials(m: AuthedMember) {
-    const rows = await this.deps.trust.ds.all<{ id: number; uuid: string; w3c_vc_json: string; issuer_identity_uuid: string }>(
-      `SELECT c.id, c.uuid, c.w3c_vc_json, c.issuer_identity_uuid FROM credentials c
-         JOIN identities s ON s.id = c.subject_identity_id
-        WHERE s.uuid = ? AND c.vc_type = 'vmc' ORDER BY c.id`, m.identityUuid,
+    const rows = await this.deps.trust.ds.all<{ uuid: string; w3c_vc_json: string; issuer_identity_uuid: string }>(
+      `SELECT c.uuid, c.w3c_vc_json, c.issuer_identity_uuid FROM credentials c
+         JOIN identities s ON s.uuid = c.subject_identity_uuid
+        WHERE s.uuid = ? AND c.vc_type = 'vmc' ORDER BY c.created_at`, m.identityUuid,
     );
     const out = [];
     for (const r of rows) {
-      out.push({ uuid: r.uuid, communityIdentityUuid: r.issuer_identity_uuid, revoked: await isRevoked(this.deps.trust.ds, r.id), vc: JSON.parse(r.w3c_vc_json) });
+      out.push({ uuid: r.uuid, communityIdentityUuid: r.issuer_identity_uuid, revoked: await isRevoked(this.deps.trust.ds, r.uuid), vc: JSON.parse(r.w3c_vc_json) });
     }
     return { credentials: out };
   }

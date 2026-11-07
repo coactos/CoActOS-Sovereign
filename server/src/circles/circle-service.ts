@@ -309,8 +309,8 @@ export class CircleService {
       const created = await createCommunity(tx, {
         name: `${c.name} · ${id.slice(0, 6)}`,
         kind: 'vtc',
-        adminIdentityIds: [founder.id],
-        parentCommunityId: vtn.id,
+        adminIdentityUuids: [founder.uuid],
+        parentCommunityUuid: vtn.uuid,
         keyPassphrase: this.#keySecret,
       });
       for (const x of members) {

@@ -33,7 +33,7 @@ import { AuditLog } from './audit/audit-log.js';
 import { IdentityError, storedLog } from './identity/member-identity.js';
 import { RateLimiter } from './rate-limit.js';
 import { readSecret } from './secrets.js';
-import * as didDocumentsRepo from '../../src/db/repositories/did-documents-repo.js';
+import * as didDocumentsRepo from '@p2p-trust-stack/core/db/repositories/did-documents-repo.js';
 import { encodeRotationLogEntry } from '@coactos/vta-core';
 
 declare module 'fastify' {
@@ -524,11 +524,11 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.get<{ Querystring: { publicKey?: string } }>(`${API}/did/lookup`, { preHandler: limit(lookupLimiter) }, async (req, reply) => {
     const key = Buffer.from(String(req.query.publicKey ?? ''), 'base64');
     if (key.length !== 32) return reply.status(400).send({ error: 'publicKey must be a base64 Ed25519 key' });
-    const row = await deps.trust.ds.get<{ identity_id: number }>(
-      `SELECT k.identity_id FROM keys k JOIN identities i ON i.id = k.identity_id
+    const row = await deps.trust.ds.get<{ identity_uuid: string }>(
+      `SELECT k.identity_uuid FROM keys k JOIN identities i ON i.uuid = k.identity_uuid
         WHERE k.key_type = 'ed25519' AND k.public_key = ? AND i.role = 'vta' AND i.custody = 'remote' LIMIT 1`, key,
     );
-    const doc = row ? await didDocumentsRepo.findPrimaryForIdentity(deps.trust.ds, row.identity_id) : null;
+    const doc = row ? await didDocumentsRepo.findPrimaryForIdentity(deps.trust.ds, row.identity_uuid) : null;
     if (!doc) return reply.status(404).send({ error: 'No member uses that key here' });
     return { did: doc.did };
   });

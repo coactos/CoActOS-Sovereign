@@ -15,12 +15,12 @@ import {
   type VerifiedDelegation,
 } from '@coactos/vta-core';
 import { CONTEXT_ID } from '@coactos/client-core/protocol';
-import type { DataSource } from '../../../src/db/data-source.js';
-import * as identitiesRepo from '../../../src/db/repositories/identities-repo.js';
-import * as didDocumentsRepo from '../../../src/db/repositories/did-documents-repo.js';
-import * as credentialsRepo from '../../../src/db/repositories/credentials-repo.js';
-import { createRemoteVta } from '../../../src/services/vta.js';
-import { didToUuid } from '../../../src/db/uuid-helpers.js';
+import type { DataSource } from '@p2p-trust-stack/core/db/data-source.js';
+import * as identitiesRepo from '@p2p-trust-stack/core/db/repositories/identities-repo.js';
+import * as didDocumentsRepo from '@p2p-trust-stack/core/db/repositories/did-documents-repo.js';
+import * as credentialsRepo from '@p2p-trust-stack/core/db/repositories/credentials-repo.js';
+import { createRemoteVta } from '@p2p-trust-stack/core/services/vta.js';
+import { didToUuid } from '@p2p-trust-stack/core/db/uuid-helpers.js';
 import { verifyVtaLog, VtaVerificationError, type VerifiedVta } from '../trust/verify-vta.js';
 
 export class IdentityError extends Error {

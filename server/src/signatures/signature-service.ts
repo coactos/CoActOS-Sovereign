@@ -20,10 +20,10 @@ import {
 import { CONTEXT_ID } from '@coactos/client-core/protocol';
 import type { Db } from '../db/pg.js';
 import type { TrustDb } from '../trust/trust-db.js';
-import * as identitiesRepo from '../../../src/db/repositories/identities-repo.js';
-import * as membershipsRepo from '../../../src/db/repositories/memberships-repo.js';
-import * as credentialsRepo from '../../../src/db/repositories/credentials-repo.js';
-import * as statusListsRepo from '../../../src/db/repositories/status-lists-repo.js';
+import * as identitiesRepo from '@p2p-trust-stack/core/db/repositories/identities-repo.js';
+import * as membershipsRepo from '@p2p-trust-stack/core/db/repositories/memberships-repo.js';
+import * as credentialsRepo from '@p2p-trust-stack/core/db/repositories/credentials-repo.js';
+import * as statusListsRepo from '@p2p-trust-stack/core/db/repositories/status-lists-repo.js';
 import { isRevoked } from '../trust/membership-credentials.js';
 import { IdentityError, storedLog } from '../identity/member-identity.js';
 import type { AuthedMember } from '../identity/member-service.js';
