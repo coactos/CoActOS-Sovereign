@@ -23,6 +23,20 @@ export interface Config {
   pg: { host: string; port: number; user: string; database: string };
   /** Built web app to serve (absent in development unless exported). */
   webDir: string;
+  /** The org's attached trust hub (utility server) — Option A. Unset = standalone. */
+  trustHub: TrustHubConfig;
+}
+
+/**
+ * Option A: CoActOS's app service runs *alongside* the org's utility server (the
+ * VTN hub). The app service owns app-only data; **all trust** goes through the
+ * hub via the stack (TSP/libp2p). See docs/utility-server-integration.md.
+ */
+export interface TrustHubConfig {
+  /** Base URL of the org's utility server, e.g. `http://hub:8787`. Unset = standalone. */
+  url: string | undefined;
+  /** The VTN this instance is attached to (a label; the hub knows its own VTN). */
+  vtn: string | undefined;
 }
 
 function required(name: string): string {
@@ -48,6 +62,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       port: Number(env.PGPORT ?? 5432),
       user: env.PGUSER ?? 'coactos',
       database: env.PGDATABASE ?? 'coactos',
+    },
+    trustHub: {
+      url: env.COACTOS_TRUST_HUB_URL?.trim().replace(/\/+$/, '') || undefined,
+      vtn: env.COACTOS_TRUST_HUB_VTN?.trim() || undefined,
     },
   };
 }

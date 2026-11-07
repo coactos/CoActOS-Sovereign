@@ -20,18 +20,24 @@ It is a **first-class VTA on the libp2p/TSP network**, not just a REST DB behind
 agents reach it with `connectivity.connectUtility(oobi)` / `connectVtn(vtnKey)`. It **serves
 one VTN** (the organization). It is AGPL-3.0-only; auth is deferred (a plugin hook).
 
-## CoActOS's place: L5
+## CoActOS's place: L5 — **Option A, adopted** (2026-11-06)
 
-CoActOS is **one L5 Trust Application** on that hub. Two shapes:
+CoActOS is **one L5 Trust Application** on that hub. Two shapes existed; **A is adopted**:
 
-- **A — separate app service (recommended).** CoActOS's own Fastify service runs **alongside**
+- **A — separate app service (adopted).** CoActOS's own Fastify service runs **alongside**
   the utility server. It uses the utility server for all **trust** (via the stack: TSP +
-  REST L1–L4) and owns only its **app-only** data + routes. Least coupling to the AGPL repo;
-  CoActOS keeps its own release cadence.
-- **B — contribute L5 routes into the utility server.** One process/hub; more coupled to the
-  AGPL repo and its release cycle.
+  REST L1–L4) and owns only its **app-only** data + routes. Least coupling to the AGPL
+  repo; CoActOS keeps its own release cadence.
+- **B — contribute L5 routes into the utility server** (not taken: couples CoActOS's
+  release cycle to the AGPL repo's).
 
-This doc assumes **A**.
+**Implemented:**
+
+- `server/src/config.ts` — `trustHub` (`COACTOS_TRUST_HUB_URL`, `COACTOS_TRUST_HUB_VTN`);
+  unset = standalone (no behavior change).
+- `deploy/.env.example`, `deploy/docker-compose.yml` — the vars flow to the `app` service.
+- `deploy/utility-hub/README.md` — the runbook (hub on the same host; ports; TLS; licensing).
+- `server/test/config.test.ts` — pins standalone-by-default + the hub seam.
 
 ## The two channels (do not conflate)
 

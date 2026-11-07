@@ -50,6 +50,10 @@ services:
       PGHOST: postgres
       PGUSER: coactos
       PGDATABASE: coactos
+      # Option A: the org's trust hub (utility server). Unset = standalone.
+      # See docs/utility-server-integration.md + deploy/utility-hub/.
+      COACTOS_TRUST_HUB_URL: ${COACTOS_TRUST_HUB_URL:-}
+      COACTOS_TRUST_HUB_VTN: ${COACTOS_TRUST_HUB_VTN:-}
     volumes:
       - appdata:/data
       - secrets:/secrets

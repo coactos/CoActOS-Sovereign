@@ -13,7 +13,10 @@
     "init:bootstrap": "node scripts/init-bootstrap.mjs",
     "android:init": "cap add android",
     "sync": "npm run setup && cap sync android",
-    "android:build": "npm run sync && cd android && ./gradlew assembleDebug"
+    "android:build": "npm run sync && cd android && ./gradlew assembleDebug",
+    "ios:init": "npm run setup -- --ios && cap add ios",
+    "ios:sync": "npm run setup -- --ios && cap sync ios",
+    "ios:build": "npm run ios:sync && xcodebuild -workspace ios/App/App.xcworkspace -scheme App -configuration Debug -allowProvisioningUpdates build"
   },
   "devDependencies": {
     "@capacitor/cli": "^8.5.3"
