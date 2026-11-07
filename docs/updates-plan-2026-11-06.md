@@ -309,3 +309,11 @@ Therefore the server keeps the **vendored DTG format** for issued credentials un
 - Once on the stack, both sides use the published DTG builder -> adopt `createVtc` / `mintMembershipVmc` / `DidManager.resolveCommunitySigningKey`.
 
 **Open decisions:** Capacitor+WebView vs RN+embedded-Node; the bridge protocol; bootstrap/relay config; keystore mapping; how much of `client-core`'s instance/client logic remains.
+
+## 23. S3 device agent (module)
+
+`device-agent/` is the embedded-Node agent the phone runs. `openDeviceAgent({ home, name, passphrase })` wraps `createAgentStack` + `createNodeHost` and returns the live `TrustStack`. Test `device-agent/test/agent.test.ts` proves it creates a `did:scid:vh` VTA, returns an OOBI, and exposes every `TrustStack` domain (`identity`/`relationships`/`credentials`/`communities`/`profiles`/`contexts`/`delegations`).
+
+Deliberately **not yet a workspace** — adding one would require the Dockerfile to copy its `package.json` too. Run its test directly: `node --no-warnings --loader ./test-loader.mjs --test device-agent/test/agent.test.ts`.
+
+**Next:** the shell (Capacitor + nodejs-mobile) that runs this agent alongside the Expo web UI, plus the UI<->agent event bridge; then swap `vta-core`/`client-core` trust calls for `TrustStack` domain calls.
