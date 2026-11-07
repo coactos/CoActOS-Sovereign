@@ -250,3 +250,13 @@ Files touched: `app.ts`, `identity/member-identity.ts`, `identity/member-service
 
 **Execution:** reapply the one-pass path rewrite, convert integer-id usage to UUID usage site by site, `tsc` to green, then run the trust-dependent tests (needs `test:pg-up`). The `vta-core` device layer (signature/VRC/delegation stores) still uses the vendored repos and ports in S2/S3 so the DB stays schema-consistent end-to-end. The tree was returned to green after this discovery (no half-migrated state left in the working tree).
 
+
+## 20. S2: adopting the stack's `createVtc` wholesale
+
+Running `create-community.test.ts` at runtime (in-memory trust DB) showed our `createCommunity` diverges from the stack's `createVtc`:
+- `createVtc` writes **14 default `community_policy_bindings`** (the stack's policy system) and **mints the founding-admin VMC at creation** (`credentials: 1`). Ours writes neither.
+- `createVtc` persists the community signing key via **Model A custody** (`DidManager`, `COMMUNITY_KEY_PASSPHRASE`); `resolveCommunitySigningKey` retrieves it — so the instance can still sign later VMCs, the stack's way.
+
+**Next alignment step:** replace the hand-rolled `createCommunity` + bespoke `communitySigner`/`admitWithCredential` with the stack's `createVtc` + `DidManager.resolveCommunitySigningKey` + `mintMembershipVmc`. That adopts the policy bindings + Model A key custody + the founding VMC, matching the option-(a) decision (instance-held, stack-authorized issuer key) and removing the last bespoke divergence.
+
+**Status:** the server trust layer now typechecks **green (0 errors)**; `create-community.test.ts` (3/3) and the stack tests (4/4) pass on branch `s1-trust-layer-wip`. The Postgres-backed suites (membership-credentials, signatures, ...) need Docker and were not run.

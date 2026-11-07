@@ -15,7 +15,7 @@ import {
 import { persistPushedRotationLog } from '@p2p-trust-stack/core/services/rotation-log-sync.js';
 import { findForDidDocument } from '@p2p-trust-stack/core/db/repositories/rotation-repo.js';
 import { decodeRotationLogEntry } from '@p2p-trust-stack/core/did/rotation-codec.js';
-import type { RotationLogEntry } from '@p2p-trust-stack/core/did/rotation-types.js';
+import type { RotationLogEntry } from '@coactos/vta-core';
 import { CONTEXT_ID } from '@coactos/client-core/protocol';
 import type { DataSource } from '@p2p-trust-stack/core/db/data-source.js';
 import * as identitiesRepo from '@p2p-trust-stack/core/db/repositories/identities-repo.js';
@@ -127,7 +127,10 @@ export async function storedLog(trust: DataSource, did: string): Promise<Rotatio
   const doc = await didDocumentsRepo.findByRealDid(trust, did);
   if (!doc) return [];
   const rows = await findForDidDocument(trust, doc.uuid);
-  return rows.map((r) => decodeRotationLogEntry(r.signedEntry));
+  // The stack stores the schema-24 superset of the vta-core rotation shape; the
+  // vta-core verifiers below read the schema-15 subset, so bridge at this one
+  // boundary (align vta-core's DID/rotation types in S2).
+  return rows.map((r) => decodeRotationLogEntry(r.signedEntry) as unknown as RotationLogEntry);
 }
 
 export const identityUuidOf = didToUuid;
