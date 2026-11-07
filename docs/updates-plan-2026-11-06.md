@@ -352,3 +352,15 @@ Two DIFFERENT communication concerns — not to be conflated:
 **The real place CoActOS is bespoke and should move onto the stack: device<->instance.** Today the app talks to its org instance over a bespoke REST API (`client-core/src/instance-client.ts`, bearer tokens, `coactos://` links, the relayed relationship ceremony D17, a bespoke chat relay). Stack-native means those **trust** flows use the app-api domains over **TSP/libp2p** against the **utility server** (the org VTN hub): `relationships` (OOBI -> RFI/RFA -> VRC), `credentials` (VMC/VIC/signatures), `communities` (invite/propose/approve), `messaging` (chat), `delegations`, `contexts`. CoActOS keeps only its **app-only** data (decisions, agreements, votes, meetings, metrics, ...) as a **Layer-5** layer on that same utility server.
 
 **Decisions to confirm:** (i) move device<->instance trust + messaging onto the stack (retire the bespoke REST/relay for trust); (ii) keep app-only data as utility-server L5; (iii) keep the thin local UI<->agent bridge (unavoidable).
+
+## 27. Data placement (confirmed)
+
+§26's "decisions" were muddy; the maintainer's intent is:
+
+- **Trust is not compromised.** The full stack (TSP/libp2p; VTA/VTN/VTC/VMC/VRC/VIC/VSC/VEC/VWC/VDC) is the whole point, used per the stack everywhere it is needed.
+- **App-only data lives in TWO places per org:** the **utility server** (the org hub — canonical for the org) **and the local agent trust app on the device** (`P2PTS/trust-apps/coactos/<org>/coactos.db`) — the subset **relevant to that user** (their decisions, agreements they are party to, their meetings, their chats, the org's purpose/metrics). Both are CoActOS-owned DBs, associated to the stack by UUID (§16).
+- **The local UI<->agent channel is fine** (Capacitor `channel`/`send`; local, non-trust).
+
+So per org: **stack trust DB + CoActOS app DB on the device**, and **stack trust DB + CoActOS app DB on the utility server**; **TSP/libp2p for all trust traffic**; CoActOS's own sync for app data (server authoritative, device holds the relevant subset).
+
+**Next:** (a) the trust-flow -> `TrustStack`-domain mapping (the S3 work list — what on the server side retires); (b) the app-data sync model (server <-> device, per-user relevance).
