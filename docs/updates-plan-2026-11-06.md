@@ -250,3 +250,23 @@ Files touched: `app.ts`, `identity/member-identity.ts`, `identity/member-service
 
 **Execution:** reapply the one-pass path rewrite, convert integer-id usage to UUID usage site by site, `tsc` to green, then run the trust-dependent tests (needs `test:pg-up`). The `vta-core` device layer (signature/VRC/delegation stores) still uses the vendored repos and ports in S2/S3 so the DB stays schema-consistent end-to-end. The tree was returned to green after this discovery (no half-migrated state left in the working tree).
 
+
+## 18. S1 decision — community/key model (direction)
+
+**Direction (maintainer):** adopt the stack's `createVtc` and use the stack's credentials properly end to end:
+- A **VTC** is created when a CoActOS team/project is made **formal** — it gets its own persistent **DID** (`createVtc`), on the stack.
+- Membership = **invite (VIC) -> approval by a configured number of members -> VMC** (the stack's mint flow).
+- **VTAs** stay the person-level baseline (portable across trust apps); all credentials (VTA/VTN/VTC/VIC/VMC/VRC/VSC/VEC/VWC/VDC) are used per the stack.
+- This **retires D13's hand-rolled `createCommunity`** and its bespoke server-held community key.
+
+**Clarifying "no persistent community key":** the community's **DID + public key** are persistent (identity + rotation log). What `createVtc` does not retain is the community's **private signing key** — so the community cannot itself sign *new* credentials after creation; later issuance is **authorized by admins** (the governance guard matches `actor_is_admin` on resolved primary DIDs) and signed by an **authorized signer** (admin/issuer DID), or recorded record-only. That is the stack's model.
+
+**Open point — where post-creation issuance is signed:**
+- (a) **Instance-held issuer:** the instance holds an authorized issuer/admin **context key** (encrypted) and signs server-side via `mintMembershipVmc(signerSecretKey)` — keeps today's "approve in-app -> VMC appears" UX with a *proper stack* issuer key.
+- (b) **Device-signed:** the approving admin's agent signs; the instance records — purest per the stack.
+
+Recommendation: **(a) now, converging to (b)** as the target.
+
+**Port progress this pass (reverted to keep green):** rewriting `membership-credentials.ts` to UUID-first plus fixing `app.ts`/`circle-service.ts`/`member-service.ts`/`setup-service.ts` took the compile from **86 -> ~55 errors**. Remaining after this decision: replace `create-community.ts` with `createVtc` + the invite/approve/mint VMC flow, `signature-service.ts` (~16, mechanical), `member-identity.ts` (~6, rotation via `rotation-repo`/`persistPushedRotationLog`), and 3 test files.
+
+
