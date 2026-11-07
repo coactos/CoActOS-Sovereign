@@ -294,3 +294,18 @@ Adopting the stack's `createVtc` wholesale (which mints the founding VMC via `mi
 Therefore the server keeps the **vendored DTG format** for issued credentials until the device moves to the stack (`agent-app-mobile`, embedded Node), at which point both sides can use the published builder and `createVtc` / `mintMembershipVmc` / `DidManager.resolveCommunitySigningKey` (Model A) can be adopted. Until then the correct, verified state is the current **hybrid**: published stack for **storage** (UUID-first schema 24) + vendored **wire formats** for credentials/rotation. `main` = 368 tests, 0 fail.
 
 **Next options:** (S3) migrate the device to the embedded-Node stack (unblocks `createVtc`/Model A); or continue app features (S4 UI/IA) that don't touch the credential wire format.
+
+## 22. S3: device on the embedded-Node stack (plan + first proof)
+
+**Goal:** the CoActOS device runs the published `@p2p-trust-stack/*` as its agent (not the Metro-bundled `vta-core`), so device and server use ONE stack (storage + wire formats) — which unblocks `createVtc`/Model A (§21) and the full credential story (VTA/VTN/VTC/VMC/VRC/VIC/VSC/VEC/VWC/VDC).
+
+**Proven (first step):** `scripts/agent-spike.mjs` runs `createAgentStack({ host: createNodeHost({ home }) })` in plain Node -> creates a VTA (`did:scid:vh:1:...`), returns an OOBI, and exposes the `identity`/`relationships`/`credentials`/`communities`/`profiles`/`contexts`/`delegations` domains.
+
+**Approach (`agent-app-mobile` pattern):** a Capacitor shell + embedded Node runtime (`@capawesome/capacitor-nodejs` / nodejs-mobile) running `createAgentStack`; the UI is CoActOS's **Expo web build** in a WebView, driven by the Node agent over an event bridge. The device VTA keys live in the OS secure store via the stack's `Host`/keystore.
+
+**What retires / changes:**
+- `vta-core` (device VTA layer) + the hand-rolled trust calls in `client-core` -> replaced by `TrustStack` domain calls.
+- The UI<->agent event bridge replaces direct expo-sqlite / vta-core access.
+- Once on the stack, both sides use the published DTG builder -> adopt `createVtc` / `mintMembershipVmc` / `DidManager.resolveCommunitySigningKey`.
+
+**Open decisions:** Capacitor+WebView vs RN+embedded-Node; the bridge protocol; bootstrap/relay config; keystore mapping; how much of `client-core`'s instance/client logic remains.
