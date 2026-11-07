@@ -270,3 +270,10 @@ Recommendation: **(a) now, converging to (b)** as the target.
 **Port progress this pass (reverted to keep green):** rewriting `membership-credentials.ts` to UUID-first plus fixing `app.ts`/`circle-service.ts`/`member-service.ts`/`setup-service.ts` took the compile from **86 -> ~55 errors**. Remaining after this decision: replace `create-community.ts` with `createVtc` + the invite/approve/mint VMC flow, `signature-service.ts` (~16, mechanical), `member-identity.ts` (~6, rotation via `rotation-repo`/`persistPushedRotationLog`), and 3 test files.
 
 
+
+## 19. S1 status & the `vta-core` boundary
+
+- **The stack gives option (a) for free.** `DidManager.resolveCommunitySigningKey(uuid)` ("Model A custody") + `COMMUNITY_KEY_PASSPHRASE` — the community signing key is persisted encrypted on the host and resolvable to sign VICs/VMCs *after* community creation. So an "instance-held issuer key" is a **stack feature**, not a bespoke divergence. (Prefer this over CoActOS's own `community_key_secret` when we wire it.)
+- **The remaining compile errors sit on the `vta-core` device-layer boundary.** `signature-service.ts` (VSC sign/verify/**store** via `recordSignatureCredential`) and `member-identity.ts` (rotation via `appendRotationEntries`/`readRotationLog`) call `vta-core`, whose stores write the trust DB through the **vendored** repos (integer-id). Completing them requires porting `vta-core`'s `signature-store` (+ `rotation-log-rows`) onto the published `rotation-repo`/`credentials`/`credential-signatures` — i.e., the S2 reconciliation bleeds into S1 here.
+- **State:** the partial server port is preserved on branch **`s1-trust-layer-wip`** (86 -> ~30 errors): `trust-db.ts`, `membership-credentials.ts`, `create-community.ts` rewritten UUID-first; `app.ts`/`circle-service.ts`/`member-service.ts`/`setup-service.ts` fixed. `main` is green (`tsc` 0, stack tests 4/4).
+- **Next:** continue on `s1-trust-layer-wip` — port the `vta-core` credential/rotation stores, then the 3 test files, to green.
