@@ -14,7 +14,7 @@ import {
 } from '@coactos/vta-core';
 import { persistPushedRotationLog } from '@p2p-trust-stack/core/services/rotation-log-sync.js';
 import { findForDidDocument } from '@p2p-trust-stack/core/db/repositories/rotation-repo.js';
-import { decodeRotationLogEntry } from '@p2p-trust-stack/core/did/rotation-codec.js';
+import { rotationEntryToJson, unpackRotationEntry, parseNextKeyCommitments } from '@p2p-trust-stack/core/did/rotation-entry-codec.js';
 import type { RotationLogEntry } from '@coactos/vta-core';
 import { CONTEXT_ID } from '@coactos/client-core/protocol';
 import type { DataSource } from '@p2p-trust-stack/core/db/data-source.js';
@@ -103,7 +103,8 @@ export async function registerIdentity(
   }
   const doc = await didDocumentsRepo.findByRealDid(tx, vta.did);
   if (!doc) throw new Error('registerIdentity: DID document missing after registration');
-  await persistPushedRotationLog(tx, doc.uuid, vta.log);
+  // The stack stores the rotation log in its packed JSON form (base64 digest/signature).
+  await persistPushedRotationLog(tx, doc.uuid, vta.log.map((e) => rotationEntryToJson(e as never)));
 
   const vcJson = JSON.stringify(p.delegationVc);
   const already = await tx.get('SELECT 1 FROM credentials WHERE vc_type = ? AND subject_identity_uuid = ? AND w3c_vc_json = ?',
@@ -127,10 +128,16 @@ export async function storedLog(trust: DataSource, did: string): Promise<Rotatio
   const doc = await didDocumentsRepo.findByRealDid(trust, did);
   if (!doc) return [];
   const rows = await findForDidDocument(trust, doc.uuid);
-  // The stack stores the schema-24 superset of the vta-core rotation shape; the
-  // vta-core verifiers below read the schema-15 subset, so bridge at this one
-  // boundary (align vta-core's DID/rotation types in S2).
-  return rows.map((r) => decodeRotationLogEntry(r.signedEntry) as unknown as RotationLogEntry);
+  // Rows are the stack's packed entries; reconstruct the vta-core rotation shape
+  // (bridge at this one boundary — align vta-core's DID/rotation types in S2).
+  return rows.map((r): RotationLogEntry => {
+    const p = unpackRotationEntry(r.signedEntry);
+    return {
+      version: r.version, parameters: p.parameters, didDocument: p.didDocument,
+      prevHash: r.previousHash ?? null, nextKeyCommitments: parseNextKeyCommitments(r.newPublicKey),
+      createdAt: r.createdAt ?? 0, digest: p.digest, signature: p.signature, witnessAttestations: [],
+    } as unknown as RotationLogEntry;
+  });
 }
 
 export const identityUuidOf = didToUuid;

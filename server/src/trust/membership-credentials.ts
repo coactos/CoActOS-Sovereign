@@ -12,7 +12,7 @@ import type { Identity } from '@p2p-trust-stack/core/db/repositories/identities-
 import * as membershipsRepo from '@p2p-trust-stack/core/db/repositories/memberships-repo.js';
 import * as credentialsRepo from '@p2p-trust-stack/core/db/repositories/credentials-repo.js';
 import * as statusListsRepo from '@p2p-trust-stack/core/db/repositories/status-lists-repo.js';
-import { buildDtgCredential, type DtgCredentialVc } from '@p2p-trust-stack/core/services/dtg-credential.js';
+import { buildDtgCredential, type DtgCredentialVc } from '@coactos/vta-core';
 import { decryptSecretKey } from '@p2p-trust-stack/core/keystore/sqlite-keystore.js';
 
 export interface CommunitySigner {

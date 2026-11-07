@@ -154,12 +154,12 @@ export class MemberService {
         throw new IdentityError('You are already a member of this organization.', 409);
       }
 
-      await this.deps.trust.ds.transaction(async (tx) => {
-        const identity = await registerIdentity(tx, p, displayName, this.routingHandle(identityUuid));
-        const vtn = await identitiesRepo.findByUuid(tx, org.vtn_identity_uuid);
-        if (!vtn) throw new Error('org VTN missing from trust DB');
-        await admitWithCredential(tx, { community: vtn, member: identity, memberDid: p.vta.did, role: 'member', passphrase: this.deps.communityKeySecret });
-      });
+      // The stack's services self-transact, so no outer trust-DB transaction here.
+      const tds = this.deps.trust.ds;
+      const identity = await registerIdentity(tds, p, displayName, this.routingHandle(identityUuid));
+      const vtn = await identitiesRepo.findByUuid(tds, org.vtn_identity_uuid);
+      if (!vtn) throw new Error('org VTN missing from trust DB');
+      await admitWithCredential(tds, { community: vtn, member: identity, memberDid: p.vta.did, role: 'member', passphrase: this.deps.communityKeySecret });
 
       await client.query('INSERT INTO app.members (identity_uuid, did, display_name) VALUES ($1, $2, $3)', [identityUuid, p.vta.did, displayName]);
       await upsertContext(client, identityUuid, p);

@@ -201,7 +201,7 @@ export class RoleService {
       throw new IdentityError(st === 'accepted' ? `${target.display_name} already holds this role.` : st === 'draft' ? 'An offer to them is already waiting to be signed.' : 'This role has already been offered to them.', 409);
     }
     const note = text(body.note, 'note', 1000);
-    const org = (await this.#db.query('SELECT org_name, vtn_did FROM app.instance WHERE id = 1')).rows[0];
+    const org = (await this.#db.query('SELECT org_name, vtn_did, vtn_identity_uuid FROM app.instance WHERE id = 1')).rows[0];
     const circle = row.circle_id ? (await this.#db.query('SELECT id, name, vtc_did FROM app.circles WHERE id = $1', [row.circle_id])).rows[0] : null;
     const assigner = (await this.#db.query('SELECT did, display_name FROM app.members WHERE identity_uuid = $1', [m.identityUuid])).rows[0];
     const id = newId();
@@ -224,7 +224,7 @@ export class RoleService {
       await client.query('BEGIN');
       ceremonyId = await this.#sig.create(client, {
         artifactType: 'role-assignment',
-        artifactId: `urn:coactos:${org.vtn_did}:role-assignment:${id}`,
+        artifactId: `urn:coactos:${org.vtn_identity_uuid}:role-assignment:${id}`,
         artifact,
         subjectId: id,
         createdBy: m.identityUuid,

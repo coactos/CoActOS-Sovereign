@@ -5,7 +5,7 @@ import { InstanceClient } from '@coactos/client-core';
 import { artifactDigest, verifySignatureCredential, verifyVtaLog } from '@coactos/vta-core';
 import { deviceWithVta } from '../scripts/device-sim.ts';
 import { startInstance, type RunningInstance } from './helpers.ts';
-import * as credentialsRepo from '../../src/db/repositories/credentials-repo.ts';
+import * as credentialsRepo from '@p2p-trust-stack/core/db/repositories/credentials-repo.js';
 
 let inst: RunningInstance;
 type Dev = Awaited<ReturnType<typeof deviceWithVta>>;

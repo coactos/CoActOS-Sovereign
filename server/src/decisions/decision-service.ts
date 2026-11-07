@@ -438,7 +438,7 @@ export class DecisionService {
     const attester: string = template.attester === 'facilitator' ? (d.facilitator ?? d.proposed_by) : d.proposed_by;
 
     const [org, circle, participants, records, people] = await Promise.all([
-      this.#db.query('SELECT org_name, vtn_did FROM app.instance WHERE id = 1'),
+      this.#db.query('SELECT org_name, vtn_did, vtn_identity_uuid FROM app.instance WHERE id = 1'),
       d.circle_id ? this.#db.query('SELECT id, name, vtc_did FROM app.circles WHERE id = $1', [d.circle_id]) : null,
       this.#db.query(`SELECT m.did, m.display_name, p.role, p.position FROM app.decision_participants p JOIN app.members m USING (identity_uuid)
                         WHERE p.decision_id = $1 ORDER BY m.did`, [id]),
@@ -474,7 +474,7 @@ export class DecisionService {
       const ceremonyId = await this.#sig.create(q, {
         artifactType: 'decision-record',
         // A record taken back before signing is replaced by a new revision.
-        artifactId: `urn:coactos:${org.rows[0].vtn_did}:decision-record:${d.id}${revision > 1 ? `:r${revision}` : ''}`,
+        artifactId: `urn:coactos:${org.rows[0].vtn_identity_uuid}:decision-record:${d.id}${revision > 1 ? `:r${revision}` : ''}`,
         artifact: record,
         subjectId: d.id,
         createdBy: m.identityUuid,

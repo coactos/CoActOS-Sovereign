@@ -200,7 +200,7 @@ export class AgreementService {
     if (versions.some((v) => v.status === 'pending')) throw new IdentityError('Another version is still being signed. Wait for it, or retire the agreement.', 409);
     const ratifiers = await this.#liveSet(a);
     if (!ratifiers.length) throw new IdentityError('Nobody would sign it: add people first.', 409);
-    const org = (await this.#db.query('SELECT org_name, vtn_did FROM app.instance WHERE id = 1')).rows[0];
+    const org = (await this.#db.query('SELECT org_name, vtn_did, vtn_identity_uuid FROM app.instance WHERE id = 1')).rows[0];
     const circle = a.circle_id ? (await this.#db.query('SELECT id, name, vtc_did FROM app.circles WHERE id = $1', [a.circle_id])).rows[0] : null;
     const publishedAt = new Date();
     const artifact = {
@@ -218,7 +218,7 @@ export class AgreementService {
     await this.#db.query(
       `UPDATE app.agreement_versions SET status = 'pending', artifact = $3, artifact_id = $4, published_by = $5, published_at = $6, ratifiers = $7
         WHERE agreement_id = $1 AND version = $2`,
-      [id, draft.version, JSON.stringify(artifact), `urn:coactos:${org.vtn_did}:agreement:${a.id}:v${draft.version}`, m.identityUuid, publishedAt, ratifiers],
+      [id, draft.version, JSON.stringify(artifact), `urn:coactos:${org.vtn_identity_uuid}:agreement:${a.id}:v${draft.version}`, m.identityUuid, publishedAt, ratifiers],
     );
     await this.#db.query('UPDATE app.agreements SET title = $2, updated_at = now() WHERE id = $1', [id, draft.title]);
     await this.#notify(ratifiers, {

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { initSecrets } from '../src/secrets.ts';
-import * as identitiesRepo from '../../src/db/repositories/identities-repo.ts';
+import * as identitiesRepo from '@p2p-trust-stack/core/db/repositories/identities-repo.js';
 import { parseCoactosLink, signedStatement, encodeLog, InstanceClient } from '@coactos/client-core';
 import { primitives } from '@coactos/vta-core';
 import { deviceWithVta } from '../scripts/device-sim.ts';
@@ -83,10 +83,10 @@ test('a verified founding admin creates the organization and can sign in', async
   assert.equal(inst.env.trust.rotationLogs.getLog(ada.did).length, 1);
   const vtn = await identitiesRepo.findByRealDid(ds, wk.vtnDid);
   const memberships = await ds.all<{ role: string; status: string }>(
-    'SELECT role, status FROM memberships WHERE member_identity_id = ? AND community_identity_id = ?', admin!.id, vtn!.id);
+    'SELECT role, status FROM memberships WHERE member_identity_uuid = ? AND community_identity_uuid = ?', admin!.uuid, vtn!.uuid);
   assert.deepEqual(memberships.map((m) => ({ ...m })), [{ role: 'founding_admin', status: 'active' }]);
-  assert.equal((await ds.get<{ n: number }>('SELECT count(*) AS n FROM keys WHERE identity_id = ? AND encrypted_secret_key IS NOT NULL', admin!.id))!.n, 0);
-  assert.equal((await ds.get<{ n: number }>("SELECT count(*) AS n FROM credentials WHERE vc_type = 'delegation' AND subject_identity_id = ?", admin!.id))!.n, 1);
+  assert.equal((await ds.get<{ n: number }>('SELECT count(*) AS n FROM keys WHERE identity_uuid = ? AND encrypted_secret_key IS NOT NULL', admin!.uuid))!.n, 0);
+  assert.equal((await ds.get<{ n: number }>("SELECT count(*) AS n FROM credentials WHERE vc_type = 'delegation' AND subject_identity_uuid = ?", admin!.uuid))!.n, 1);
 
   // Signs in with the context key; is the org admin.
   const me = await ada.client.client(inst.url).me(await ada.client.accessToken(inst.url));
