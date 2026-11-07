@@ -286,3 +286,11 @@ Running `create-community.test.ts` at runtime (in-memory trust DB) showed our `c
 **Next alignment step:** replace the hand-rolled `createCommunity` + bespoke `communitySigner`/`admitWithCredential` with the stack's `createVtc` + `DidManager.resolveCommunitySigningKey` + `mintMembershipVmc`. That adopts the policy bindings + Model A key custody + the founding VMC, matching the option-(a) decision (instance-held, stack-authorized issuer key) and removing the last bespoke divergence.
 
 **Status:** the server trust layer now typechecks **green (0 errors)**; `create-community.test.ts` (3/3) and the stack tests (4/4) pass on branch `s1-trust-layer-wip`. The Postgres-backed suites (membership-credentials, signatures, ...) need Docker and were not run.
+
+## 21. S2 item 1 is coupled to the device layer
+
+Adopting the stack's `createVtc` wholesale (which mints the founding VMC via `mintMembershipVmc`, building it with the **published** DTG builder) is **incompatible with the current device layer**: `vta-core` (Metro-bundled, Node-free) verifies VMCs with the **vendored** `verifyDtgProof`, which rejects the published builder's proof format (confirmed: the agreements suite failed when the server used the published builder and passed with the vendored one).
+
+Therefore the server keeps the **vendored DTG format** for issued credentials until the device moves to the stack (`agent-app-mobile`, embedded Node), at which point both sides can use the published builder and `createVtc` / `mintMembershipVmc` / `DidManager.resolveCommunitySigningKey` (Model A) can be adopted. Until then the correct, verified state is the current **hybrid**: published stack for **storage** (UUID-first schema 24) + vendored **wire formats** for credentials/rotation. `main` = 368 tests, 0 fail.
+
+**Next options:** (S3) migrate the device to the embedded-Node stack (unblocks `createVtc`/Model A); or continue app features (S4 UI/IA) that don't touch the credential wire format.
