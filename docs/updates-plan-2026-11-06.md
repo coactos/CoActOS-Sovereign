@@ -341,3 +341,14 @@ Read the actual repo (`package.json`, `capacitor.config.json`, `www/nodejs/index
 **CoActOS variation:** agent-app-mobile uses a plain-JS UI; CoActOS's is Expo, so the shell loads the **Expo web export** into `www/` (still plain files).
 
 **Correction to §22/§24:** the bridge is Capacitor's `channel`/`send` (not a bespoke postMessage); `device-agent/src/bridge.ts` should be wrapped by (or expressed as) `channel.on`/`send` handlers (same idea as their `check-bridge`).
+
+## 26. Communication: the trust fabric is TSP/libp2p (the stack); the UI bridge is local-only
+
+Two DIFFERENT communication concerns — not to be conflated:
+
+1. **Trust / network (device<->device, device<->utility server, agent<->agent): TSP over libp2p — the stack.** `createAgentStack` builds the transport; the `TrustStack` domains (`relationships.connect(oobi)`, `credentials.*`, `communities.*`, `messaging.send`, `delegations.*`, `contexts.*`) ARE the TSP comms. CoActOS must NOT invent a protocol here — `device-agent` only calls stack domains.
+2. **Local UI<->agent (WebView UI <-> the embedded Node runtime in the same app): Capacitor's `bridge` (`channel.on`/`send`) — NOT a network protocol, carries NO trust traffic.** This is exactly what `agent-app-mobile` does: the in-app plumbing that lets the UI drive its own agent. It must not be confused with, or replace, TSP.
+
+**The real place CoActOS is bespoke and should move onto the stack: device<->instance.** Today the app talks to its org instance over a bespoke REST API (`client-core/src/instance-client.ts`, bearer tokens, `coactos://` links, the relayed relationship ceremony D17, a bespoke chat relay). Stack-native means those **trust** flows use the app-api domains over **TSP/libp2p** against the **utility server** (the org VTN hub): `relationships` (OOBI -> RFI/RFA -> VRC), `credentials` (VMC/VIC/signatures), `communities` (invite/propose/approve), `messaging` (chat), `delegations`, `contexts`. CoActOS keeps only its **app-only** data (decisions, agreements, votes, meetings, metrics, ...) as a **Layer-5** layer on that same utility server.
+
+**Decisions to confirm:** (i) move device<->instance trust + messaging onto the stack (retire the bespoke REST/relay for trust); (ii) keep app-only data as utility-server L5; (iii) keep the thin local UI<->agent bridge (unavoidable).
