@@ -21,17 +21,44 @@ the Capacitor Node.js bridge. This mirrors [`TrustStackers/agent-app-mobile`](ht
 2. **The plugin's default runtime is Node 18.20.4** — no `node:sqlite` (needs ≥ 22.5).
    `scripts/setup.mjs` pins a Node 24 build (and must evict a cached 18 runtime).
 
-## Build (on a machine with the Android SDK)
+## Build (a machine with the Android SDK)
 
 ```bash
+# Toolchain (set once). AGP 8.13 needs a JDK 17–21 — NOT 25:
+export ANDROID_HOME="$HOME/Library/Android/sdk"
+export JAVA_HOME="$(/usr/libexec/java_home -v 21)"
+
 npm install                 # Capacitor + plugin
-npm run setup               # install www/nodejs deps + argon2 shim (+ runtime pin once android/ exists)
+npm run setup               # www/nodejs deps + argon2 shim + Node 24 runtime + NDK + C++20 patch
 npm run check-bridge        # static check: UI events <-> Node handlers
 npm run build:web           # export the Expo web app (from ../mobile) into www/
 npm run android:init        # one-time: npx cap add android
-npm run setup               # re-run: pin the Android Node 24 runtime
-npm run android:build       # cap sync + gradle assembleDebug  -> APK
+npm run setup               # re-run: pin the runtime + NDK in android/variables.gradle
+npm run android:build       # cap sync + gradle assembleDebug -> app/build/outputs/apk/debug/
 ```
+
+`setup` writes into `android/` (all generated; `cap add` recreates it):
+
+- `variables.gradle` — `nodejsMobileAndroidUrl` / `nodejsMobileAndroidSha256` (the Node 24 runtime
+  the plugin downloads at Gradle build time) **and** `ndkVersion`.
+- `app/build.gradle` + `build.gradle` — read that `ndkVersion` and pin it on every subproject.
+
+**The NDK pin matters.** With no `ndkVersion`, AGP uses its release default and, if that exact
+version isn't installed, fetches the SDK repository manifest to download it. On a slow or blocked
+link that fetch fails and the build **stalls in a retry loop** (`Still waiting for package
+manifests to be fetched remotely`). `setup` pins the newest installed NDK of AGP's major (27).
+
+## iOS
+
+```bash
+npm run ios:init     # setup --ios (fetches the Node 24 iOS framework) + npx cap add ios
+npm run ios:sync     # setup --ios + cap sync ios
+npm run ios:build    # xcodebuild
+```
+
+`setup --ios` downloads `NodeMobile.xcframework` + Node headers into the plugin's `ios/libnode/`
+and patches `Package.swift` `.gnucxx17` → `.gnucxx20` (the iOS twin of the Android CMake patch);
+both are needed for any Node ≥ 22 runtime. `cap sync ios` needs a working CocoaPods.
 
 ## Relay / bootstrap
 
@@ -47,10 +74,8 @@ falls back to the instance REST client in a plain browser.
 
 ## Still to port from `agent-app-mobile` (license-compatible)
 
-- The **iOS** runtime path (Android is the reference; the C++20 plugin patch is already here at
-  `patches/capacitor-nodejs-cxx20.patch`, applied by `npm run setup`).
-- Confirm the exact **`Nodejs.channel`/`addListener` API** and the **Gradle runtime
-  variable names** against `@capawesome/capacitor-nodejs` (agent-app-mobile is the reference).
+- Confirm the exact **`Nodejs.channel`/`addListener` API** and any further **Gradle runtime
+  variable names** against a live build (the runtime + NDK + C++20 pinning is already ported).
 
 ## Communication (do not conflate)
 

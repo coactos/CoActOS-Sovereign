@@ -156,6 +156,88 @@ function patchIosCxxStandard() {
   console.log('  patched Package.swift for C++20');
 }
 
+// ── [3b] Android: pin the NDK (never download one) ──
+/**
+ * With no `ndkVersion` set, AGP uses the default for its release and — when that
+ * exact version is not installed — fetches the SDK repository manifest to
+ * download it. On a locked-down or flaky link that fetch fails and the build
+ * stalls in a retry loop ("Still waiting for package manifests to be fetched
+ * remotely"). Pinning the newest NDK that IS installed removes the download.
+ */
+const compareNumeric = (a, b) => {
+  const pa = a.split('.').map(Number);
+  const pb = b.split('.').map(Number);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i += 1) {
+    const d = (pa[i] ?? 0) - (pb[i] ?? 0);
+    if (d) return d;
+  }
+  return 0;
+};
+
+/** AGP 8.13's NDK major; a newer major is not what the plugin's native build targets. */
+const AGP_DEFAULT_NDK_MAJOR = 27;
+
+function installedNdkVersion() {
+  const sdk = process.env.ANDROID_HOME ?? process.env.ANDROID_SDK_ROOT
+    ?? path.join(os.homedir(), 'Library', 'Android', 'sdk');
+  const ndkDir = path.join(sdk, 'ndk');
+  if (!fs.existsSync(ndkDir)) return null;
+  const versions = fs.readdirSync(ndkDir).filter((v) => /^\d+\.\d+\.\d+$/.test(v)).sort(compareNumeric);
+  if (versions.length === 0) return null;
+  const preferred = versions.filter((v) => v.startsWith(`${AGP_DEFAULT_NDK_MAJOR}.`));
+  return preferred.at(-1) ?? versions.at(-1);
+}
+
+function configureAndroidNdk() {
+  const appGradle = path.join(ROOT, 'android', 'app', 'build.gradle');
+  const rootGradle = path.join(ROOT, 'android', 'build.gradle');
+  const vars = path.join(ROOT, 'android', 'variables.gradle');
+  if (!fs.existsSync(appGradle)) {
+    console.log('  android/ not present yet — run `npx cap add android`, then re-run setup');
+    return;
+  }
+  const ndk = installedNdkVersion();
+  if (!ndk) {
+    console.log('  no NDK under $ANDROID_HOME/ndk — AGP will use its default (and may download one)');
+    return;
+  }
+
+  let src = fs.readFileSync(vars, 'utf8');
+  const ndkLine = /(\n\s*ndkVersion\s*=\s*')[^']*(')/;
+  if (ndkLine.test(src)) {
+    src = src.replace(ndkLine, `$1${ndk}$2`); // keep an existing pin in sync
+  } else {
+    const close = src.lastIndexOf('}');
+    src = `${src.slice(0, close)}    ndkVersion = '${ndk}'\n${src.slice(close)}`;
+  }
+  fs.writeFileSync(vars, src, 'utf8');
+
+  // The app module reads it from rootProject.ext.
+  let app = fs.readFileSync(appGradle, 'utf8');
+  if (!/ndkVersion/.test(app)) {
+    app = app.replace(/(\n\s*compileSdk[^\n]*\n)/, `$1        ndkVersion rootProject.ext.ndkVersion\n`);
+    fs.writeFileSync(appGradle, app, 'utf8');
+  }
+
+  // Plugin modules set none, so force it for every Android subproject.
+  let root = fs.readFileSync(rootGradle, 'utf8');
+  if (!/ndkVersion/.test(root)) {
+    root += `
+// CoActOS: pin every Android module to an installed NDK so AGP never fetches an
+// SDK repo manifest to download the NDK it would otherwise default to.
+subprojects {
+    afterEvaluate { project ->
+        if (project.hasProperty('android')) {
+            project.android.ndkVersion = rootProject.ext.ndkVersion
+        }
+    }
+}
+`;
+    fs.writeFileSync(rootGradle, root, 'utf8');
+  }
+  console.log(`  pinned ndkVersion ${ndk} (installed locally; no SDK download)`);
+}
+
 // ── [4] Android plugin: C++20 ──
 /**
  * Node >= 22's V8 headers hard-require C++20 (v8config.h: "C++20 or later
@@ -221,6 +303,7 @@ async function main() {
   const steps = [
     ['Install www/nodejs deps + the argon2 shim', installNodeApp],
     ['Configure the Android runtime (Node 24)', configureAndroidRuntime],
+    ['Pin the Android NDK for the native build', configureAndroidNdk],
     ...(iosRequested ? [['Configure the iOS runtime (Node 24 + C++20)', configureIosRuntime]] : []),
     ['Patch the Capacitor Node.js plugin (C++20)', patchPlugin],
     ['Verify the assembled tree', verify],
