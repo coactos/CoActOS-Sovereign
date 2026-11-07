@@ -30,6 +30,19 @@ const run = (cmd, args, cwd) => execFileSync(cmd, args, { cwd, stdio: 'inherit' 
 const rmrf = (target) => fs.rmSync(target, { recursive: true, force: true });
 const step = (n, total, message) => console.log(`\n[${n}/${total}] ${message}`);
 
+/** Download a URL with curl's own retry/resume (GitHub + Google Maven throttle on this link). */
+function resumableDownload(url, out, { tries = 40 } = {}) {
+  fs.mkdirSync(path.dirname(out), { recursive: true });
+  for (let i = 0; i < tries; i += 1) {
+    try {
+      execFileSync('curl', ['-fsSL', '--retry', '4', '--retry-all-errors', '--retry-delay', '2',
+        '-C', '-', '--speed-limit', '20000', '--speed-time', '20', url, '-o', out], { stdio: 'inherit' });
+      return;
+    } catch { /* keep the partial file; -C - resumes it next try */ }
+  }
+  throw new Error(`gave up downloading ${url}`);
+}
+
 // ── The Node 24 runtimes (the plugin ships nodejs-mobile 18.20.4 — no node:sqlite) ──
 const NODE24_ANDROID = {
   url: 'https://github.com/gmaclennan/nodejs-mobile/releases/download/v24.18.0-0/nodejs-mobile-android-24.18.0-0.zip',
@@ -130,7 +143,10 @@ function configureIosRuntime() {
     const cacheDir = path.join(os.homedir(), '.cache', 'coactos-device-shell');
     const zipFile = path.join(cacheDir, 'nodejs-mobile-ios-24.18.0-0.zip');
     fs.mkdirSync(cacheDir, { recursive: true });
-    if (!fs.existsSync(zipFile)) run('curl', ['-fSL', NODE24_IOS.url, '-o', zipFile], ROOT);
+    if (!fs.existsSync(zipFile)) {
+      // Resumable + retried; the Android runtime download showed GitHub can truncate.
+      run('curl', ['-fSL', '--retry', '5', '--retry-delay', '2', '-C', '-', NODE24_IOS.url, '-o', zipFile], ROOT);
+    }
     const actual = sha256(zipFile);
     if (actual !== NODE24_IOS.sha256) {
       rmrf(zipFile);
@@ -238,6 +254,46 @@ subprojects {
   console.log(`  pinned ndkVersion ${ndk} (installed locally; no SDK download)`);
 }
 
+// ── [3c] pre-seed the lint jars AGP resolves during the assemble build ──
+/**
+ * `:capacitor-android:extractDebugAnnotations` resolves three sizeable jars from
+ * dl.google.com (intellij-core, kotlin-compiler, lint-checks). On a throttled link
+ * Gradle's own downloader "Read timed out"s and fails the whole APK build right at
+ * the end. We fetch them here (resumable, retried) into android/local-m2 and list
+ * that directory FIRST, so the assemble build resolves them offline.
+ * Versions match the pinned AGP 8.13.0 (lint 31.13.0).
+ */
+const GOOGLE_MAVEN = 'https://dl.google.com/dl/android/maven2';
+const LINT_DEPS = [
+  'com/android/tools/lint/lint-checks/31.13.0/lint-checks-31.13.0',
+  'com/android/tools/external/com-intellij/intellij-core/31.13.0/intellij-core-31.13.0',
+  'com/android/tools/external/com-intellij/kotlin-compiler/31.13.0/kotlin-compiler-31.13.0',
+];
+
+function ensureOfflineLintDeps() {
+  const buildGradle = path.join(ROOT, 'android', 'build.gradle');
+  if (!fs.existsSync(buildGradle)) {
+    console.log('  android/ not present yet — run `npx cap add android`, then re-run setup');
+    return;
+  }
+  const localM2 = path.join(ROOT, 'android', 'local-m2');
+  for (const rel of LINT_DEPS) {
+    for (const ext of ['jar', 'pom']) {
+      const out = path.join(localM2, `${rel}.${ext}`);
+      if (fs.existsSync(out) && fs.statSync(out).size > 0) continue;
+      resumableDownload(`${GOOGLE_MAVEN}/${rel}.${ext}`, out);
+    }
+  }
+  for (const rel of LINT_DEPS) run('unzip', ['-tq', path.join(localM2, `${rel}.jar`)], ROOT);
+  const repo = `maven { url = uri('${localM2}') }`;
+  let src = fs.readFileSync(buildGradle, 'utf8');
+  if (!src.includes(repo)) {
+    src = src.replace(/(allprojects\s*\{\s*\n\s*repositories\s*\{)/, `$1\n        ${repo}`);
+    fs.writeFileSync(buildGradle, src, 'utf8');
+  }
+  console.log('  lint deps seeded in android/local-m2 (offline) and listed first in allprojects');
+}
+
 // ── [4] Android plugin: C++20 ──
 /**
  * Node >= 22's V8 headers hard-require C++20 (v8config.h: "C++20 or later
@@ -304,6 +360,7 @@ async function main() {
     ['Install www/nodejs deps + the argon2 shim', installNodeApp],
     ['Configure the Android runtime (Node 24)', configureAndroidRuntime],
     ['Pin the Android NDK for the native build', configureAndroidNdk],
+    ['Pre-seed Google Maven lint deps (offline build)', ensureOfflineLintDeps],
     ...(iosRequested ? [['Configure the iOS runtime (Node 24 + C++20)', configureIosRuntime]] : []),
     ['Patch the Capacitor Node.js plugin (C++20)', patchPlugin],
     ['Verify the assembled tree', verify],

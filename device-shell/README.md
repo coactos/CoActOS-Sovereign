@@ -48,6 +48,11 @@ version isn't installed, fetches the SDK repository manifest to download it. On 
 link that fetch fails and the build **stalls in a retry loop** (`Still waiting for package
 manifests to be fetched remotely`). `setup` pins the newest installed NDK of AGP's major (27).
 
+For the same reason, `setup` pre-seeds three sizeable Google-Maven lint jars (`intellij-core`,
+`kotlin-compiler`, `lint-checks`, pinned to AGP 8.13.0's Lint 31.13.0) into `android/local-m2/`
+and lists that directory **first** in `allprojects`; AGP's `extractDebugAnnotations` otherwise
+resolves them from `dl.google.com` mid-build and "Read timed out"s on the same throttled link.
+
 ## iOS
 
 ```bash
