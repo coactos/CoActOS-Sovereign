@@ -35,6 +35,22 @@ function installNodeApp() {
   console.log('  replaced @node-rs/argon2 with the pure-JS shim');
 }
 
+function patchPlugin() {
+  console.log('\n[2] patch the Capacitor Node.js plugin (C++20 for the Node 24 runtime)');
+  const pluginDir = path.join(ROOT, 'node_modules', '@capawesome', 'capacitor-nodejs');
+  if (!fs.existsSync(pluginDir)) {
+    console.log('  plugin not installed yet — run `npm install` in device-shell first, then re-run setup');
+    return;
+  }
+  const patchFile = path.join(ROOT, 'patches', 'capacitor-nodejs-cxx20.patch');
+  try {
+    execFileSync('patch', ['-p1', '-N', '-i', patchFile], { cwd: pluginDir, stdio: 'inherit' });
+    console.log('  applied patches/capacitor-nodejs-cxx20.patch');
+  } catch {
+    console.log('  (patch already applied, or failed — inspect node_modules/@capawesome/capacitor-nodejs/android/CMakeLists.txt)');
+  }
+}
+
 // The plugin embeds nodejs-mobile 18.20.4 (no node:sqlite). Point the Gradle build
 // at a revived Node 24 runtime. NOTE: confirm the exact Gradle variable names in
 // @capawesome/capacitor-nodejs's android build (agent-app-mobile/scripts/setup.mjs
@@ -86,5 +102,6 @@ function verify() {
 
 console.log('Preparing the CoActOS device shell');
 installNodeApp();
+patchPlugin();
 configureAndroidRuntime();
 verify();
