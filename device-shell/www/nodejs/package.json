@@ -1,0 +1,11 @@
+{
+  "name": "coactos-device-nodejs",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "The embedded Node app CoActOS runs on the phone: the P2P Trust Stack agent (S3).",
+  "dependencies": {
+    "@p2p-trust-stack/app-api": "0.2.0",
+    "@p2p-trust-stack/core": "0.2.0"
+  }
+}

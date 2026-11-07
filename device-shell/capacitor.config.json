@@ -1,0 +1,11 @@
+{
+  "appId": "org.coactos.sovereign",
+  "appName": "CoActOS",
+  "webDir": "www",
+  "plugins": {
+    "Nodejs": {
+      "nodeDir": "nodejs",
+      "startMode": "auto"
+    }
+  }
+}

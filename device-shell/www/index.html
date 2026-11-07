@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>CoActOS</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <header>
+      <h1>CoActOS</h1>
+      <p id="runtime" class="runtime">starting the embedded Node runtime…</p>
+    </header>
+
+    <main>
+      <section>
+        <label>Passphrase <input id="passphrase" type="password" autocomplete="off" /></label>
+        <button id="open">Open the device agent</button>
+      </section>
+
+      <section>
+        <button id="getInfo">Session info</button>
+        <button id="oobi">Show my OOBI (connect)</button>
+        <button id="credentialsList">Credentials</button>
+        <button id="relationshipsList">Relationships</button>
+        <button id="communitiesList">Communities</button>
+      </section>
+
+      <pre id="log" class="log">—</pre>
+    </main>
+
+    <script src="main.js"></script>
+  </body>
+</html>

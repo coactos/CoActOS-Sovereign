@@ -364,3 +364,24 @@ Two DIFFERENT communication concerns — not to be conflated:
 So per org: **stack trust DB + CoActOS app DB on the device**, and **stack trust DB + CoActOS app DB on the utility server**; **TSP/libp2p for all trust traffic**; CoActOS's own sync for app data (server authoritative, device holds the relevant subset).
 
 **Next:** (a) the trust-flow -> `TrustStack`-domain mapping (the S3 work list — what on the server side retires); (b) the app-data sync model (server <-> device, per-user relevance).
+
+## 28. S3 shell scaffolded (`device-shell/`)
+
+Scaffolded the Capacitor shell, mirroring `agent-app-mobile`: `device-shell/` with `package.json`
+(Capacitor 8 + `@capawesome/capacitor-nodejs`), `capacitor.config.json` (`webDir: "www"`,
+`plugins.Nodejs.{nodeDir,startMode}`), the WebView UI (`www/index.html`, `main.js`, `styles.css`),
+the embedded Node app (`www/nodejs/{index.js,bootstrap.env,package.json}`), the pure-JS argon2 shim
+(`patches/argon2-shim/`), and `scripts/{setup.mjs,check-bridge.mjs}`.
+
+- `www/nodejs/index.js` sets `P2PTS_HOME` to `app.datadir()/p2pts` BEFORE the dynamic stack import
+  (Android gotcha), then wires the Capacitor `channel.on`/`send` bridge to `identity.current`,
+  `relationships.oobi/list`, `credentials.list`, `communities.list`.
+- `scripts/setup.mjs`: install `www/nodejs` deps, swap `@node-rs/argon2` for the shim, pin the Android
+  Node-24 runtime (needs the SDK to build the APK), verify (shim + a VTA smoke).
+- `scripts/check-bridge.mjs`: static check (passes) - every UI `send('<op>')` has a Node
+  `channel.on('<op>')` and every Node terminal event is rendered.
+- Not a workspace (keeps the Docker build untouched). Build steps in `device-shell/README.md`.
+
+**To port from `agent-app-mobile`:** `init-bootstrap.mjs` + a real relay; the iOS path + the C++20
+plugin patch; confirm the exact `Nodejs.channel` API + Gradle runtime variable names; drop the Expo
+web export into `www/`.

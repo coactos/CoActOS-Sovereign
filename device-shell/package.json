@@ -1,0 +1,25 @@
+{
+  "name": "coactos-device-shell",
+  "version": "0.1.0",
+  "private": true,
+  "description": "CoActOS device shell (S3): a Capacitor 8 app with an embedded Node runtime running the P2P Trust Stack agent, and the CoActOS UI in the WebView.",
+  "type": "module",
+  "license": "AGPL-3.0-only OR LicenseRef-CoActOS-Commercial",
+  "engines": { "node": ">=22.5.0" },
+  "scripts": {
+    "setup": "node scripts/setup.mjs",
+    "check-bridge": "node scripts/check-bridge.mjs",
+    "android:init": "cap add android",
+    "sync": "npm run setup && cap sync android",
+    "android:build": "npm run sync && cd android && ./gradlew assembleDebug"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^8.5.3"
+  },
+  "dependencies": {
+    "@capacitor/android": "^8.5.3",
+    "@capacitor/core": "^8.5.3",
+    "@capacitor/ios": "^8.5.3",
+    "@capawesome/capacitor-nodejs": "^0.2.0"
+  }
+}
