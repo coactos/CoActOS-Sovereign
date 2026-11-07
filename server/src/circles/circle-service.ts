@@ -302,28 +302,27 @@ export class CircleService {
       'SELECT cm.identity_uuid, cm.is_admin, m.did FROM app.circle_members cm JOIN app.members m USING (identity_uuid) WHERE cm.circle_id = $1', [id],
     )).rows as Array<{ identity_uuid: string; is_admin: boolean; did: string }>;
 
-    const vtc = await this.#trust.ds.transaction(async (tx) => {
-      const vtn = await identityByUuid(tx, org.vtn_identity_uuid);
-      const founder = await identityByUuid(tx, m.identityUuid);
-      // Community names are unique in the trust DB; the id suffix keeps same-named groups apart.
-      const created = await createCommunity(tx, {
-        name: `${c.name} · ${id.slice(0, 6)}`,
-        kind: 'vtc',
-        adminIdentityIds: [founder.id],
-        parentCommunityId: vtn.id,
-        keyPassphrase: this.#keySecret,
-      });
-      for (const x of members) {
-        await admitWithCredential(tx, {
-          community: created.identity,
-          member: x.identity_uuid === m.identityUuid ? founder : await identityByUuid(tx, x.identity_uuid),
-          memberDid: x.did,
-          role: x.identity_uuid === m.identityUuid ? 'founding_admin' : x.is_admin ? 'admin' : 'member',
-          passphrase: this.#keySecret,
-        });
-      }
-      return created;
+    // The stack's services (createCommunity) self-transact, so no outer transaction.
+    const tds = this.#trust.ds;
+    const vtn = await identityByUuid(tds, org.vtn_identity_uuid);
+    const founder = await identityByUuid(tds, m.identityUuid);
+    // Community names are unique in the trust DB; the id suffix keeps same-named groups apart.
+    const vtc = await createCommunity(tds, {
+      name: `${c.name} · ${id.slice(0, 6)}`,
+      kind: 'vtc',
+      adminIdentityUuids: [founder.uuid],
+      parentCommunityUuid: vtn.uuid,
+      keyPassphrase: this.#keySecret,
     });
+    for (const x of members) {
+      await admitWithCredential(tds, {
+        community: vtc.identity,
+        member: x.identity_uuid === m.identityUuid ? founder : await identityByUuid(tds, x.identity_uuid),
+        memberDid: x.did,
+        role: x.identity_uuid === m.identityUuid ? 'founding_admin' : x.is_admin ? 'admin' : 'member',
+        passphrase: this.#keySecret,
+      });
+    }
 
     await this.#db.query(
       `UPDATE app.circles SET formality = 'formal', vtc_identity_uuid = $2, vtc_did = $3, formalized_at = now(), updated_at = now() WHERE id = $1`,

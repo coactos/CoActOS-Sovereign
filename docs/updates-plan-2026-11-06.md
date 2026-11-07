@@ -277,3 +277,12 @@ Recommendation: **(a) now, converging to (b)** as the target.
 - **The remaining compile errors sit on the `vta-core` device-layer boundary.** `signature-service.ts` (VSC sign/verify/**store** via `recordSignatureCredential`) and `member-identity.ts` (rotation via `appendRotationEntries`/`readRotationLog`) call `vta-core`, whose stores write the trust DB through the **vendored** repos (integer-id). Completing them requires porting `vta-core`'s `signature-store` (+ `rotation-log-rows`) onto the published `rotation-repo`/`credentials`/`credential-signatures` — i.e., the S2 reconciliation bleeds into S1 here.
 - **State:** the partial server port is preserved on branch **`s1-trust-layer-wip`** (86 -> ~30 errors): `trust-db.ts`, `membership-credentials.ts`, `create-community.ts` rewritten UUID-first; `app.ts`/`circle-service.ts`/`member-service.ts`/`setup-service.ts` fixed. `main` is green (`tsc` 0, stack tests 4/4).
 - **Next:** continue on `s1-trust-layer-wip` — port the `vta-core` credential/rotation stores, then the 3 test files, to green.
+## 20. S2: adopting the stack's `createVtc` wholesale
+
+Running `create-community.test.ts` at runtime (in-memory trust DB) showed our `createCommunity` diverges from the stack's `createVtc`:
+- `createVtc` writes **14 default `community_policy_bindings`** (the stack's policy system) and **mints the founding-admin VMC at creation** (`credentials: 1`). Ours writes neither.
+- `createVtc` persists the community signing key via **Model A custody** (`DidManager`, `COMMUNITY_KEY_PASSPHRASE`); `resolveCommunitySigningKey` retrieves it — so the instance can still sign later VMCs, the stack's way.
+
+**Next alignment step:** replace the hand-rolled `createCommunity` + bespoke `communitySigner`/`admitWithCredential` with the stack's `createVtc` + `DidManager.resolveCommunitySigningKey` + `mintMembershipVmc`. That adopts the policy bindings + Model A key custody + the founding VMC, matching the option-(a) decision (instance-held, stack-authorized issuer key) and removing the last bespoke divergence.
+
+**Status:** the server trust layer now typechecks **green (0 errors)**; `create-community.test.ts` (3/3) and the stack tests (4/4) pass on branch `s1-trust-layer-wip`. The Postgres-backed suites (membership-credentials, signatures, ...) need Docker and were not run.

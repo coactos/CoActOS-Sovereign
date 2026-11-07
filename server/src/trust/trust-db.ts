@@ -8,10 +8,11 @@
  */
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { SqliteDataSource } from '../../../src/db/sqlite-data-source.js';
-import { IdentityResolver } from '../../../agent-app/src/identity-resolver.js';
-import { RotationLogStore } from '../../../src/did/rotation-log-store.js';
-import { runBundledTrustMigrations } from '@coactos/vta-core';
+import { SqliteDataSource } from '@p2p-trust-stack/core/db/sqlite-data-source.js';
+import { IdentityResolver } from '@p2p-trust-stack/core/services/identity-resolver.js';
+import { RotationLogStore } from '@p2p-trust-stack/core/did/rotation-log-store.js';
+import { runMigrations } from '@p2p-trust-stack/core/db/migrate.js';
+import { getMigrationsDir } from '@p2p-trust-stack/core/db/migrations-dir.js';
 
 export interface TrustDb {
   ds: SqliteDataSource;
@@ -22,9 +23,11 @@ export interface TrustDb {
 export async function openTrustDb(path: string): Promise<TrustDb> {
   if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true });
   const ds = new SqliteDataSource(path);
-  // Same migrations (and schema) the agent-app and devices use; see vta-core.
-  await runBundledTrustMigrations(ds);
   const raw = ds.getRawDb();
+  raw.exec('PRAGMA foreign_keys = ON');
+  raw.exec('PRAGMA journal_mode = WAL');
+  // The stack's own migrations (schema 24): the instance trust layer runs on it.
+  runMigrations(raw, getMigrationsDir());
   const rotationLogs = new RotationLogStore(raw, new IdentityResolver(raw));
   return { ds, rotationLogs, close: () => ds.close() };
 }

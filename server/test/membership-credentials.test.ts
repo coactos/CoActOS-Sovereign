@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { verifyDtgProof } from '../../src/services/dtg-credential.ts';
 import { resolveDidPeer4 } from '../../src/did/resolve.ts';
 import { extractEd25519PublicKey } from '../../src/relationship/key-extract.ts';
-import * as identitiesRepo from '../../src/db/repositories/identities-repo.ts';
+import * as identitiesRepo from '@p2p-trust-stack/core/db/repositories/identities-repo.js';
 import { backfillOrgCredentials, isRevoked, removeWithRevocation } from '../src/trust/membership-credentials.ts';
 import { readSecret } from '../src/secrets.ts';
 import { deviceWithVta } from '../scripts/device-sim.ts';
@@ -57,18 +57,18 @@ test('removing a member revokes their VMC through the status list', async () => 
   const { ds } = inst.env.trust;
   const vtn = await identitiesRepo.findByRealDid(ds, vtnDid);
   const member = await identitiesRepo.findByRealDid(ds, eve.did);
-  const credId = (await ds.get<{ membership_credential_id: number }>(
-    'SELECT membership_credential_id FROM memberships WHERE member_identity_id = ? AND community_identity_id = ?', member!.id, vtn!.id))!.membership_credential_id;
-  assert.equal(await isRevoked(ds, credId), false);
+  const credUuid = (await ds.get<{ membership_credential_uuid: string }>(
+    'SELECT membership_credential_uuid FROM memberships WHERE member_identity_uuid = ? AND community_identity_uuid = ?', member!.uuid, vtn!.uuid))!.membership_credential_uuid;
+  assert.equal(await isRevoked(ds, credUuid), false);
 
   await ds.transaction((tx) => removeWithRevocation(tx, { community: vtn!, member: member!, reason: 'left the organization' }));
-  assert.equal(await isRevoked(ds, credId), true);
+  assert.equal(await isRevoked(ds, credUuid), true);
   assert.equal((await myVmcs(eve))[0].revoked, true);
 });
 
 test('members without a VMC (from before VMCs existed) get one at startup', async () => {
   const { ds } = inst.env.trust;
-  await ds.run("UPDATE memberships SET membership_credential_id = NULL, membership_credential_uuid = NULL WHERE member_identity_uuid = (SELECT uuid FROM identities WHERE name = 'Grace')");
+  await ds.run("UPDATE memberships SET membership_credential_uuid = NULL WHERE member_identity_uuid = (SELECT uuid FROM identities WHERE name = 'Grace')");
   const vtnUuid = (await inst.env.db.query('SELECT vtn_identity_uuid FROM app.instance')).rows[0].vtn_identity_uuid;
   const n = await ds.transaction((tx) => backfillOrgCredentials(tx, vtnUuid, readSecret(inst.env.secretsDir, 'community_key_secret')));
   assert.equal(n, 1);

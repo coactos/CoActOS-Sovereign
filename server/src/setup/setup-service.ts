@@ -16,7 +16,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { Db } from '../db/pg.js';
 import type { TrustDb } from '../trust/trust-db.js';
 import { signedStatement } from '@coactos/client-core/protocol';
-import { didToUuid } from '../../../src/db/uuid-helpers.js';
+import { didToUuid } from '@p2p-trust-stack/core/db/uuid-helpers.js';
 import { createCommunity } from '../trust/create-community.js';
 import { admitWithCredential } from '../trust/membership-credentials.js';
 import { destroySetupCode, readOptionalSecret, readSecret } from '../secrets.js';
@@ -182,18 +182,17 @@ export class SetupService {
       const identityUuid = didToUuid(vta.did);
       const keyPassphrase = readSecret(this.deps.secretsDir, 'community_key_secret');
 
-      const community = await this.deps.trust.ds.transaction(async (tx) => {
-        // Routing handle in place of a libp2p PeerID (divergence D6).
-        const identity = await registerIdentity(tx, p, displayName, `${this.deps.publicUrl}/m/${identityUuid}`);
-        const org = await createCommunity(tx, {
-          name: s.org_name,
-          kind: 'vtn',
-          adminIdentityIds: [identity.id],
-          keyPassphrase,
-        });
-        await admitWithCredential(tx, { community: org.identity, member: identity, memberDid: vta.did, role: 'founding_admin', passphrase: keyPassphrase });
-        return org;
+      // The stack's services (createRemoteVta, createCommunity) manage their own
+      // transactions, so this flow is intentionally NOT wrapped in an outer one.
+      const ds = this.deps.trust.ds;
+      const identity = await registerIdentity(ds, p, displayName, `${this.deps.publicUrl}/m/${identityUuid}`);
+      const community = await createCommunity(ds, {
+        name: s.org_name,
+        kind: 'vtn',
+        adminIdentityUuids: [identity.uuid],
+        keyPassphrase,
       });
+      await admitWithCredential(ds, { community: community.identity, member: identity, memberDid: vta.did, role: 'founding_admin', passphrase: keyPassphrase });
 
       await client.query(
         `INSERT INTO app.instance (org_name, domain, vtn_identity_uuid, vtn_did) VALUES ($1, $2, $3, $4)`,

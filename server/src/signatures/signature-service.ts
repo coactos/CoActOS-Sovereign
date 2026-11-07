@@ -14,16 +14,17 @@
 import { randomBytes } from 'node:crypto';
 import type pg from 'pg';
 import {
-  SignatureCredentialError, artifactDigest, credentialDigest, recordSignatureCredential, verifySignatureCredential,
+  SIGNATURE_CREDENTIAL, SignatureCredentialError, artifactDigest, credentialDigest, verifySignatureCredential,
   type DtgCredentialVc, type SignatureIntent,
 } from '@coactos/vta-core';
 import { CONTEXT_ID } from '@coactos/client-core/protocol';
 import type { Db } from '../db/pg.js';
 import type { TrustDb } from '../trust/trust-db.js';
-import * as identitiesRepo from '../../../src/db/repositories/identities-repo.js';
-import * as membershipsRepo from '../../../src/db/repositories/memberships-repo.js';
-import * as credentialsRepo from '../../../src/db/repositories/credentials-repo.js';
-import * as statusListsRepo from '../../../src/db/repositories/status-lists-repo.js';
+import * as identitiesRepo from '@p2p-trust-stack/core/db/repositories/identities-repo.js';
+import * as membershipsRepo from '@p2p-trust-stack/core/db/repositories/memberships-repo.js';
+import * as credentialsRepo from '@p2p-trust-stack/core/db/repositories/credentials-repo.js';
+import * as statusListsRepo from '@p2p-trust-stack/core/db/repositories/status-lists-repo.js';
+import * as credentialSignaturesRepo from '@p2p-trust-stack/core/db/repositories/credential-signatures-repo.js';
 import { isRevoked } from '../trust/membership-credentials.js';
 import { IdentityError, storedLog } from '../identity/member-identity.js';
 import type { AuthedMember } from '../identity/member-service.js';
@@ -163,9 +164,9 @@ export class SignatureService {
       const slot = await this.#trust.ds.transaction(async (tx) => {
         const community = await identitiesRepo.findByRealDid(tx, s.community_did);
         if (!community) throw new Error(`community ${s.community_did} not in trust DB`);
-        const list = await statusListsRepo.findForCommunity(tx, community.id, 'revocation');
+        const list = await statusListsRepo.findForCommunity(tx, community.uuid, 'revocation');
         if (!list) throw new Error(`community ${s.community_did} has no revocation status list`);
-        return { uuid: list.uuid, index: await statusListsRepo.allocateNextIndex(tx, list.id) };
+        return { uuid: list.uuid, index: await statusListsRepo.allocateNextIndex(tx, list.uuid) };
       });
       await this.#db.query('UPDATE app.ceremony_signers SET status_list_uuid = $3, status_list_index = $4 WHERE ceremony_id = $1 AND position = $2',
         [id, s.position, slot.uuid, slot.index]);
@@ -213,18 +214,40 @@ export class SignatureService {
       // The membership it was made under must be the signer's own, unrevoked VMC from that community.
       const signer = await identitiesRepo.findByRealDid(tx, m.did);
       const community = await identitiesRepo.findByRealDid(tx, s.community_did);
-      const membership = signer && community ? await membershipsRepo.findByPair(tx, signer.id, community.id) : null;
-      const vmc = membership?.membershipCredentialId ? await credentialsRepo.findById(tx, membership.membershipCredentialId) : null;
-      if (!signer || !vmc?.w3cVcJson || membership?.status !== 'active' || await isRevoked(tx, vmc.id)) {
+      const membership = signer && community ? await membershipsRepo.findByPair(tx, signer.uuid, community.uuid) : null;
+      const vmc = membership?.membershipCredentialUuid ? await credentialsRepo.findByUuid(tx, membership.membershipCredentialUuid) : null;
+      if (!signer || !vmc?.w3cVcJson || membership?.status !== 'active' || await isRevoked(tx, vmc.uuid)) {
         throw new IdentityError('Signature refused: you are not a current member of that community.', 403);
       }
       if (credentialDigest(JSON.parse(vmc.w3cVcJson)) !== verified.membershipDigest) {
         throw new IdentityError('Signature refused: it names a membership credential that is not your current one.');
       }
-      const list = await statusListsRepo.findForCommunity(tx, community!.id, 'revocation');
-      return (await recordSignatureCredential(tx, {
-        vc: vc as DtgCredentialVc, verified, signer: { id: signer.id, uuid: signer.uuid }, statusListId: list?.id ?? null,
-      })).credentialUuid;
+      const list = await statusListsRepo.findForCommunity(tx, community!.uuid, 'revocation');
+      // Store the VSC (SignatureCredential) via the stack's repos (schema 24, UUID-first).
+      const digest = credentialDigest(vc as DtgCredentialVc);
+      const existing = await credentialsRepo.findByDigest(tx, digest);
+      if (existing) return existing.uuid;
+      const credUuid = await credentialsRepo.create(tx, {
+        vcType: 'custom_endorsement',
+        issuerIdentityUuid: signer.uuid,
+        subjectIdentityUuid: signer.uuid,
+        w3cVcJson: JSON.stringify(vc),
+        claim: JSON.stringify({
+          kind: SIGNATURE_CREDENTIAL, artifactId: verified.artifactId, artifactType: verified.artifactType, intent: verified.intent,
+          signedDigest: verified.signedDigest, community: verified.community, taskContext: verified.taskContext ?? null,
+        }),
+        validFrom: verified.signedAt,
+        credentialDigest: digest,
+      });
+      if (list && verified.credentialStatus) {
+        await credentialsRepo.setStatusListSlot(tx, credUuid, list.uuid, verified.credentialStatus.statusListIndex);
+      }
+      await credentialSignaturesRepo.create(tx, {
+        credentialUuid: credUuid,
+        signerIdentityUuid: signer.uuid,
+        signature: new TextEncoder().encode((vc as DtgCredentialVc).proof.proofValue),
+      });
+      return credUuid;
     });
 
     const client = await this.#db.connect();
@@ -261,10 +284,9 @@ export class SignatureService {
       for (const s of signed) {
         const cred = await credentialsRepo.findByUuid(tx, s.credential_uuid);
         if (!cred || cred.status === 'revoked') continue;
-        await credentialsRepo.updateStatus(tx, cred.id, 'revoked');
-        if (cred.statusListId !== null && cred.statusListIndex !== null) {
-          const list = await statusListsRepo.findById(tx, cred.statusListId);
-          await statusListsRepo.flip(tx, { statusListId: cred.statusListId, statusListUuid: list!.uuid, slotIndex: cred.statusListIndex, value: 1, reason });
+        await credentialsRepo.updateStatus(tx, cred.uuid, 'revoked');
+        if (cred.statusListUuid !== null && cred.statusListIndex !== null) {
+          await statusListsRepo.flip(tx, { statusListUuid: cred.statusListUuid, slotIndex: cred.statusListIndex, value: 1, reason });
         }
       }
     });

@@ -1,20 +1,19 @@
 /**
  * Verified Membership Credentials (VMCs) for the org VTN and formal groups (VTCs).
  *
- * Issued by the community's credential-issuer DID (its C-DID, whose key the
- * instance keeps encrypted; divergence D13), in the DTG MembershipCredential
- * shape (memberOf / membershipRole / membershipSince, as src/services/dtg/dtg-vmc.ts)
- * plus a status-list entry so the credential can be revoked. Stored in the
- * instance trust DB and delivered to the member's own device.
+ * Schema 24 (UUID-first). The VMC is signed by the community's credential-issuer
+ * (C-DID) key, which the instance keeps encrypted (divergence D13; option (a): an
+ * instance-held, stack-authorized issuer key). Stored in the instance trust DB
+ * and delivered to the member's own device.
  */
-import type { DataSource } from '../../../src/db/data-source.js';
-import * as identitiesRepo from '../../../src/db/repositories/identities-repo.js';
-import type { Identity } from '../../../src/db/repositories/identities-repo.js';
-import * as membershipsRepo from '../../../src/db/repositories/memberships-repo.js';
-import * as credentialsRepo from '../../../src/db/repositories/credentials-repo.js';
-import * as statusListsRepo from '../../../src/db/repositories/status-lists-repo.js';
-import { buildDtgCredential, type DtgCredentialVc } from '../../../src/services/dtg-credential.js';
-import { decryptSecretKey } from '../../../src/keystore/sqlite-keystore.js';
+import type { DataSource } from '@p2p-trust-stack/core/db/data-source.js';
+import * as identitiesRepo from '@p2p-trust-stack/core/db/repositories/identities-repo.js';
+import type { Identity } from '@p2p-trust-stack/core/db/repositories/identities-repo.js';
+import * as membershipsRepo from '@p2p-trust-stack/core/db/repositories/memberships-repo.js';
+import * as credentialsRepo from '@p2p-trust-stack/core/db/repositories/credentials-repo.js';
+import * as statusListsRepo from '@p2p-trust-stack/core/db/repositories/status-lists-repo.js';
+import { buildDtgCredential, type DtgCredentialVc } from '@coactos/vta-core';
+import { decryptSecretKey } from '@p2p-trust-stack/core/keystore/sqlite-keystore.js';
 
 export interface CommunitySigner {
   issuerDid: string;
@@ -23,37 +22,36 @@ export interface CommunitySigner {
 }
 
 // Decrypting a community key runs Argon2id; keep the result for the process lifetime.
-const signerCache = new Map<number, Promise<CommunitySigner>>();
+const signerCache = new Map<string, Promise<CommunitySigner>>();
 
 /** The community's credential-issuer (C-DID) key, decrypted with the instance's community-key secret. */
-export function communitySigner(db: DataSource, communityIdentityId: number, passphrase: string): Promise<CommunitySigner> {
-  let p = signerCache.get(communityIdentityId);
+export function communitySigner(db: DataSource, communityIdentityUuid: string, passphrase: string): Promise<CommunitySigner> {
+  let p = signerCache.get(communityIdentityUuid);
   if (!p) {
     p = (async () => {
       const primary = await db.get<{ did: string }>(
-        'SELECT did FROM did_documents WHERE identity_id = ? AND is_primary = 1', communityIdentityId,
+        'SELECT did FROM did_documents WHERE identity_uuid = ? AND is_primary = 1', communityIdentityUuid,
       );
       const row = await db.get<{ did: string; encrypted_secret_key: Uint8Array; salt: Uint8Array; nonce: Uint8Array; auth_tag: Uint8Array }>(
         `SELECT d.did, k.encrypted_secret_key, k.salt, k.nonce, k.auth_tag
-           FROM did_documents d JOIN keys k ON k.did_document_id = d.id
-          WHERE d.identity_id = ? AND d.context_type = 'community' AND k.key_type = 'ed25519'
+           FROM did_documents d JOIN keys k ON k.did_document_uuid = d.uuid
+          WHERE d.identity_uuid = ? AND d.context_type = 'community' AND k.key_type = 'ed25519'
             AND k.encrypted_secret_key IS NOT NULL
-          ORDER BY d.id LIMIT 1`, communityIdentityId,
+          ORDER BY d.created_at LIMIT 1`, communityIdentityUuid,
       );
-      if (!primary || !row) throw new Error(`community ${communityIdentityId} has no credential-issuer key`);
+      if (!primary || !row) throw new Error(`community ${communityIdentityUuid} has no credential-issuer key`);
       const secretKey = await decryptSecretKey(
         { ciphertext: row.encrypted_secret_key, salt: row.salt, nonce: row.nonce, authTag: row.auth_tag }, passphrase,
       );
       return { issuerDid: row.did, communityDid: primary.did, secretKey };
     })();
-    p.catch(() => signerCache.delete(communityIdentityId));
-    signerCache.set(communityIdentityId, p);
+    p.catch(() => signerCache.delete(communityIdentityUuid));
+    signerCache.set(communityIdentityUuid, p);
   }
   return p;
 }
 
 export interface IssuedVmc {
-  credentialId: number;
   credentialUuid: string;
   vc: DtgCredentialVc;
 }
@@ -67,28 +65,28 @@ export async function admitWithCredential(
   input: { community: Identity; member: Identity; memberDid: string; role: string; passphrase: string },
 ): Promise<IssuedVmc> {
   const { community, member } = input;
-  let membership = await membershipsRepo.findByPair(tx, member.id, community.id);
-  if (membership?.status === 'active' && membership.membershipCredentialId) {
-    const existing = await credentialsRepo.findById(tx, membership.membershipCredentialId);
+  let membership = await membershipsRepo.findByPair(tx, member.uuid, community.uuid);
+  if (membership?.status === 'active' && membership.membershipCredentialUuid) {
+    const existing = await credentialsRepo.findByUuid(tx, membership.membershipCredentialUuid);
     if (existing?.status === 'issued' && existing.w3cVcJson) {
-      return { credentialId: existing.id, credentialUuid: existing.uuid, vc: JSON.parse(existing.w3cVcJson) };
+      return { credentialUuid: existing.uuid, vc: JSON.parse(existing.w3cVcJson) };
     }
   }
   if (!membership) {
-    const id = await membershipsRepo.create(tx, {
-      memberIdentityId: member.id, memberIdentityUuid: member.uuid,
-      communityIdentityId: community.id, communityIdentityUuid: community.uuid,
+    const uuid = await membershipsRepo.create(tx, {
+      memberIdentityUuid: member.uuid,
+      communityIdentityUuid: community.uuid,
       role: input.role, status: 'pending',
     });
-    membership = (await membershipsRepo.findById(tx, id))!;
+    membership = (await membershipsRepo.findByUuid(tx, uuid))!;
   } else if (membership.status === 'revoked') {
-    await tx.run("UPDATE memberships SET status = 'pending', role = ?, revoked_at = NULL WHERE id = ?", input.role, membership.id);
+    await tx.run("UPDATE memberships SET status = 'pending', role = ?, revoked_at = NULL WHERE uuid = ?", input.role, membership.uuid);
   }
 
-  const signer = await communitySigner(tx, community.id, input.passphrase);
-  const statusList = await statusListsRepo.findForCommunity(tx, community.id, 'revocation');
-  if (!statusList) throw new Error(`community ${community.id} has no revocation status list`);
-  const slot = await statusListsRepo.allocateNextIndex(tx, statusList.id);
+  const signer = await communitySigner(tx, community.uuid, input.passphrase);
+  const statusList = await statusListsRepo.findForCommunity(tx, community.uuid, 'revocation');
+  if (!statusList) throw new Error(`community ${community.uuid} has no revocation status list`);
+  const slot = await statusListsRepo.allocateNextIndex(tx, statusList.uuid);
   const now = Math.floor(Date.now() / 1000);
 
   const vc = buildDtgCredential({
@@ -107,49 +105,44 @@ export async function admitWithCredential(
     signerSecretKey: signer.secretKey,
   });
 
-  const credentialId = await credentialsRepo.create(tx, {
+  const credentialUuid = await credentialsRepo.create(tx, {
     vcType: 'vmc',
-    issuerIdentityId: community.id,
     issuerIdentityUuid: community.uuid,
-    subjectIdentityId: member.id,
     subjectIdentityUuid: member.uuid,
     w3cVcJson: JSON.stringify(vc),
     claim: JSON.stringify({ memberOf: signer.communityDid, membershipRole: input.role }),
     validFrom: now,
   });
-  await credentialsRepo.setStatusListSlot(tx, credentialId, statusList.id, slot);
-  await membershipsRepo.approve(tx, membership.id, credentialId);
-  const row = await credentialsRepo.findById(tx, credentialId);
-  await tx.run('UPDATE memberships SET membership_credential_uuid = ? WHERE id = ?', row!.uuid, membership.id);
-  return { credentialId, credentialUuid: row!.uuid, vc };
+  await credentialsRepo.setStatusListSlot(tx, credentialUuid, statusList.uuid, slot);
+  await membershipsRepo.approve(tx, membership.uuid, credentialUuid);
+  return { credentialUuid, vc };
 }
 
 /** End a membership: revoke its VMC (status-list flip) and the membership row. */
 export async function removeWithRevocation(tx: DataSource, input: { community: Identity; member: Identity; reason: string }) {
-  const membership = await membershipsRepo.findByPair(tx, input.member.id, input.community.id);
+  const membership = await membershipsRepo.findByPair(tx, input.member.uuid, input.community.uuid);
   if (!membership || membership.status === 'revoked') return false;
-  if (membership.membershipCredentialId) {
-    const cred = await credentialsRepo.findById(tx, membership.membershipCredentialId);
+  if (membership.membershipCredentialUuid) {
+    const cred = await credentialsRepo.findByUuid(tx, membership.membershipCredentialUuid);
     if (cred && cred.status !== 'revoked') {
-      await credentialsRepo.updateStatus(tx, cred.id, 'revoked');
-      if (cred.statusListId !== null && cred.statusListIndex !== null) {
-        const list = await statusListsRepo.findById(tx, cred.statusListId);
+      await credentialsRepo.updateStatus(tx, cred.uuid, 'revoked');
+      if (cred.statusListUuid !== null && cred.statusListIndex !== null) {
         await statusListsRepo.flip(tx, {
-          statusListId: cred.statusListId, statusListUuid: list!.uuid, slotIndex: cred.statusListIndex, value: 1, reason: input.reason,
+          statusListUuid: cred.statusListUuid, slotIndex: cred.statusListIndex, value: 1, reason: input.reason,
         });
       }
     }
   }
-  await membershipsRepo.revoke(tx, membership.id);
+  await membershipsRepo.revoke(tx, membership.uuid);
   return true;
 }
 
 /** Is this credential revoked according to its community's status list? */
-export async function isRevoked(tx: DataSource, credentialId: number): Promise<boolean> {
-  const cred = await credentialsRepo.findById(tx, credentialId);
+export async function isRevoked(tx: DataSource, credentialUuid: string): Promise<boolean> {
+  const cred = await credentialsRepo.findByUuid(tx, credentialUuid);
   if (!cred) return true;
-  if (cred.statusListId === null || cred.statusListIndex === null) return cred.status === 'revoked';
-  const bits = await statusListsRepo.getBitstring(tx, cred.statusListId);
+  if (cred.statusListUuid === null || cred.statusListIndex === null) return cred.status === 'revoked';
+  const bits = await statusListsRepo.getBitstring(tx, cred.statusListUuid);
   return bits[cred.statusListIndex] === 1;
 }
 
@@ -167,11 +160,11 @@ export async function backfillOrgCredentials(tx: DataSource, vtnIdentityUuid: st
   const vtn = await identityByUuid(tx, vtnIdentityUuid);
   const rows = await tx.all<{ member_identity_uuid: string; role: string }>(
     `SELECT member_identity_uuid, role FROM memberships
-      WHERE community_identity_id = ? AND status = 'active' AND membership_credential_id IS NULL`, vtn.id,
+      WHERE community_identity_uuid = ? AND status = 'active' AND membership_credential_uuid IS NULL`, vtn.uuid,
   );
   for (const r of rows) {
     const member = await identityByUuid(tx, r.member_identity_uuid);
-    const doc = await tx.get<{ did: string }>('SELECT did FROM did_documents WHERE identity_id = ? AND is_primary = 1', member.id);
+    const doc = await tx.get<{ did: string }>('SELECT did FROM did_documents WHERE identity_uuid = ? AND is_primary = 1', member.uuid);
     await admitWithCredential(tx, { community: vtn, member, memberDid: doc!.did, role: r.role, passphrase });
   }
   return rows.length;

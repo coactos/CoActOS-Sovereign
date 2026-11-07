@@ -422,11 +422,11 @@ export class MeetingService {
     if (s.status !== 'completed' || !s.minutes) throw new IdentityError('Close the meeting first; then the minutes can be signed.', 409);
     if (s.ceremony_id) return { ceremonyId: s.ceremony_id as string };
     const signer = mt.facilitator ?? mt.created_by;
-    const org = (await this.#db.query('SELECT vtn_did FROM app.instance WHERE id = 1')).rows[0];
+    const org = (await this.#db.query('SELECT vtn_identity_uuid FROM app.instance WHERE id = 1')).rows[0];
     let ceremonyId = '';
     await this.#tx(async (c) => {
       ceremonyId = await this.#sig.create(c, {
-        artifactType: 'meeting-minutes', artifactId: `urn:coactos:${org.vtn_did}:meeting-minutes:${sessionId}`, artifact: s.minutes,
+        artifactType: 'meeting-minutes', artifactId: `urn:coactos:${org.vtn_identity_uuid}:meeting-minutes:${sessionId}`, artifact: s.minutes,
         subjectId: sessionId, createdBy: m.identityUuid,
         signers: [{ identityUuid: signer, intent: 'attest-outcome', communityDid: await signingCommunity(this.#db, signer, mt.circle_id) }],
       });

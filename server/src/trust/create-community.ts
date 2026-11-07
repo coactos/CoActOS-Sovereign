@@ -1,38 +1,35 @@
 /**
- * createCommunity: schema-15 `createVtc` (src/services/vtc.ts), step for step,
- * except that the community's private keys are KEPT, encrypted at rest.
+ * createCommunity — creates a community (VTN/VTC) on the stack (schema 24,
+ * UUID-first): the community DID, its did_documents + keys (the C-DID's secret
+ * kept encrypted at rest = divergence D13, option (a) instance-held issuer key),
+ * governance, founding-admin memberships, and the revocation status list.
  *
- * Divergence D13 (docs/lp2ptoip-divergences.md). Schema 15's createVtc discards
- * the secret keys of both the community DID and its C-DID (the credential
- * issuer), so a community it creates can never sign a VMC. lp2ptoip later fixed
- * this by encrypting them with `encryptSecretKey`; this does the same, with the
- * instance's generated `community_key_secret` as the passphrase.
- *
- * Keep in step with createVtc; test/create-community.test.ts compares the rows
- * both produce. Retire this at the lp2ptoip sync.
+ * Uses the stack's repos/services throughout; the community signing key is kept
+ * encrypted with the instance's `community_key_secret`, so the instance can
+ * issue VMCs to members who join later.
  */
-import type { DataSource } from '../../../src/db/data-source.js';
-import * as identitiesRepo from '../../../src/db/repositories/identities-repo.js';
-import type { Identity, IdentityRole } from '../../../src/db/repositories/identities-repo.js';
-import * as governanceRepo from '../../../src/db/repositories/governance-repo.js';
-import type { GovernanceRow } from '../../../src/db/repositories/governance-repo.js';
-import * as membershipsRepo from '../../../src/db/repositories/memberships-repo.js';
-import type { MembershipRow } from '../../../src/db/repositories/memberships-repo.js';
-import * as statusListsRepo from '../../../src/db/repositories/status-lists-repo.js';
-import type { StatusListRow } from '../../../src/db/repositories/status-lists-repo.js';
-import * as relationshipsRepo from '../../../src/db/repositories/relationships-repo.js';
-import * as keysRepo from '../../../src/db/repositories/keys-repo.js';
-import { DidPeer4Method } from '../../../src/did/did-peer4-method.js';
-import { generateUuid } from '../../../src/db/uuid-helpers.js';
-import { DidManager } from '../../../src/services/did-manager.js';
-import { encryptSecretKey } from '../../../src/keystore/sqlite-keystore.js';
+import type { DataSource } from '@p2p-trust-stack/core/db/data-source.js';
+import * as identitiesRepo from '@p2p-trust-stack/core/db/repositories/identities-repo.js';
+import type { Identity, IdentityRole } from '@p2p-trust-stack/core/db/repositories/identities-repo.js';
+import * as didDocumentsRepo from '@p2p-trust-stack/core/db/repositories/did-documents-repo.js';
+import * as governanceRepo from '@p2p-trust-stack/core/db/repositories/governance-repo.js';
+import type { GovernanceRow } from '@p2p-trust-stack/core/db/repositories/governance-repo.js';
+import * as membershipsRepo from '@p2p-trust-stack/core/db/repositories/memberships-repo.js';
+import type { MembershipRow } from '@p2p-trust-stack/core/db/repositories/memberships-repo.js';
+import * as statusListsRepo from '@p2p-trust-stack/core/db/repositories/status-lists-repo.js';
+import type { StatusListRow } from '@p2p-trust-stack/core/db/repositories/status-lists-repo.js';
+import * as relationshipsRepo from '@p2p-trust-stack/core/db/repositories/relationships-repo.js';
+import * as keysRepo from '@p2p-trust-stack/core/db/repositories/keys-repo.js';
+import { DidPeer4Method } from '@p2p-trust-stack/core/did/did-peer4-method.js';
+import { DidManager } from '@p2p-trust-stack/core/services/did-manager.js';
+import { encryptSecretKey } from '@p2p-trust-stack/core/keystore/sqlite-keystore.js';
 import {
   checkCommunityNameAvailable,
   CreateVtcConflictError,
   CreateVtcNotFoundError,
   CreateVtcValidationError,
   type VtcKind,
-} from '../../../src/services/vtc.js';
+} from '@p2p-trust-stack/core/services/vtc.js';
 
 /** Same as src/services/vtc.ts (not exported there). */
 const RESERVED_DECOY_INDICES = [0, 1, 2, 3];
@@ -40,9 +37,9 @@ const RESERVED_DECOY_INDICES = [0, 1, 2, 3];
 export interface CreateCommunityInput {
   name: string;
   kind?: VtcKind;
-  adminIdentityIds: number[];
+  adminIdentityUuids: string[];
   threshold?: number;
-  parentCommunityId?: number;
+  parentCommunityUuid?: string;
   /** Passphrase that encrypts the community's secret keys (instance `community_key_secret`). */
   keyPassphrase: string;
 }
@@ -58,43 +55,33 @@ export interface CreateCommunityResult {
 
 export async function createCommunity(db: DataSource, input: CreateCommunityInput): Promise<CreateCommunityResult> {
   if (!input.keyPassphrase) throw new CreateVtcValidationError('keyPassphrase is required');
-  if (!input.name || !input.name.trim()) {
-    throw new CreateVtcValidationError('name is required');
-  }
+  if (!input.name || !input.name.trim()) throw new CreateVtcValidationError('name is required');
   const kind: VtcKind = input.kind ?? 'vtc';
-  if (kind !== 'vtc' && kind !== 'vtn') {
-    throw new CreateVtcValidationError('kind must be one of: vtc, vtn');
-  }
-  if (!Array.isArray(input.adminIdentityIds) || input.adminIdentityIds.length === 0) {
-    throw new CreateVtcValidationError('adminIdentityIds is required and must contain at least one identity id');
+  if (kind !== 'vtc' && kind !== 'vtn') throw new CreateVtcValidationError('kind must be one of: vtc, vtn');
+  if (!Array.isArray(input.adminIdentityUuids) || input.adminIdentityUuids.length === 0) {
+    throw new CreateVtcValidationError('adminIdentityUuids is required and must contain at least one identity');
   }
 
-  const n = input.adminIdentityIds.length;
+  const n = input.adminIdentityUuids.length;
   const m = input.threshold ?? 1;
-  if (!Number.isInteger(m) || m < 1) {
-    throw new CreateVtcValidationError('threshold must be a positive integer');
-  }
+  if (!Number.isInteger(m) || m < 1) throw new CreateVtcValidationError('threshold must be a positive integer');
 
   const avail = await checkCommunityNameAvailable(db, input.name);
   if (!avail.available) throw new CreateVtcConflictError(avail.message);
 
   // Founding admins: existing human VTAs with a routing handle (createVtc's rules).
   const admins: Identity[] = [];
-  for (const adminId of input.adminIdentityIds) {
-    const identity = await identitiesRepo.findById(db, adminId);
-    if (!identity) throw new CreateVtcNotFoundError(`admin identity ${adminId} not found`);
-    if (identity.role !== 'vta') {
-      throw new CreateVtcValidationError(`admin identity ${adminId} is not a VTA (role=${identity.role})`);
-    }
+  for (const adminUuid of input.adminIdentityUuids) {
+    const identity = await identitiesRepo.findByUuid(db, adminUuid);
+    if (!identity) throw new CreateVtcNotFoundError(`admin identity ${adminUuid} not found`);
+    if (identity.role !== 'vta') throw new CreateVtcValidationError(`admin identity ${adminUuid} is not a VTA (role=${identity.role})`);
     if (identity.subjectKind !== 'human') {
       throw new CreateVtcValidationError(
-        `admin identity ${adminId} (${identity.name ?? 'unnamed'}) has subject_kind=${identity.subjectKind ?? 'null'}; only human VTAs can be founding admins`,
+        `admin identity ${adminUuid} (${identity.name ?? 'unnamed'}) has subject_kind=${identity.subjectKind ?? 'null'}; only human VTAs can be founding admins`,
       );
     }
-    if (identity.peerId === null) {
-      throw new CreateVtcValidationError(
-        `admin identity ${adminId} (${identity.name ?? 'unnamed'}) has no peer/routing handle`,
-      );
+    if (!(await identitiesRepo.hasAnyEndpoint(db, identity.uuid))) {
+      throw new CreateVtcValidationError(`admin identity ${adminUuid} (${identity.name ?? 'unnamed'}) has no peer/routing handle`);
     }
     admins.push(identity);
   }
@@ -105,53 +92,39 @@ export async function createCommunity(db: DataSource, input: CreateCommunityInpu
     const missing: string[] = [];
     for (let i = 1; i < admins.length; i++) {
       if (!(await relationshipsRepo.hasEstablishedVrcBetween(db, creator.uuid, admins[i].uuid))) {
-        missing.push(admins[i].name ?? `id=${admins[i].id}`);
+        missing.push(admins[i].name ?? `uuid=${admins[i].uuid}`);
       }
     }
-    if (missing.length > 0) {
-      throw new CreateVtcValidationError(`Cannot add admin(s) without an established VRC: ${missing.join(', ')}.`);
-    }
+    if (missing.length > 0) throw new CreateVtcValidationError(`Cannot add admin(s) without an established VRC: ${missing.join(', ')}.`);
   }
-  if (kind === 'vtc' && n > 1 && m > n) {
-    throw new CreateVtcValidationError(`threshold (${m}) cannot exceed number of admins (${n})`);
+  if (kind === 'vtc' && n > 1 && m > n) throw new CreateVtcValidationError(`threshold (${m}) cannot exceed number of admins (${n})`);
+
+  if (input.parentCommunityUuid !== undefined) {
+    const parent = await identitiesRepo.findByUuid(db, input.parentCommunityUuid);
+    if (!parent) throw new CreateVtcNotFoundError(`parent community identity ${input.parentCommunityUuid} not found`);
+    if (parent.role !== 'vtn') throw new CreateVtcValidationError(`parent community identity ${input.parentCommunityUuid} is not a VTN (role=${parent.role})`);
   }
 
-  if (input.parentCommunityId !== undefined) {
-    const parent = await identitiesRepo.findById(db, input.parentCommunityId);
-    if (!parent) throw new CreateVtcNotFoundError(`parent community identity ${input.parentCommunityId} not found`);
-    if (parent.role !== 'vtn') {
-      throw new CreateVtcValidationError(`parent community identity ${input.parentCommunityId} is not a VTN (role=${parent.role})`);
-    }
-  }
-
-  // ── 1a. Community DID (did:peer:4, as createVtc) ────────────────────────
+  // ── 1a. Community DID (did:peer:4) + identity row ───────────────────────
   const vtcKeys = await new DidPeer4Method().create();
   const communityDid = vtcKeys.did;
-  const identityId = await identitiesRepo.create(db, {
+  const communityUuid = await identitiesRepo.create(db, {
     realDid: communityDid,
     role: kind as IdentityRole,
     custody: 'local',
     name: input.name.trim(),
   });
-  const community = await identitiesRepo.findById(db, identityId);
+  const community = await identitiesRepo.findByUuid(db, communityUuid);
   if (!community) throw new Error('createCommunity: community identity not found after creation');
 
-  // 1b. did_documents row (identical to createVtc's raw insert)
-  const now = Math.floor(Date.now() / 1000);
-  const docUuid = generateUuid();
-  await db.run(
-    `INSERT INTO did_documents
-       (identity_id, identity_uuid, did, method, document_json,
-        is_primary, status, context_type, context_ref_id,
-        uuid, recorded_by_node, created_at)
-     VALUES (?, ?, ?, 'peer4', ?, 1, 'active', NULL, NULL, ?, ?, ?)`,
-    identityId, community.uuid, communityDid,
-    JSON.stringify(vtcKeys.document),
-    docUuid,
-    (db as { nodeId?: string }).nodeId ?? null,
-    now,
-  );
-  const didDocId = (await db.get<{ id: number }>('SELECT id FROM did_documents WHERE uuid = ?', docUuid))?.id;
+  // 1b. did_documents row
+  const docUuid = await didDocumentsRepo.create(db, {
+    identityUuid: community.uuid,
+    did: communityDid,
+    method: 'peer4',
+    documentJson: JSON.stringify(vtcKeys.document),
+    isPrimary: true,
+  });
 
   // 1c. Ed25519 + X25519 keys: public AND encrypted secret (the D13 difference).
   for (const [keyType, pair] of [
@@ -160,9 +133,7 @@ export async function createCommunity(db: DataSource, input: CreateCommunityInpu
   ] as const) {
     const enc = await encryptSecretKey(pair.secretKey, input.keyPassphrase);
     await keysRepo.createWithSecret(db, {
-      identityId,
       identityUuid: community.uuid,
-      didDocumentId: didDocId,
       didDocumentUuid: docUuid,
       keyType,
       publicKey: pair.publicKey,
@@ -177,13 +148,13 @@ export async function createCommunity(db: DataSource, input: CreateCommunityInpu
   const didManager = new DidManager(db);
   let credentialIssuerDid: string | null = null;
   try {
-    const cDid = await didManager.createCommunityDid(identityId);
+    const cDid = await didManager.createCommunityDid(community.uuid);
     const enc = await encryptSecretKey(cDid.signingKeyPair.secretKey, input.keyPassphrase);
     await db.run(
       `UPDATE keys SET encrypted_secret_key = ?, salt = ?, nonce = ?, auth_tag = ?
-        WHERE did_document_id = ? AND key_type = 'ed25519'`,
+        WHERE did_document_uuid = ? AND key_type = 'ed25519'`,
       Buffer.from(enc.ciphertext), Buffer.from(enc.salt), Buffer.from(enc.nonce), Buffer.from(enc.authTag),
-      cDid.didDocumentId,
+      cDid.didDocumentUuid,
     );
     credentialIssuerDid = cDid.did;
   } catch (err) {
@@ -191,67 +162,51 @@ export async function createCommunity(db: DataSource, input: CreateCommunityInpu
   }
 
   // ── 2. governance row ─────────────────────────────────────────────────
-  const governanceId = await governanceRepo.create(db, {
-    communityIdentityId: identityId,
+  const governanceUuid = await governanceRepo.create(db, {
     communityIdentityUuid: community.uuid,
     adminThresholdM: m,
     adminThresholdN: n,
-    policyRules: JSON.stringify({
-      name: input.name.trim(),
-      role: kind,
-      adminUuids: admins.map((a) => a.uuid),
-      adminVids: admins.map((a) => a.uuid),
-      adminNames: admins.map((a) => a.name ?? a.uuid),
-      threshold: m,
-    }),
-    parentCommunityId: input.parentCommunityId,
-    parentCommunityUuid: input.parentCommunityId
-      ? (await identitiesRepo.findById(db, input.parentCommunityId))?.uuid ?? undefined
-      : undefined,
+    parentCommunityUuid: input.parentCommunityUuid,
   });
 
   // ── 3. founding_admin memberships, immediately active ───────────────────
   const foundingAdmins: MembershipRow[] = [];
   for (const admin of admins) {
-    const membershipId = await membershipsRepo.create(db, {
-      memberIdentityId: admin.id,
+    const membershipUuid = await membershipsRepo.create(db, {
       memberIdentityUuid: admin.uuid,
-      communityIdentityId: identityId,
       communityIdentityUuid: community.uuid,
       role: 'founding_admin',
       status: 'active',
     });
-    await membershipsRepo.approve(db, membershipId, null);
+    await membershipsRepo.approve(db, membershipUuid, null);
     try {
-      await didManager.createMemberDid(admin.id, identityId);
+      await didManager.createMemberDid(admin.uuid, community.uuid);
     } catch (err) {
-      console.warn('[createCommunity] M-DID skipped for admin', admin.id, ':', (err as Error).message);
+      console.warn('[createCommunity] M-DID skipped for admin', admin.uuid, ':', (err as Error).message);
     }
-    const membership = await membershipsRepo.findById(db, membershipId);
+    const membership = await membershipsRepo.findByUuid(db, membershipUuid);
     if (membership) foundingAdmins.push(membership);
   }
 
   // ── 4. revocation status list with pre-flipped decoy indices ────────────
-  const statusListId = await statusListsRepo.create(db, {
-    communityIdentityId: identityId,
+  const statusListUuid = await statusListsRepo.create(db, {
     communityIdentityUuid: community.uuid,
     purpose: 'revocation',
   });
-  const statusList = await statusListsRepo.findById(db, statusListId);
+  const statusList = await statusListsRepo.findByUuid(db, statusListUuid);
   if (!statusList) throw new Error('createCommunity: status list not found after creation');
   for (const slotIndex of RESERVED_DECOY_INDICES) {
     await statusListsRepo.flip(db, {
-      statusListId,
       statusListUuid: statusList.uuid,
       slotIndex,
       value: 1,
-      reason: 'reserved decoy — pre-flipped at mint',
+      reason: 'reserved decoy - pre-flipped at mint',
     });
   }
 
-  const identity = await identitiesRepo.findById(db, identityId);
-  const governance = await governanceRepo.findById(db, governanceId);
-  const finalStatusList = await statusListsRepo.findById(db, statusListId);
+  const identity = await identitiesRepo.findByUuid(db, community.uuid);
+  const governance = await governanceRepo.findByUuid(db, governanceUuid);
+  const finalStatusList = await statusListsRepo.findByUuid(db, statusListUuid);
   if (!identity || !governance || !finalStatusList) throw new Error('createCommunity: failed to read back created rows');
 
   return { identity, did: communityDid, credentialIssuerDid, governance, foundingAdmins, statusList: finalStatusList };

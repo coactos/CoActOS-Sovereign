@@ -5,8 +5,6 @@
  * is signed with the context key.
  */
 import {
-  appendRotationEntries,
-  readRotationLog,
   verifyContextDelegation,
   delegationRootKeyVersion,
   DelegationError,
@@ -14,13 +12,17 @@ import {
   primitives,
   type VerifiedDelegation,
 } from '@coactos/vta-core';
+import { persistPushedRotationLog } from '@p2p-trust-stack/core/services/rotation-log-sync.js';
+import { findForDidDocument } from '@p2p-trust-stack/core/db/repositories/rotation-repo.js';
+import { rotationEntryToJson, unpackRotationEntry, parseNextKeyCommitments } from '@p2p-trust-stack/core/did/rotation-entry-codec.js';
+import type { RotationLogEntry } from '@coactos/vta-core';
 import { CONTEXT_ID } from '@coactos/client-core/protocol';
-import type { DataSource } from '../../../src/db/data-source.js';
-import * as identitiesRepo from '../../../src/db/repositories/identities-repo.js';
-import * as didDocumentsRepo from '../../../src/db/repositories/did-documents-repo.js';
-import * as credentialsRepo from '../../../src/db/repositories/credentials-repo.js';
-import { createRemoteVta } from '../../../src/services/vta.js';
-import { didToUuid } from '../../../src/db/uuid-helpers.js';
+import type { DataSource } from '@p2p-trust-stack/core/db/data-source.js';
+import * as identitiesRepo from '@p2p-trust-stack/core/db/repositories/identities-repo.js';
+import * as didDocumentsRepo from '@p2p-trust-stack/core/db/repositories/did-documents-repo.js';
+import * as credentialsRepo from '@p2p-trust-stack/core/db/repositories/credentials-repo.js';
+import { createRemoteVta } from '@p2p-trust-stack/core/services/vta.js';
+import { didToUuid } from '@p2p-trust-stack/core/db/uuid-helpers.js';
 import { verifyVtaLog, VtaVerificationError, type VerifiedVta } from '../trust/verify-vta.js';
 
 export class IdentityError extends Error {
@@ -101,17 +103,16 @@ export async function registerIdentity(
   }
   const doc = await didDocumentsRepo.findByRealDid(tx, vta.did);
   if (!doc) throw new Error('registerIdentity: DID document missing after registration');
-  await appendRotationEntries(tx, { id: doc.id, identityUuid: identity.uuid }, vta.log);
+  // The stack stores the rotation log in its packed JSON form (base64 digest/signature).
+  await persistPushedRotationLog(tx, doc.uuid, vta.log.map((e) => rotationEntryToJson(e as never)));
 
   const vcJson = JSON.stringify(p.delegationVc);
-  const already = await tx.get('SELECT 1 FROM credentials WHERE vc_type = ? AND subject_identity_id = ? AND w3c_vc_json = ?',
-    'delegation', identity.id, vcJson);
+  const already = await tx.get('SELECT 1 FROM credentials WHERE vc_type = ? AND subject_identity_uuid = ? AND w3c_vc_json = ?',
+    'delegation', identity.uuid, vcJson);
   if (!already) {
     await credentialsRepo.create(tx, {
       vcType: 'delegation',
-      issuerIdentityId: identity.id,
       issuerIdentityUuid: identity.uuid,
-      subjectIdentityId: identity.id,
       subjectIdentityUuid: identity.uuid,
       w3cVcJson: vcJson,
       claim: JSON.stringify({ context: p.delegation.contextId }),
@@ -123,9 +124,20 @@ export async function registerIdentity(
 }
 
 /** The stored rotation log for a DID this instance knows (for serving and for sign-in checks). */
-export async function storedLog(trust: DataSource, did: string) {
+export async function storedLog(trust: DataSource, did: string): Promise<RotationLogEntry[]> {
   const doc = await didDocumentsRepo.findByRealDid(trust, did);
-  return doc ? readRotationLog(trust, doc.id) : [];
+  if (!doc) return [];
+  const rows = await findForDidDocument(trust, doc.uuid);
+  // Rows are the stack's packed entries; reconstruct the vta-core rotation shape
+  // (bridge at this one boundary — align vta-core's DID/rotation types in S2).
+  return rows.map((r): RotationLogEntry => {
+    const p = unpackRotationEntry(r.signedEntry);
+    return {
+      version: r.version, parameters: p.parameters, didDocument: p.didDocument,
+      prevHash: r.previousHash ?? null, nextKeyCommitments: parseNextKeyCommitments(r.newPublicKey),
+      createdAt: r.createdAt ?? 0, digest: p.digest, signature: p.signature, witnessAttestations: [],
+    } as unknown as RotationLogEntry;
+  });
 }
 
 export const identityUuidOf = didToUuid;

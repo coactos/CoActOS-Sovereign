@@ -9,7 +9,7 @@ import { InstanceClient } from '@coactos/client-core';
 import { artifactDigest, verifySignatureCredential, verifyVtaLog } from '@coactos/vta-core';
 import { deviceWithVta } from '../scripts/device-sim.ts';
 import { startInstance, type RunningInstance } from './helpers.ts';
-import * as credentialsRepo from '../../src/db/repositories/credentials-repo.ts';
+import * as credentialsRepo from '@p2p-trust-stack/core/db/repositories/credentials-repo.js';
 import { isRevoked } from '../src/trust/membership-credentials.ts';
 
 let inst: RunningInstance;
@@ -114,7 +114,7 @@ test('declining revokes the offer’s signature; stepping down revokes both', as
   const assignUuid = (await inst.env.db.query('SELECT credential_uuid FROM app.ceremony_signers WHERE ceremony_id = $1 AND position = 0', [first.ceremonyId])).rows[0].credential_uuid;
   const cred = await credentialRow(assignUuid);
   assert.equal(cred?.status, 'revoked');
-  assert.equal(await isRevoked(inst.env.trust.ds, cred!.id), true, 'flipped on the status list');
+  assert.equal(await isRevoked(inst.env.trust.ds, cred!.uuid), true, 'flipped on the status list');
 
   const second = (await api().offerRole(await tok(ada), role.id, alan.did)).offer;
   await ada.client.signRequest(inst.url, second.ceremonyId);

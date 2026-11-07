@@ -6,7 +6,7 @@ import { InstanceClient, LinkedBrowserClient } from '@coactos/client-core';
 import { verifyDtgProof } from '../../src/services/dtg-credential.ts';
 import { resolveDidPeer4 } from '../../src/did/resolve.ts';
 import { extractEd25519PublicKey } from '../../src/relationship/key-extract.ts';
-import * as identitiesRepo from '../../src/db/repositories/identities-repo.ts';
+import * as identitiesRepo from '@p2p-trust-stack/core/db/repositories/identities-repo.js';
 import { deviceWithVta } from '../scripts/device-sim.ts';
 import { startInstance, type RunningInstance } from './helpers.ts';
 
@@ -80,7 +80,7 @@ test('an org admin formalizes a team: a VTC is founded and every member gets a v
   const { ds } = inst.env.trust;
   const vtc = await identitiesRepo.findByRealDid(ds, d.circle.vtcDid!);
   assert.equal(vtc?.role, 'vtc');
-  const gov = await ds.get<{ parent_community_uuid: string }>('SELECT parent_community_uuid FROM governance WHERE community_identity_id = ?', vtc!.id);
+  const gov = await ds.get<{ parent_community_uuid: string }>('SELECT parent_community_uuid FROM governance WHERE community_identity_uuid = ?', vtc!.uuid);
   const vtnUuid = (await inst.env.db.query('SELECT vtn_identity_uuid FROM app.instance')).rows[0].vtn_identity_uuid;
   assert.equal(gov?.parent_community_uuid, vtnUuid);
 
