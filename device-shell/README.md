@@ -27,19 +27,30 @@ the Capacitor Node.js bridge. This mirrors [`TrustStackers/agent-app-mobile`](ht
 npm install                 # Capacitor + plugin
 npm run setup               # install www/nodejs deps + argon2 shim (+ runtime pin once android/ exists)
 npm run check-bridge        # static check: UI events <-> Node handlers
+npm run build:web           # export the Expo web app (from ../mobile) into www/
 npm run android:init        # one-time: npx cap add android
 npm run setup               # re-run: pin the Android Node 24 runtime
 npm run android:build       # cap sync + gradle assembleDebug  -> APK
 ```
 
+## Relay / bootstrap
+
+`npm run init:bootstrap -- --host <dns-or-ip> --peer-id <12D3Koo…>` writes
+`www/nodejs/bootstrap.env` (the relay this app registers with). A client holds **no seed** — pass
+`--seed-hex`/`--words-file` only to *derive* the peer ID. An empty `bootstrap.env` = LAN-only.
+
+## UI
+
+The committed `www/` is a minimal fallback. `npm run build:web` exports the `mobile/` Expo web app
+into `www/` (`webDir`); the app uses `mobile/src/device-bridge.ts` to drive the embedded agent, and
+falls back to the instance REST client in a plain browser.
+
 ## Still to port from `agent-app-mobile` (license-compatible)
 
-- `scripts/init-bootstrap.mjs` (write `www/nodejs/bootstrap.env` from your relay), and a
-  real relay in `bootstrap.env` (empty = LAN-only).
-- The **iOS** runtime path + the **C++20 plugin patch** (`patches/`), for iOS builds.
+- The **iOS** runtime path (Android is the reference; the C++20 plugin patch is already here at
+  `patches/capacitor-nodejs-cxx20.patch`, applied by `npm run setup`).
 - Confirm the exact **`Nodejs.channel`/`addListener` API** and the **Gradle runtime
   variable names** against `@capawesome/capacitor-nodejs` (agent-app-mobile is the reference).
-- Replace the minimal `www/` UI with the **Expo web export**.
 
 ## Communication (do not conflate)
 

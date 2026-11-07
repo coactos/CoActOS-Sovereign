@@ -385,3 +385,29 @@ the embedded Node app (`www/nodejs/{index.js,bootstrap.env,package.json}`), the 
 **To port from `agent-app-mobile`:** `init-bootstrap.mjs` + a real relay; the iOS path + the C++20
 plugin patch; confirm the exact `Nodejs.channel` API + Gradle runtime variable names; drop the Expo
 web export into `www/`.
+
+## 29. S3 build-readiness: bootstrap, plugin patch, Expo web (a/b/c)
+
+Pulled the three remaining `agent-app-mobile` pieces so the shell is build-ready.
+
+**(a) bootstrap + plugin patch.** `device-shell/scripts/init-bootstrap.mjs` (copied verbatim;
+GPL-3.0-only OR commercial, Trust Stackers) writes `www/nodejs/bootstrap.env` from a relay host plus
+`--peer-id` (or `--seed-hex`/`--words-file` to *derive* it — the seed is never written: a client holds
+no key material). `npm run init:bootstrap`. `patches/capacitor-nodejs-cxx20.patch` sets
+`CMAKE_CXX_STANDARD 20` (Node 24's V8 headers hard-require it); `scripts/setup.mjs` now applies it in a
+new idempotent step **[2]**.
+
+**(b) utility-server integration.** `docs/utility-server-integration.md`: CoActOS is **L5** on the org
+VTN hub. **Shape A** (recommended): CoActOS's app service runs *alongside* the utility server — trust
+via the stack/TSP, app-only data + routes owned by CoActOS. Distinguishes the two channels (trust =
+TSP; app-only = CoActOS HTTP), per-org data placement, one-org-one-hub deployment, and migration order.
+
+**(c) Expo web export.** `device-shell/scripts/build-web.mjs` (`npm run build:web`) exports the
+`mobile/` Expo web app into `device-shell/www/` (the `webDir`). New `mobile/src/device-bridge.ts` is the
+WebView side of the UI↔agent channel — **local-only**, `inDeviceShell()` gates the embedded agent vs
+the instance REST client — so the real UI can drive the embedded agent. `.gitignore` excludes the
+export bundle (`www/_expo`, `www/assets`); the committed `www/` stays the fallback dev UI.
+
+**Remaining:** the iOS runtime path; confirm the exact `Nodejs.channel` API + Gradle runtime variable
+names against a live build.
+

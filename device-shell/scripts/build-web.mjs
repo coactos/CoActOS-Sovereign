@@ -1,0 +1,38 @@
+#!/usr/bin/env node
+/**
+ * build-web (S3, c) — export the CoActOS Expo web app into this shell's `www/`.
+ *
+ * The Expo app must include `mobile/src/device-bridge.ts` so the UI can drive the
+ * embedded Node agent when it runs inside the shell (it falls back to the instance
+ * REST client in a plain browser). `capacitor.config.json`'s `webDir` is `www`, so
+ * whatever this writes is what the WebView loads.
+ *
+ *   npm run build:web
+ *
+ * The committed `www/` is a minimal fallback dev UI; this overwrites it with the
+ * real app (git checkout device-shell/www restores the fallback).
+ */
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const REPO = path.resolve(ROOT, '..');
+const MOBILE = path.join(REPO, 'mobile');
+const OUT = path.join(ROOT, 'www');
+
+if (!fs.existsSync(path.join(MOBILE, 'package.json'))) {
+  throw new Error(`no Expo app at ${MOBILE}`);
+}
+
+console.log('[build:web] exporting the Expo web app ->', path.relative(REPO, OUT));
+execFileSync('npx', ['expo', 'export', '--platform', 'web', '--output-dir', path.relative(MOBILE, OUT)], {
+  cwd: MOBILE,
+  stdio: 'inherit',
+  env: { ...process.env, CI: '1', EXPO_OFFLINE: '1', EXPO_NO_TELEMETRY: '1' },
+});
+
+const index = path.join(OUT, 'index.html');
+if (!fs.existsSync(index)) throw new Error('expo export produced no index.html');
+console.log('[build:web] done — the Expo app now serves from www/. Rebuild: npm run android:build');

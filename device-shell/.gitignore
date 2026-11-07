@@ -1,0 +1,6 @@
+node_modules/
+android/
+ios/
+# Expo web export output (the committed www/ files are the fallback dev UI)
+www/_expo/
+www/assets/

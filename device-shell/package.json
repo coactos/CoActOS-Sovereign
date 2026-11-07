@@ -9,6 +9,7 @@
   "scripts": {
     "setup": "node scripts/setup.mjs",
     "check-bridge": "node scripts/check-bridge.mjs",
+    "build:web": "node scripts/build-web.mjs",
     "init:bootstrap": "node scripts/init-bootstrap.mjs",
     "android:init": "cap add android",
     "sync": "npm run setup && cap sync android",
