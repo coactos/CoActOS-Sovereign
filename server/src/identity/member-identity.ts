@@ -5,8 +5,6 @@
  * is signed with the context key.
  */
 import {
-  appendRotationEntries,
-  readRotationLog,
   verifyContextDelegation,
   delegationRootKeyVersion,
   DelegationError,
@@ -14,6 +12,10 @@ import {
   primitives,
   type VerifiedDelegation,
 } from '@coactos/vta-core';
+import { persistPushedRotationLog } from '@p2p-trust-stack/core/services/rotation-log-sync.js';
+import { findForDidDocument } from '@p2p-trust-stack/core/db/repositories/rotation-repo.js';
+import { decodeRotationLogEntry } from '@p2p-trust-stack/core/did/rotation-codec.js';
+import type { RotationLogEntry } from '@p2p-trust-stack/core/did/rotation-types.js';
 import { CONTEXT_ID } from '@coactos/client-core/protocol';
 import type { DataSource } from '@p2p-trust-stack/core/db/data-source.js';
 import * as identitiesRepo from '@p2p-trust-stack/core/db/repositories/identities-repo.js';
@@ -101,17 +103,15 @@ export async function registerIdentity(
   }
   const doc = await didDocumentsRepo.findByRealDid(tx, vta.did);
   if (!doc) throw new Error('registerIdentity: DID document missing after registration');
-  await appendRotationEntries(tx, { id: doc.id, identityUuid: identity.uuid }, vta.log);
+  await persistPushedRotationLog(tx, doc.uuid, vta.log);
 
   const vcJson = JSON.stringify(p.delegationVc);
-  const already = await tx.get('SELECT 1 FROM credentials WHERE vc_type = ? AND subject_identity_id = ? AND w3c_vc_json = ?',
-    'delegation', identity.id, vcJson);
+  const already = await tx.get('SELECT 1 FROM credentials WHERE vc_type = ? AND subject_identity_uuid = ? AND w3c_vc_json = ?',
+    'delegation', identity.uuid, vcJson);
   if (!already) {
     await credentialsRepo.create(tx, {
       vcType: 'delegation',
-      issuerIdentityId: identity.id,
       issuerIdentityUuid: identity.uuid,
-      subjectIdentityId: identity.id,
       subjectIdentityUuid: identity.uuid,
       w3cVcJson: vcJson,
       claim: JSON.stringify({ context: p.delegation.contextId }),
@@ -123,9 +123,11 @@ export async function registerIdentity(
 }
 
 /** The stored rotation log for a DID this instance knows (for serving and for sign-in checks). */
-export async function storedLog(trust: DataSource, did: string) {
+export async function storedLog(trust: DataSource, did: string): Promise<RotationLogEntry[]> {
   const doc = await didDocumentsRepo.findByRealDid(trust, did);
-  return doc ? readRotationLog(trust, doc.id) : [];
+  if (!doc) return [];
+  const rows = await findForDidDocument(trust, doc.uuid);
+  return rows.map((r) => decodeRotationLogEntry(r.signedEntry));
 }
 
 export const identityUuidOf = didToUuid;
