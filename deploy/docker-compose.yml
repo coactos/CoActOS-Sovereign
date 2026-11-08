@@ -47,6 +47,7 @@ services:
     <<: *instance-image
     environment:
       COACTOS_DOMAIN: ${COACTOS_DOMAIN:?Set COACTOS_DOMAIN in .env}
+      COACTOS_PUBLIC_URL: ${COACTOS_PUBLIC_URL:-}
       PGHOST: postgres
       PGUSER: coactos
       PGDATABASE: coactos
@@ -57,6 +58,10 @@ services:
     volumes:
       - appdata:/data
       - secrets:/secrets
+    # Local loopback for a tunnel (ngrok / cloudflared / tailscale) so a phone can reach
+    # the instance with a trusted cert during development. Remove for a real deployment.
+    ports:
+      - "127.0.0.1:3000:3000"
     # Lets the optional AI assistant reach a model server (e.g. Ollama) on this host
     # as http://host.docker.internal:11434/v1 (Docker Desktop has it built in).
     extra_hosts:

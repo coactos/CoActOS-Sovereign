@@ -122,6 +122,52 @@ approve. The browser session and the phone now act as the same identity (VTA).
 
 ---
 
+## Local dev — sign in from a physical phone (ngrok tunnel)
+
+`COACTOS_DOMAIN=localhost` is fine for a browser or the **emulator**, but a real phone can't reach
+`https://localhost` (that's the phone itself) and won't trust Caddy's self-signed cert. To let a
+phone take part (claim, join, or approve a browser sign-in) during development, expose the
+instance through a tunnel with a public HTTPS cert — no DNS or server needed:
+
+```bash
+brew install ngrok && ngrok config add-authtoken <token>   # free account at ngrok.com
+```
+
+The app's HTTP port must be published on a host loopback first (add once to
+`deploy/docker-compose.yml`, under the `app` service):
+
+```yaml
+    ports:
+      - "127.0.0.1:3000:3000"   # local loopback for the ngrok/cloudflared tunnel
+```
+
+Then:
+
+```bash
+docker compose up -d          # recreate app with the port (compose also forwards COACTOS_PUBLIC_URL)
+ngrok http 3000               # prints a public URL, e.g. https://xyz.ngrok-free.app
+```
+
+In `deploy/.env`:
+
+```bash
+COACTOS_PUBLIC_URL=https://xyz.ngrok-free.app
+docker compose up -d          # recreate app with the new public URL
+```
+
+Reload the web page — its setup / join / sign-in QR codes now advertise the tunnel URL, and a
+phone scans them over the internet with a certificate it trusts.
+
+- Keep the ngrok process running. The URL is **random per launch** on the free tier; if ngrok
+  restarts, update `COACTOS_PUBLIC_URL` and `docker compose up -d` again (a static-domain plan,
+  or Cloudflare Tunnel / Tailscale Funnel, avoids that).
+- **Dev only** — remove the `127.0.0.1:3000` publish (and the tunnel) before a real deployment.
+- A phone approving a sign-in must already be a **member** (or the admin) of the org — i.e. *the
+  same identity* that claimed/joined it. Restore that identity on the phone from its 24-word
+  recovery phrase, or invite the phone's identity as a member.
+
+---
+
 ## Part 4 — The trust hub (utility server, "Option A") — ⚠️ in progress
 
 The hub ("utility server") is the org's VTN on the P2P Trust Stack. It is a **separate, AGPL-3.0-only
