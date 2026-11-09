@@ -523,7 +523,7 @@ export class InstanceClient {
     return this.#call<{ nonce: string; domain: string; expiresAt: string }>('POST', '/api/v1/auth/challenge', { body: { did } });
   }
 
-  login(body: { did: string; nonce: string; signature: string; delegation?: unknown; deviceId?: string }) {
+  login(body: { did: string; nonce: string; signature: string; delegation?: unknown; deviceId?: string; signingKey?: 'vta' }) {
     return this.#call<{ accessToken: string; expiresAt: string }>('POST', '/api/v1/auth/login', { body });
   }
 

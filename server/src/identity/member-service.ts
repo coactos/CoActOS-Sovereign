@@ -27,7 +27,7 @@ import {
   type VerifiedPresentation,
 } from './member-identity.js';
 import { issueAccessToken, verifyAccessToken, type AccessClaims } from './tokens.js';
-import { DelegationError } from '@coactos/vta-core';
+import { DelegationError, extractEd25519PublicKey } from '@coactos/vta-core';
 import type { DeviceService } from './device-service.js';
 import type { GovernanceService } from '../governance/governance-service.js';
 
@@ -177,12 +177,24 @@ export class MemberService {
 
   // ── sign-in ─────────────────────────────────────────────────────────────
 
-  async login(body: { did?: unknown; nonce?: unknown; signature?: unknown; delegation?: unknown; deviceId?: unknown }) {
+  async login(body: { did?: unknown; nonce?: unknown; signature?: unknown; delegation?: unknown; deviceId?: unknown; signingKey?: unknown }) {
     const did = body.did;
     if (typeof did !== 'string') throw new IdentityError('did is required');
     const identityUuid = identityUuidOf(did);
     const member = (await this.deps.db.query('SELECT display_name FROM app.members WHERE identity_uuid = $1', [identityUuid])).rows[0];
     if (!member) throw new IdentityError('You are not a member of this organization.', 403);
+
+    // A device may sign in directly with its VTA root key — the stack-agent model,
+    // where the UI holds no context key. Verified against the stored rotation log.
+    if (body.signingKey === 'vta') {
+      const log = await storedLog(this.deps.trust.ds, did);
+      if (!log.length) throw new IdentityError('No identity record for this member.', 403);
+      const vtaKey = extractEd25519PublicKey(log.at(-1)!.didDocument);
+      await this.#consumeChallenge(this.deps.db, did, body.nonce);
+      verifyContextSignature(vtaKey, signedStatement('login', this.deps.domain, body.nonce as string, did), body.signature);
+      const { token, expiresAt } = issueAccessToken(this.deps.sessionSecret, { sub: identityUuid, did, aud: this.deps.domain });
+      return { accessToken: token, expiresAt };
+    }
 
     // A linked browser signs in with its own key (never the context key).
     if (body.deviceId !== undefined) {

@@ -118,6 +118,17 @@ test('sign-in challenges are single-use and bound to the DID that asked', async 
   );
 });
 
+test('a member signs in with the VTA root key in the stack-agent model', async () => {
+  const api = new InstanceClient(acme.url);
+  const rootSeed = new Uint8Array(Buffer.from(ada.secrets.get('vta.rootSeed')!, 'base64'));
+  const ch = await api.challenge(ada.did);
+  const sig = b64sig(rotationKeyPair(rootSeed, 0).secretKey, signedStatement('login', ch.domain, ch.nonce, ada.did));
+  const { accessToken } = await api.login({ did: ada.did, nonce: ch.nonce, signature: sig, signingKey: 'vta' });
+  const me = await api.me(accessToken);
+  assert.equal(me.did, ada.did);
+  assert.equal(me.signedInWith, 'coactos-key');
+});
+
 test('non-members cannot sign in; a delegation not from the current root key is refused', async () => {
   const stranger = await deviceWithVta('Stranger');
   await assert.rejects(stranger.client.accessToken(acme.url), (e: { status: number }) => e.status === 403);
