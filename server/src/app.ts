@@ -220,6 +220,23 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     };
   });
 
+  // ── CORS ─────────────────────────────────────────────────────────────────
+  // The device shell serves the app at capacitor://localhost and fetches this
+  // instance cross-origin; the plain web app is same-origin. Reflect the request
+  // origin (API auth is by bearer token, so this widens no access) and answer the
+  // browser's OPTIONS preflight.
+  app.addHook('onRequest', async (req, reply) => {
+    const origin = req.headers.origin;
+    if (origin) {
+      reply.header('Access-Control-Allow-Origin', origin);
+      reply.header('Vary', 'Origin');
+      reply.header('Access-Control-Allow-Methods', 'GET,HEAD,POST,PATCH,DELETE,OPTIONS');
+      reply.header('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+      reply.header('Access-Control-Max-Age', '600');
+    }
+    if (req.method === 'OPTIONS') return reply.code(204).send();
+  });
+
   // ── web app ─────────────────────────────────────────────────────────────
   const webDir = deps.webDir && existsSync(join(deps.webDir, 'index.html')) ? deps.webDir : null;
   if (webDir) {

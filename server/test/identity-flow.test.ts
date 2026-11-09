@@ -118,6 +118,11 @@ test('sign-in challenges are single-use and bound to the DID that asked', async 
   );
 });
 
+test('CORS: the instance reflects the requesting origin', async () => {
+  const res = await fetch(`${acme.url}/healthz`, { headers: { Origin: 'capacitor://localhost' } });
+  assert.equal(res.headers.get('access-control-allow-origin'), 'capacitor://localhost');
+});
+
 test('a member signs in with the VTA root key in the stack-agent model', async () => {
   const api = new InstanceClient(acme.url);
   const rootSeed = new Uint8Array(Buffer.from(ada.secrets.get('vta.rootSeed')!, 'base64'));
