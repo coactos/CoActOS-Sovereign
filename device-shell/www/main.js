@@ -47,7 +47,9 @@ function handleMessage(msg) {
     case 'credentialInvitations': addLog('credentialInvitations', JSON.stringify(msg.invitations, null, 2)); break;
     case 'credentialAcceptInvitation': addLog('credentialAcceptInvitation', JSON.stringify(msg, null, 2)); break;
     case 'error': addLog(msg.step || 'error', msg.message); break;
-    default: break;
+    default:
+      if (event && typeof event === 'string') addLog(event, JSON.stringify(msg, null, 2));
+      break;
   }
 }
 
