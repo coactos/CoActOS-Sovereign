@@ -5,6 +5,8 @@
 import { LinkedBrowserClient, type ChatEngine, type InstanceClient } from '@coactos/client-core';
 import { browserChatStore, browserSigner, chatKeys, linkStore } from './browser-key';
 import type { SavedInstance } from './device';
+import { inDeviceShell } from './device-bridge';
+import { shellClient, instances } from './shell-client';
 
 export interface OrgSession {
   instance: string;
@@ -25,7 +27,17 @@ export function browserClient(): Promise<LinkedBrowserClient> {
   return client;
 }
 
-export async function openOrg(_instance: string): Promise<OrgSession> {
+export async function openOrg(instance: string): Promise<OrgSession> {
+  if (inDeviceShell()) {
+    const c = shellClient();
+    return {
+      instance,
+      api: c.client(instance),
+      token: () => c.accessToken(instance),
+      kind: 'phone',
+      chat: () => Promise.reject(new Error('Chat will arrive when the messaging domain is wired onto the stack.')),
+    };
+  }
   const c = await browserClient();
   const chat = async () => {
     const keys = await chatKeys();
@@ -36,6 +48,7 @@ export async function openOrg(_instance: string): Promise<OrgSession> {
 }
 
 export async function knownOrgs(): Promise<SavedInstance[]> {
+  if (inDeviceShell()) return instances.list();
   const c = await browserClient();
   if (!(await c.linked())) return [];
   const info = await c.api.info();

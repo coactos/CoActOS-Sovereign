@@ -48,3 +48,14 @@ export function openAgent(name: string, passphrase: string): Promise<{ did: stri
 export function identityCurrent(): Promise<{ active: boolean; did?: string; name?: string }> {
   return request('identityCurrent', {});
 }
+
+/** The active identity's DID, or null before one is created. */
+export async function identityDid(): Promise<string | null> {
+  const r = await request<{ did?: string }>('identityCurrent', {});
+  return r?.did ?? null;
+}
+
+/** Sign a message with the VTA's Ed25519 key (base64 signature). */
+export function identitySign(message: string): Promise<{ signature: string }> {
+  return request<{ signature: string }>('identitySign', { message });
+}
