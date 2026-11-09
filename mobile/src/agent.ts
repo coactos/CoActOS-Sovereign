@@ -1,0 +1,50 @@
+/**
+ * Device-shell agent client (S3): request/response over the Capacitor bridge.
+ * `request(op, payload)` correlates the agent's reply by id. Used when the app
+ * runs inside `device-shell` — outside it, the app uses the instance REST client.
+ */
+import { deviceAgent, onAgentMessage, type AgentMessage } from './device-bridge';
+
+let seq = 0;
+let subscribed = false;
+const pending = new Map<string, { resolve: (v: unknown) => void; reject: (e: Error) => void }>();
+
+type Reply = { id?: string; ok?: boolean; result?: unknown; error?: string };
+
+function handleMessage(msg: AgentMessage): void {
+  const data = (msg.args?.[0] ?? {}) as Reply;
+  if (!data || typeof data.id !== 'string') return;
+  const p = pending.get(data.id);
+  if (!p) return;
+  pending.delete(data.id);
+  if (data.ok) p.resolve(data.result);
+  else p.reject(new Error(data.error ?? `agent op "${msg.eventName}" failed`));
+}
+
+function ensureSubscribed(): void {
+  if (subscribed) return;
+  subscribed = true;
+  onAgentMessage(handleMessage);
+}
+
+/** Send one request to the embedded agent and await the correlated reply. */
+export function request<T = unknown>(op: string, payload: Record<string, unknown> = {}): Promise<T> {
+  ensureSubscribed();
+  const plugin = deviceAgent();
+  if (!plugin) return Promise.reject(new Error('Not inside the device shell.'));
+  const id = `${Date.now().toString(36)}-${++seq}`;
+  return new Promise<T>((resolve, reject) => {
+    pending.set(id, { resolve: resolve as (v: unknown) => void, reject });
+    void plugin.send({ eventName: op, args: [{ id, ...payload }] }).catch(reject);
+  });
+}
+
+/** Create (or unlock) the device agent's identity. Returns its DID + name. */
+export function openAgent(name: string, passphrase: string): Promise<{ did: string | null; name: string | null }> {
+  return request<{ did: string | null; name: string | null }>('open', { name, passphrase });
+}
+
+/** The active identity, when the agent is opened. */
+export function identityCurrent(): Promise<{ active: boolean; did?: string; name?: string }> {
+  return request('identityCurrent', {});
+}

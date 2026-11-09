@@ -28,11 +28,11 @@ let stack = null;
 let started = false;
 
 /** Create (or unlock) the device agent and start it. Idempotent. */
-async function open(passphrase) {
+async function open(passphrase, name = AGENT_NAME) {
   if (stack) return stack;
   const { createAgentStack, createNodeHost } = await import('@p2p-trust-stack/app-api');
   const host = createNodeHost({ home: process.env.P2PTS_HOME });
-  stack = await createAgentStack({ host, agent: { name: AGENT_NAME, passphrase } });
+  stack = await createAgentStack({ host, agent: { name, passphrase } });
   if (!started) { await stack.start(); started = true; }
   return stack;
 }
@@ -42,10 +42,14 @@ const run = (step, fn) => { void fn().catch((e) => fail(step, e)); };
 // ---------------------------------------------------------------------------
 // Operations (one event each; the WebView replies on `message`/`ready`).
 // ---------------------------------------------------------------------------
-channel.on('open', ({ passphrase } = {}) => run('open', async () => {
-  await open(String(passphrase ?? ''));
-  const me = await stack.identity.current();
-  send('opened', { did: me?.did ?? null });
+channel.on('open', ({ id, name, passphrase } = {}) => run('open', async () => {
+  try {
+    await open(String(passphrase ?? ''), String(name ?? ''));
+    const me = await stack.identity.current();
+    send('open', { id, ok: true, result: { did: me?.did ?? null, name: me?.name ?? null } });
+  } catch (e) {
+    send('open', { id, ok: false, error: String((e && e.message) || e) });
+  }
 }));
 
 channel.on('getInfo', () => run('info', async () => {
@@ -110,10 +114,14 @@ channel.on('credentialAcceptInvitation', ({ uuid } = {}) => run('credentialAccep
 // The UI sends `wireName`; the agent replies `wireName` with the domain result.
 // Mirrors device-agent/src/bridge.ts HANDLERS (dot-names there, camelCase here).
 const on = (op, fn) => channel.on(op, (...args) => {
-  const payload = args[0] ?? {};
-  run(op, async () => { send(op, await fn(stack, payload)); });
+  const { id, ...payload } = args[0] ?? {};
+  run(op, async () => {
+    try { send(op, { id, ok: true, result: await fn(stack, payload) }); }
+    catch (e) { send(op, { id, ok: false, error: String((e && e.message) || e) }); }
+  });
 });
 
+on('identityCurrent', (s) => s.identity.current());
 on('identitySign', (s, p) => s.identity.sign(String(p.message ?? '')));
 on('identityList', (s) => s.identity.list());
 on('identityCreate', (s, p) => s.identity.create({ name: String(p.name ?? ''), passphrase: String(p.passphrase ?? ''), subjectKind: p.subjectKind }));

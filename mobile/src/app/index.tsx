@@ -4,11 +4,13 @@ import { ActivityIndicator, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { IS_WEB, knownOrgs, orgParam } from '../session';
 import { getDevice } from '../device';
+import { inDeviceShell } from '../device-bridge';
 
 export default function Index() {
   const router = useRouter();
   useEffect(() => {
     (async () => {
+      if (inDeviceShell()) { router.replace('/shell'); return; }
       if (IS_WEB) {
         const orgs = await knownOrgs();
         router.replace(orgs.length ? `/org/${orgParam(orgs[0].url)}` : '/link');
