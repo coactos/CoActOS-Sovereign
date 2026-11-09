@@ -20,7 +20,7 @@ process.env.P2PTS_HOME = `${app.datadir()}/p2pts`;
 const AGENT_NAME = 'coactos';
 
 /** Send an event to the WebView. */
-const send = (event, data = {}) => channel.postMessage({ event, ...data });
+const send = (event, data = {}) => channel.post(event, data);
 const fail = (step, err) => send('error', { step, message: String((err && err.message) || err) });
 const log = (...a) => { try { console.log('[coactos]', ...a); } catch { /* ignore */ } };
 
@@ -109,8 +109,8 @@ channel.on('credentialAcceptInvitation', ({ uuid } = {}) => run('credentialAccep
 // One op per line: `on('wireName', (stack, payload) => stackDomain.method(…))`.
 // The UI sends `wireName`; the agent replies `wireName` with the domain result.
 // Mirrors device-agent/src/bridge.ts HANDLERS (dot-names there, camelCase here).
-const on = (op, fn) => channel.on(op, (msg = {}) => {
-  const { event, ...payload } = msg;
+const on = (op, fn) => channel.on(op, (...args) => {
+  const payload = args[0] ?? {};
   run(op, async () => { send(op, await fn(stack, payload)); });
 });
 

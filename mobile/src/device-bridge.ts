@@ -10,12 +10,13 @@
  * stack (TSP/libp2p) inside the embedded Node agent. See docs/updates-plan §26.
  */
 interface CapacitorNodejsPlugin {
-  addListener(event: 'message' | 'ready', cb: (msg: unknown) => void): void;
-  channel: { postMessage(msg: unknown): void };
+  addListener(event: 'message' | 'ready', cb: (msg: unknown) => void): Promise<unknown>;
+  send(options: { eventName: string; args: unknown[] }): Promise<void>;
 }
 
-export interface AgentMessage extends Record<string, unknown> {
-  event: string;
+export interface AgentMessage {
+  eventName: string;
+  args: unknown[];
 }
 
 /** The Capacitor Node.js plugin, or null when not running inside the shell. */
@@ -40,5 +41,5 @@ export function onAgentReady(cb: (info: { node?: string } | undefined) => void):
 
 /** Send one request to the embedded agent (one event per action). */
 export function sendToAgent(event: string, payload: Record<string, unknown> = {}): void {
-  deviceAgent()?.channel.postMessage({ event, ...payload });
+  deviceAgent()?.send({ eventName: event, args: [payload] });
 }

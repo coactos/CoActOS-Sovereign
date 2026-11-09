@@ -23,32 +23,34 @@ function setRuntime(text, bad) {
 
 /** Send one request to the embedded Node agent. */
 function send(event, payload = {}) {
-  Nodejs.channel.postMessage({ event, ...payload });
+  Nodejs.send({ eventName: event, args: [payload] });
 }
 
 /** Handle a terminal event posted by the Node app. */
 function handleMessage(msg) {
-  const event = msg && msg.event;
+  const event = msg && msg.eventName;
+  const data = (msg && msg.args && msg.args[0]) || {};
   switch (event) {
-    case 'opened': addLog('opened', `VTA ${msg.did ?? '(none)'}`); break;
-    case 'info': addLog('info', JSON.stringify({ did: msg.did, oobi: msg.oobi }, null, 2)); break;
-    case 'oobi': addLog('oobi', msg.oobi); break;
-    case 'credentials': addLog('credentials', JSON.stringify(msg.credentials, null, 2)); break;
-    case 'relationships': addLog('relationships', JSON.stringify(msg.relationships, null, 2)); break;
-    case 'communities': addLog('communities', JSON.stringify(msg.communities, null, 2)); break;
-    case 'relationshipsConnected': addLog('relationshipsConnected', JSON.stringify({ ok: msg.ok, message: msg.message }, null, 2)); break;
-    case 'relationshipsGet': addLog('relationshipsGet', JSON.stringify(msg.relationship, null, 2)); break;
-    case 'relationshipsVerified': addLog('relationshipsVerified', JSON.stringify(msg, null, 2)); break;
-    case 'relationshipsVrc': addLog('relationshipsVrc', JSON.stringify(msg, null, 2)); break;
-    case 'relationshipsDtgVrc': addLog('relationshipsDtgVrc', JSON.stringify(msg, null, 2)); break;
-    case 'relationshipsGraph': addLog('relationshipsGraph', JSON.stringify(msg.graph, null, 2)); break;
-    case 'credentialsSignatures': addLog('credentialsSignatures', JSON.stringify(msg.signatures, null, 2)); break;
-    case 'credentialRevoked': addLog('credentialRevoked', JSON.stringify(msg.credential, null, 2)); break;
-    case 'credentialInvitations': addLog('credentialInvitations', JSON.stringify(msg.invitations, null, 2)); break;
-    case 'credentialAcceptInvitation': addLog('credentialAcceptInvitation', JSON.stringify(msg, null, 2)); break;
-    case 'error': addLog(msg.step || 'error', msg.message); break;
+    case 'opened': addLog('opened', `VTA ${data.did ?? '(none)'}`); break;
+    case 'info': addLog('info', JSON.stringify({ did: data.did, oobi: data.oobi }, null, 2)); break;
+    case 'oobi': addLog('oobi', data.oobi); break;
+    case 'credentials': addLog('credentials', JSON.stringify(data.credentials, null, 2)); break;
+    case 'relationships': addLog('relationships', JSON.stringify(data.relationships, null, 2)); break;
+    case 'communities': addLog('communities', JSON.stringify(data.communities, null, 2)); break;
+    case 'relationshipsConnected': addLog('relationshipsConnected', JSON.stringify({ ok: data.ok, message: data.message }, null, 2)); break;
+    case 'relationshipsGet': addLog('relationshipsGet', JSON.stringify(data.relationship, null, 2)); break;
+    case 'relationshipsVerified': addLog('relationshipsVerified', JSON.stringify(data, null, 2)); break;
+    case 'relationshipsVrc': addLog('relationshipsVrc', JSON.stringify(data, null, 2)); break;
+    case 'relationshipsDtgVrc': addLog('relationshipsDtgVrc', JSON.stringify(data, null, 2)); break;
+    case 'relationshipsGraph': addLog('relationshipsGraph', JSON.stringify(data.graph, null, 2)); break;
+    case 'credentialsSignatures': addLog('credentialsSignatures', JSON.stringify(data.signatures, null, 2)); break;
+    case 'credentialRevoked': addLog('credentialRevoked', JSON.stringify(data.credential, null, 2)); break;
+    case 'credentialInvitations': addLog('credentialInvitations', JSON.stringify(data.invitations, null, 2)); break;
+    case 'credentialAcceptInvitation': addLog('credentialAcceptInvitation', JSON.stringify(data, null, 2)); break;
+    case 'ready': window.__coactosNode = data.node; handshake(); break;
+    case 'error': addLog(data.step || 'error', data.message); break;
     default:
-      if (event && typeof event === 'string') addLog(event, JSON.stringify(msg, null, 2));
+      if (event && typeof event === 'string') addLog(event, JSON.stringify(data, null, 2));
       break;
   }
 }
@@ -63,7 +65,7 @@ if (!Nodejs) {
   for (const b of document.querySelectorAll('button')) b.disabled = true;
 } else {
   Nodejs.addListener('message', handleMessage);
-  Nodejs.addListener('ready', (info) => { window.__coactosNode = info && info.node; handshake(); });
+  Nodejs.addListener('ready', () => handshake());
   $('open').addEventListener('click', () => send('open', { passphrase: $('passphrase').value }));
   $('getInfo').addEventListener('click', () => send('getInfo'));
   $('oobi').addEventListener('click', () => send('oobi'));
