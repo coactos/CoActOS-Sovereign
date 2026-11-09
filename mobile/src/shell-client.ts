@@ -30,11 +30,10 @@ const TOKEN_MARGIN_MS = 60_000;
 const tokens = new Map<string, { token: string; expiresAt: number }>();
 
 export class ShellClient {
-  readonly #fetch: typeof fetch;
-  constructor(fetchFn: typeof fetch = fetch) { this.#fetch = fetchFn; }
-
   client(instance: string): InstanceClient {
-    return new InstanceClient(instance, this.#fetch);
+    // InstanceClient binds globalThis.fetch itself (WebKit-safe); do not pass a
+    // detached `fetch` here.
+    return new InstanceClient(instance);
   }
 
   /** A bearer token for this instance: the agent signs a login challenge with the VTA key. */

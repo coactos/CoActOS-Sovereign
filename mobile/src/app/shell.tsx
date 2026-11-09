@@ -29,7 +29,8 @@ export default function Shell() {
     setConnecting(true); setConnectErr(null);
     try {
       const c = shellClient();
-      const base = url.trim().replace(/\/+$/, '');
+      let base = url.trim().replace(/\/+$/, '');
+      try { const u = new URL(base); if (u.pathname && u.pathname !== '/') base = u.origin; } catch { /* keep as typed */ }
       const token = await c.accessToken(base);
       const me = await c.client(base).me(token);
       instances.save({ url: base, orgName: me.org.name, role: me.isOrgAdmin ? 'founding_admin' : 'member' });
