@@ -71,6 +71,41 @@ channel.on('communitiesList', () => run('communities', async () => {
   send('communities', { communities: await stack.communities.list() });
 }));
 
+// ── In-person connection + peer VRC (trust-flow §5) ─────────────────────────
+// These mirror device-agent/src/bridge.ts HANDLERS with camelCase wire names.
+channel.on('relationshipsConnect', ({ oobi } = {}) => run('relationshipsConnect', async () => {
+  send('relationshipsConnected', await stack.relationships.connect(String(oobi ?? '')));
+}));
+channel.on('relationshipsGet', ({ peerDid } = {}) => run('relationshipsGet', async () => {
+  send('relationshipsGet', { relationship: await stack.relationships.get(String(peerDid ?? '')) });
+}));
+channel.on('relationshipsVerify', ({ peerDid } = {}) => run('relationshipsVerify', async () => {
+  send('relationshipsVerified', await stack.relationships.verify(String(peerDid ?? '')));
+}));
+channel.on('relationshipsVrc', ({ peerDid } = {}) => run('relationshipsVrc', async () => {
+  send('relationshipsVrc', await stack.relationships.vrc(String(peerDid ?? '')));
+}));
+channel.on('relationshipsDtgVrc', ({ peerDid } = {}) => run('relationshipsDtgVrc', async () => {
+  send('relationshipsDtgVrc', await stack.relationships.dtgVrc(String(peerDid ?? '')));
+}));
+channel.on('relationshipsGraph', () => run('relationshipsGraph', async () => {
+  send('relationshipsGraph', { graph: await stack.relationships.graph() });
+}));
+
+// ── Membership credentials + invitations (trust-flow §7) ───────────────────
+channel.on('credentialsSignatures', ({ uuid } = {}) => run('credentialsSignatures', async () => {
+  send('credentialsSignatures', { signatures: await stack.credentials.signatures(String(uuid ?? '')) });
+}));
+channel.on('credentialRevoke', ({ uuid } = {}) => run('credentialRevoke', async () => {
+  send('credentialRevoked', { credential: await stack.credentials.revoke(String(uuid ?? '')) });
+}));
+channel.on('credentialInvitations', () => run('credentialInvitations', async () => {
+  send('credentialInvitations', { invitations: await stack.credentials.invitations() });
+}));
+channel.on('credentialAcceptInvitation', ({ uuid } = {}) => run('credentialAcceptInvitation', async () => {
+  send('credentialAcceptInvitation', await stack.credentials.acceptInvitation(String(uuid ?? '')));
+}));
+
 // Boot.
 log('ready · node', process.version, '· P2PTS_HOME', process.env.P2PTS_HOME);
 send('ready', { node: process.version });

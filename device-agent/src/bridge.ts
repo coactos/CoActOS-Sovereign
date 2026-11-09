@@ -7,30 +7,53 @@
 import type { DeviceStack } from './index.js';
 
 /** Requests the UI may send. Extend as the app needs more domains. */
-export type AgentRequest =
-  | { id: string; op: 'identity.current' }
-  | { id: string; op: 'identity.oobi' }
-  | { id: string; op: 'credentials.list' }
-  | { id: string; op: 'relationships.list' }
-  | { id: string; op: 'relationships.graph' }
-  | { id: string; op: 'communities.list' };
+export interface AgentRequest {
+  id: string;
+  op: string;
+  /** Always a plain JSON object (the WebView posts `{ event, ...payload }`). */
+  payload?: unknown;
+}
 
 export type AgentResponse =
   | { id: string; ok: true; result: unknown }
   | { id: string; ok: false; error: string };
 
+type Handler = (stack: DeviceStack, payload: any) => Promise<unknown>;
+
+/**
+ * The single source of truth for the request → TrustStack domain-call mapping.
+ * The embedded runtime (`device-shell/www/nodejs/index.js`) mirrors these with
+ * camelCase wire names; keep the two in lockstep.
+ */
+const HANDLERS: Record<string, Handler> = {
+  'identity.current': (s) => s.identity.current(),
+  'identity.oobi': (s) => s.relationships.oobi(),
+
+  // In-person connection + peer VRC (§5 of the trust-flow mapping).
+  'relationships.connect': (s, p) => s.relationships.connect(String(p?.oobi ?? '')),
+  'relationships.list': (s) => s.relationships.list(),
+  'relationships.get': (s, p) => s.relationships.get(String(p?.peerDid ?? '')),
+  'relationships.verify': (s, p) => s.relationships.verify(String(p?.peerDid ?? '')),
+  'relationships.vrc': (s, p) => s.relationships.vrc(String(p?.peerDid ?? '')),
+  'relationships.dtgVrc': (s, p) => s.relationships.dtgVrc(String(p?.peerDid ?? '')),
+  'relationships.graph': (s) => s.relationships.graph(),
+
+  // Membership credentials + community invitations (§7 of the trust-flow mapping).
+  'credentials.list': (s) => s.credentials.list(),
+  'credentials.signatures': (s, p) => s.credentials.signatures(String(p?.uuid ?? '')),
+  'credentials.revoke': (s, p) => s.credentials.revoke(String(p?.uuid ?? '')),
+  'credentials.invitations': (s) => s.credentials.invitations(),
+  'credentials.acceptInvitation': (s, p) => s.credentials.acceptInvitation(String(p?.uuid ?? '')),
+
+  'communities.list': (s) => s.communities.list(),
+};
+
 /** Dispatch one UI request against the device agent. Never throws. */
 export async function handleAgentRequest(stack: DeviceStack, req: AgentRequest): Promise<AgentResponse> {
   try {
-    switch (req.op) {
-      case 'identity.current': return { id: req.id, ok: true, result: await stack.identity.current() };
-      case 'identity.oobi': return { id: req.id, ok: true, result: await stack.relationships.oobi() };
-      case 'credentials.list': return { id: req.id, ok: true, result: await stack.credentials.list() };
-      case 'relationships.list': return { id: req.id, ok: true, result: await stack.relationships.list() };
-      case 'relationships.graph': return { id: req.id, ok: true, result: await stack.relationships.graph() };
-      case 'communities.list': return { id: req.id, ok: true, result: await stack.communities.list() };
-      default: return { id: req.id, ok: false, error: `unknown op: ${(req as { op: string }).op}` };
-    }
+    const handler = HANDLERS[req.op];
+    if (!handler) return { id: req.id, ok: false, error: `unknown op: ${req.op}` };
+    return { id: req.id, ok: true, result: await handler(stack, req.payload) };
   } catch (e) {
     return { id: req.id, ok: false, error: (e as Error).message };
   }

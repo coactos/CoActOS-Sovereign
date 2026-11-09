@@ -36,6 +36,16 @@ function handleMessage(msg) {
     case 'credentials': addLog('credentials', JSON.stringify(msg.credentials, null, 2)); break;
     case 'relationships': addLog('relationships', JSON.stringify(msg.relationships, null, 2)); break;
     case 'communities': addLog('communities', JSON.stringify(msg.communities, null, 2)); break;
+    case 'relationshipsConnected': addLog('relationshipsConnected', JSON.stringify({ ok: msg.ok, message: msg.message }, null, 2)); break;
+    case 'relationshipsGet': addLog('relationshipsGet', JSON.stringify(msg.relationship, null, 2)); break;
+    case 'relationshipsVerified': addLog('relationshipsVerified', JSON.stringify(msg, null, 2)); break;
+    case 'relationshipsVrc': addLog('relationshipsVrc', JSON.stringify(msg, null, 2)); break;
+    case 'relationshipsDtgVrc': addLog('relationshipsDtgVrc', JSON.stringify(msg, null, 2)); break;
+    case 'relationshipsGraph': addLog('relationshipsGraph', JSON.stringify(msg.graph, null, 2)); break;
+    case 'credentialsSignatures': addLog('credentialsSignatures', JSON.stringify(msg.signatures, null, 2)); break;
+    case 'credentialRevoked': addLog('credentialRevoked', JSON.stringify(msg.credential, null, 2)); break;
+    case 'credentialInvitations': addLog('credentialInvitations', JSON.stringify(msg.invitations, null, 2)); break;
+    case 'credentialAcceptInvitation': addLog('credentialAcceptInvitation', JSON.stringify(msg, null, 2)); break;
     case 'error': addLog(msg.step || 'error', msg.message); break;
     default: break;
   }
