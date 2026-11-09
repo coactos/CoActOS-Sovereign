@@ -16,7 +16,7 @@
     "android:build": "npm run sync && cd android && ./gradlew assembleDebug",
     "ios:init": "npm run setup -- --ios && cap add ios",
     "ios:sync": "npm run setup -- --ios && cap sync ios",
-    "ios:build": "npm run ios:sync && xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath ios/App/build ARCHS=arm64 CODE_SIGNING_ALLOWED=NO build"
+    "ios:build": "npm run ios:sync && xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath ios/App/build ARCHS=arm64 build"
   },
   "devDependencies": {
     "@capacitor/cli": "^8.5.3"

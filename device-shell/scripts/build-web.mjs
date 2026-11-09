@@ -26,13 +26,24 @@ if (!fs.existsSync(path.join(MOBILE, 'package.json'))) {
   throw new Error(`no Expo app at ${MOBILE}`);
 }
 
+// The embedded Node agent lives in www/nodejs/ and must survive: expo export
+// clears its --output-dir, so move the agent aside, export, then restore it.
+const NODEJS = path.join(OUT, 'nodejs');
+const STASH = path.join(ROOT, '.nodejs-stash');
+fs.rmSync(STASH, { recursive: true, force: true });
+if (fs.existsSync(NODEJS)) fs.renameSync(NODEJS, STASH);
+
 console.log('[build:web] exporting the Expo web app ->', path.relative(REPO, OUT));
-execFileSync('npx', ['expo', 'export', '--platform', 'web', '--output-dir', path.relative(MOBILE, OUT)], {
-  cwd: MOBILE,
-  stdio: 'inherit',
-  env: { ...process.env, CI: '1', EXPO_OFFLINE: '1', EXPO_NO_TELEMETRY: '1' },
-});
+try {
+  execFileSync('npx', ['expo', 'export', '--platform', 'web', '--output-dir', path.relative(MOBILE, OUT)], {
+    cwd: MOBILE,
+    stdio: 'inherit',
+    env: { ...process.env, CI: '1', EXPO_OFFLINE: '1', EXPO_NO_TELEMETRY: '1' },
+  });
+} finally {
+  if (fs.existsSync(STASH)) fs.renameSync(STASH, NODEJS);
+}
 
 const index = path.join(OUT, 'index.html');
 if (!fs.existsSync(index)) throw new Error('expo export produced no index.html');
-console.log('[build:web] done — the Expo app now serves from www/. Rebuild: npm run android:build');
+console.log('[build:web] done — www/ holds the Expo app + www/nodejs/ (the agent). Rebuild: npm run android:build');
