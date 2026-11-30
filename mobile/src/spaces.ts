@@ -151,3 +151,46 @@ export const petitions = {
   decline: (uuid: string) => request<void>('app.join.decline', { uuid }),
   withdraw: (uuid: string) => request<void>('app.join.withdraw', { uuid }),
 };
+
+/** A Space's rules and roster as this device last applied them (the P11 mirror). */
+export interface SpaceMirrorView {
+  spaceDid: string;
+  seq: number;
+  updatedAt: number;
+  appliedAt: number;
+  source: string;
+  signerDid: string;
+  thresholds: { adminThresholdM: number | null; adminThresholdN: number | null; parentCommunityDid: string | null };
+  bindings: Array<{ ruleType: string; enabled: boolean; params: Record<string, unknown> | null }>;
+  members: Array<{ did: string; role: string; status: string }>;
+}
+
+/**
+ * A Space's **replicated records** (P11 / D-31): its governance and membership as the
+ * Space itself signed them, applied to the device's mirror.
+ *
+ * The device does not trust the carrier (a hub, a peer, a network in between), so the
+ * Space's proof is in the payload and the agent verifies it before anything is stored.
+ * The mirror only ever moves forward (`seq`), so a replayed or out-of-order answer cannot
+ * walk a Space's rules back — and it is read-only: a Space's rules live at the Space.
+ */
+export const spaceRecords = {
+  /** Apply a signed snapshot. Returns whether it applied, and what the device did not keep. */
+  apply: (records: unknown, opts: { expectedSignerKey?: Uint8Array; source?: string } = {}) =>
+    request<{ applied: boolean; reason?: 'older-or-equal'; seq: number; appliedAt?: number; dropped: string[] }>(
+      'app.space.applyRecords',
+      {
+        records,
+        ...(opts.expectedSignerKey ? { expectedSignerKey: base64(opts.expectedSignerKey) } : {}),
+        ...(opts.source ? { source: opts.source } : {}),
+      },
+    ),
+  /** This device's mirror for one Space (null until a snapshot has been applied). */
+  mirror: (did: string) => request<SpaceMirrorView | null>('app.space.mirror', { did }),
+};
+
+const base64 = (u: Uint8Array): string => {
+  let s = '';
+  for (const b of u) s += String.fromCharCode(b);
+  return btoa(s);
+};

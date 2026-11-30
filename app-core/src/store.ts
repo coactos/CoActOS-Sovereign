@@ -115,6 +115,53 @@ export interface JoinRequest {
 /** A petition's lifecycle on this device. The Space's own decision is separate. */
 export type JoinRequestStatus = 'pending' | 'endorsed' | 'declined' | 'withdrawn';
 
+/**
+ * A Space's replicated records as this device last **applied** them (P11 / D-31): its
+ * governance (thresholds + which rules are bound) and its roster. Read-only: the Space
+ * decides, the device reads — this is what makes a Space's rules answerable with no hub
+ * reachable.
+ */
+export interface SpaceMirror {
+  spaceDid: string;
+  /** The Space's own counter at the snapshot; a device only ever moves forward. */
+  seq: number;
+  updatedAt: number;
+  appliedAt: number;
+  source: string;
+  /** The Space's signing identity (its C-DID) — who attested these records. */
+  signerDid: string;
+  thresholds: { adminThresholdM: number | null; adminThresholdN: number | null; parentCommunityDid: string | null };
+  bindings: Array<{ ruleType: string; enabled: boolean; params: Record<string, unknown> | null }>;
+  members: Array<{ did: string; role: string; status: string }>;
+}
+
+/**
+ * What `applySpaceMirror` takes: records **already verified** by the caller. The Space's
+ * proof is checked in `vta-core` (`verifySpaceRecords`), because that is where the crypto
+ * lives; the store owns the subset and the "only ever newer" rule.
+ */
+export interface SpaceMirrorInput {
+  did: string;
+  seq: number;
+  updatedAt: number;
+  thresholds: SpaceMirror['thresholds'];
+  bindings: SpaceMirror['bindings'];
+  members: SpaceMirror['members'];
+  /** Only what the store needs to remember about the proof. */
+  proof: { signerDid: string };
+}
+
+export interface SpaceMirrorResult {
+  applied: boolean;
+  /** When it was not applied: it was not newer than what this device already holds. */
+  reason?: 'older-or-equal';
+  /** The sequence this device holds after the call. */
+  seq: number;
+  appliedAt?: number;
+  /** Fields the envelope carried that this device does not keep (reported, not silent). */
+  dropped: string[];
+}
+
 interface SpaceRow { uuid: string; kind: SpaceKind; name: string; instance: string | null; vtc_did: string | null; created_at: number; updated_at: number }
 interface AssetRow {
   uuid: string; space_uuid: string; kind: AssetKind; name: string; content_ref: string; content_digest: string | null;
@@ -436,5 +483,72 @@ export class AppStore {
   /** The requester withdraws their own petition. */
   async withdrawJoin(requestUuid: string): Promise<void> {
     await this.#db.run("UPDATE join_request SET status = 'withdrawn', decided_at = ? WHERE uuid = ? AND status = 'pending'", now(), requestUuid);
+  }
+
+  // ── a Space's replicated records (P11 / D-31) ───────────────────────────
+
+  /**
+   * Apply a Space's replicated governance and membership to this device's mirror.
+   *
+   * The caller passes records it has **already verified** (`vta-core`'s
+   * `verifySpaceRecords`, which checks the Space's own signature — the carrier is not
+   * trusted). Two rules live here:
+   *
+   *  - **Only ever newer.** An older or equal `seq` is refused, so a replayed or
+   *    out-of-order answer cannot walk a Space's rules back while this device is offline.
+   *  - **The declared subset only.** Anything the envelope carried beyond thresholds,
+   *    bindings and the roster is reported in `dropped` and not stored: a device is not a
+   *    replica of the hub's schema.
+   */
+  async applySpaceMirror(records: SpaceMirrorInput, opts: { source?: string } = {}): Promise<SpaceMirrorResult> {
+    const known = new Set(['v', 'did', 'seq', 'updatedAt', 'thresholds', 'bindings', 'members', 'proof']);
+    const dropped = Object.keys(records as unknown as Record<string, unknown>).filter((k) => !known.has(k));
+
+    const current = await this.#db.get<{ seq: number }>('SELECT seq FROM space_mirror WHERE space_did = ?', records.did);
+    if (current && records.seq <= current.seq) return { applied: false, reason: 'older-or-equal', seq: current.seq, dropped };
+
+    const t = now();
+    await this.#db.run(
+      `INSERT INTO space_mirror (space_did, seq, updated_at, applied_at, source, signer_did, thresholds, bindings, parent_did)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(space_did) DO UPDATE SET
+         seq = excluded.seq, updated_at = excluded.updated_at, applied_at = excluded.applied_at,
+         source = excluded.source, signer_did = excluded.signer_did, thresholds = excluded.thresholds,
+         bindings = excluded.bindings, parent_did = excluded.parent_did`,
+      records.did, records.seq, records.updatedAt, t, opts.source ?? 'exchange', records.proof.signerDid,
+      JSON.stringify(records.thresholds), JSON.stringify(records.bindings), records.thresholds.parentCommunityDid ?? null,
+    );
+    // The snapshot IS the roster: replace it, so someone who left is gone.
+    await this.#db.run('DELETE FROM space_mirror_member WHERE space_did = ?', records.did);
+    for (const m of records.members) {
+      await this.#db.run(
+        'INSERT INTO space_mirror_member (space_did, member_did, role, status) VALUES (?, ?, ?, ?)',
+        records.did, m.did, m.role, m.status,
+      );
+    }
+    return { applied: true, seq: records.seq, appliedAt: t, dropped };
+  }
+
+  /** A Space's rules and roster as of the last snapshot applied here. Null when none has been. */
+  async spaceMirror(did: string): Promise<SpaceMirror | null> {
+    const row = await this.#db.get<{
+      space_did: string; seq: number; updated_at: number; applied_at: number; source: string;
+      signer_did: string; thresholds: string; bindings: string;
+    }>('SELECT * FROM space_mirror WHERE space_did = ?', did);
+    if (!row) return null;
+    const members = await this.#db.all<{ member_did: string; role: string; status: string }>(
+      'SELECT member_did, role, status FROM space_mirror_member WHERE space_did = ? ORDER BY member_did', did,
+    );
+    return {
+      spaceDid: row.space_did,
+      seq: row.seq,
+      updatedAt: row.updated_at,
+      appliedAt: row.applied_at,
+      source: row.source,
+      signerDid: row.signer_did,
+      thresholds: JSON.parse(row.thresholds) as SpaceMirror['thresholds'],
+      bindings: JSON.parse(row.bindings) as SpaceMirror['bindings'],
+      members: members.map((m) => ({ did: m.member_did, role: m.role, status: m.status })),
+    };
   }
 }

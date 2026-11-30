@@ -99,4 +99,18 @@ export function registerAppOps(channel, run, send, getStore, getLayer) {
   ));
   aon('app.join.decline', (s, p) => s.declineJoin(String(p.uuid ?? '')));
   aon('app.join.withdraw', (s, p) => s.withdrawJoin(String(p.uuid ?? '')));
+
+  // A Space's replicated records (P11/D-31). The carrier (a hub, a peer) is not trusted:
+  // the Space's own proof is in the payload, so the agent verifies it here and the store
+  // keeps the declared subset — and only ever moves forward. A record set the device does
+  // not keep is reported back rather than stored.
+  aon('app.space.applyRecords', async (s, p) => {
+    const { verifySpaceRecords } = await import('./vta.bundle.mjs');
+    const expected = typeof p.expectedSignerKey === 'string' && p.expectedSignerKey
+      ? { expectedSignerKey: new Uint8Array(Buffer.from(p.expectedSignerKey, 'base64')) }
+      : {};
+    return s.applySpaceMirror(verifySpaceRecords(p.records, expected), p.source ? { source: String(p.source) } : {});
+  });
+  /** A Space's rules and roster as of the last snapshot applied on this device. */
+  aon('app.space.mirror', (s, p) => s.spaceMirror(String(p.did ?? '')));
 }

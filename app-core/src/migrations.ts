@@ -8,7 +8,7 @@
  * The SQL is stored inline (not read from disk) because the agent bundles it and
  * the device has no filesystem access to migration files at runtime.
  */
-export const APP_SCHEMA_VERSION = 4;
+export const APP_SCHEMA_VERSION = 5;
 
 export const APP_MIGRATIONS: ReadonlyArray<{ filename: string; sql: string }> = [
   {
@@ -173,6 +173,44 @@ CREATE TABLE IF NOT EXISTS asset_version (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_asset_version_unique ON asset_version(asset_uuid, version);
 CREATE INDEX IF NOT EXISTS idx_asset_version_asset ON asset_version(asset_uuid);
+`,
+  },
+  {
+    filename: '0005_space_mirror.sql',
+    sql: `
+-- P11 (D-31): a Space's **governance** and **membership**, as this device last saw them.
+--
+-- The stack's CRE declares both as device pulls — \`exchange:governance\` (ACL:
+-- thresholds, bindings) and \`exchange:vtc-membership\` (ACL: community, governance,
+-- memberships, identities), both target 'peer' with resync 'on-connect' — and the hub
+-- materializes them. This is the device's half: the declared **subset**, plus the memory
+-- that makes "only ever newer" enforceable (so a replayed or out-of-order answer from an
+-- untrusted carrier cannot walk a Space's rules back while the device is offline).
+--
+-- This is READ-ONLY state. A Space's rules live at the Space; the mirror exists so they
+-- can be read with no hub reachable, never so a device can decide anything locally.
+CREATE TABLE IF NOT EXISTS space_mirror (
+  space_did   TEXT PRIMARY KEY,
+  seq         INTEGER NOT NULL,       -- the Space's own counter; only ever increases here
+  updated_at  INTEGER NOT NULL,       -- the Space's clock at the snapshot
+  applied_at  INTEGER NOT NULL,       -- this device's clock when it applied it
+  source      TEXT NOT NULL DEFAULT 'exchange',
+  signer_did  TEXT NOT NULL,          -- the Space's signing identity (its C-DID)
+  thresholds  TEXT NOT NULL,          -- json: { adminThresholdM, adminThresholdN, parentCommunityDid }
+  bindings    TEXT NOT NULL,          -- json: [{ ruleType, enabled, params }]
+  parent_did  TEXT
+);
+
+-- The roster the snapshot carried. Replaced wholesale on apply: the snapshot IS the
+-- roster, so someone who left is gone rather than left behind as a stale row.
+CREATE TABLE IF NOT EXISTS space_mirror_member (
+  space_did  TEXT NOT NULL,
+  member_did TEXT NOT NULL,
+  role       TEXT NOT NULL,
+  status     TEXT NOT NULL,
+  PRIMARY KEY (space_did, member_did)
+);
+CREATE INDEX IF NOT EXISTS idx_space_mirror_member_space ON space_mirror_member(space_did);
 `,
   },
 ];

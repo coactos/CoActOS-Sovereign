@@ -10,5 +10,6 @@ export { AppStore, runAppMigrations } from './store.js';
 export type {
   Asset, AssetBinding, AssetKind, AssetPermission, AssetStatus, AssetVersion, NewAsset, PermissionSubject, Space, SpaceKind,
   JoinRequest, JoinRequestStatus,
+  SpaceMirror, SpaceMirrorInput, SpaceMirrorResult,
 } from './store.js';
 export { APP_MIGRATIONS, APP_SCHEMA_VERSION } from './migrations.js';

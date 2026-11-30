@@ -67,6 +67,22 @@ export {
   type CompleteRelationshipInput,
 } from './identity/vta-layer.js';
 export { rotationKeyPair, rotationSeed, ROTATION_DERIVATION_SCHEME } from './identity/seed-keys.js';
+export {
+  SPACE_RECORDS_VERSION,
+  SpaceRecordsError,
+  buildSpaceRecords,
+  verifySpaceRecords,
+  spaceRecordsDigest,
+  isNewerSpaceRecords,
+  projectSpaceSubset,
+  type SpaceRecords,
+  type SpaceRecordsInput,
+  type SpaceRecordsProof,
+  type SpaceBinding,
+  type SpaceMemberRow,
+  type SpaceSubset,
+  type SpaceThresholds,
+} from './space/records.js';
 export { createScidVhFromSeed } from './identity/create-from-seed.js';
 export { appendRotationEntries, readRotationLog } from './identity/rotation-log-rows.js';
 export {
