@@ -1,10 +1,15 @@
 /**
- * The device shell's connection to org instances (S3, client half): a REST
- * `InstanceClient` plus sign-in by the embedded agent's VTA key (no context key).
- * Org bookkeeping lives in localStorage — the shell has no expo-sqlite.
+ * The device shell's connection to org instances (S3, client half).
+ *
+ * Inside the shell the VTA lives in the embedded agent — the *same* CoActOS layer
+ * the phone runs — exposed to the app as an `AgentHost` (`shell-host.ts`). So the
+ * shell drives a real `CoactosClient`: sign-in, ceremonies, credentials and
+ * relationships all work exactly as on an Android device.
+ *
+ * Org bookkeeping lives in localStorage (the shell has no expo-sqlite).
  */
-import { InstanceClient, signedStatement } from '@coactos/client-core';
-import { identityDid, identitySign } from './agent';
+import { CoactosClient, parseCoactosLink, type InstanceClient } from '@coactos/client-core';
+import { instanceFetch, shellAgentHost } from './shell-host';
 
 export interface SavedInstance {
   url: string;
@@ -26,31 +31,46 @@ export const instances = {
   remove: (url: string): void => write(read().filter((x) => x.url !== url)),
 };
 
-const TOKEN_MARGIN_MS = 60_000;
-const tokens = new Map<string, { token: string; expiresAt: number }>();
+/**
+ * The shell's trust client: `CoactosClient` over the embedded agent's CoActOS
+ * layer (the same client the phone runs). `instanceFetch` opts out of the dev
+ * tunnel's browser interstitial.
+ */
+let engine: CoactosClient | null = null;
+export function coactosClient(): CoactosClient {
+  return (engine ??= new CoactosClient(shellAgentHost(), { fetch: instanceFetch }));
+}
 
 export class ShellClient {
-  client(instance: string): InstanceClient {
-    // InstanceClient binds globalThis.fetch itself (WebKit-safe); do not pass a
-    // detached `fetch` here.
-    return new InstanceClient(instance);
+  /** The shell's trust client (signs in and signs ceremonies — as on a phone). */
+  engine(): CoactosClient { return coactosClient(); }
+
+  client(instance: string): InstanceClient { return coactosClient().client(instance); }
+
+  /** What a coactos://setup or coactos://join link refers to, before committing. */
+  async linkPreview(rawLink: string): Promise<{ kind: 'setup' | 'join'; instance: string; orgName: string }> {
+    const link = parseCoactosLink(rawLink);
+    if (link.kind === 'setup') {
+      const ch = await this.client(link.instance).setupChallenge(link.token);
+      return { kind: 'setup', instance: link.instance, orgName: ch.orgName };
+    }
+    if (link.kind === 'join') {
+      const info = await this.client(link.instance).inviteInfo(link.token);
+      return { kind: 'join', instance: link.instance, orgName: info.orgName };
+    }
+    throw new Error(`A coactos://${link.kind} link is not how you set up or join an organization.`);
   }
 
-  /** A bearer token for this instance: the agent signs a login challenge with the VTA key. */
-  async accessToken(instance: string): Promise<string> {
-    const cached = tokens.get(instance);
-    if (cached && cached.expiresAt - Date.now() > TOKEN_MARGIN_MS) return cached.token;
-    const api = this.client(instance);
-    const did = await identityDid();
-    if (!did) throw new Error('No identity on this device — create one first.');
-    const challenge = await api.challenge(did);
-    const { signature } = await identitySign(signedStatement('login', challenge.domain, challenge.nonce, did));
-    const { accessToken, expiresAt } = await api.login({ did, nonce: challenge.nonce, signature, signingKey: 'vta' });
-    tokens.set(instance, { token: accessToken, expiresAt: new Date(expiresAt).getTime() });
-    return accessToken;
+  /** Set up or join an organization, signing with the agent's identity. */
+  async useLink(rawLink: string, displayName: string): Promise<{ instance: string; orgName: string; role: 'founding_admin' | 'member' }> {
+    const out = await coactosClient().useLink(rawLink, displayName);
+    return { instance: out.instance, orgName: out.orgName, role: out.role };
   }
 
-  forgetTokens(): void { tokens.clear(); }
+  /** A bearer token for this instance (the client signs a login challenge). */
+  accessToken(instance: string): Promise<string> { return coactosClient().accessToken(instance); }
+
+  forgetTokens(): void { coactosClient().forgetTokens(); }
 }
 
 let shell: ShellClient | null = null;

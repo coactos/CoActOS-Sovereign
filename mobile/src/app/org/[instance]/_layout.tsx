@@ -2,10 +2,12 @@
  * Organization shell. Phones: a stack. Laptop-width browsers: a sidebar with
  * the organization's sections next to the page.
  */
-import { Pressable, Text, View, useWindowDimensions } from 'react-native';
+import { Pressable, ScrollView, Text, View, useWindowDimensions } from 'react-native';
 import { Redirect, Slot, Stack, useLocalSearchParams, usePathname, useRouter } from 'expo-router';
 import { OrgProvider, useOrg } from '../../../org-context';
 import { IS_WEB, browserClient, orgFromParam, orgParam } from '../../../session';
+import { inDeviceShell } from '../../../device-bridge';
+import { instances } from '../../../shell-client';
 import { useTheme } from '../../../ui';
 
 export default function OrgLayout() {
@@ -63,7 +65,7 @@ function Sidebar({ instance }: { instance: string }) {
   ];
   const active = (href: string) => (href === base ? pathname === base : pathname.startsWith(href));
   return (
-    <View style={{ width: 240, paddingTop: 48, paddingHorizontal: 16, borderRightWidth: 1, borderColor: t.border, backgroundColor: t.card }}>
+    <ScrollView style={{ width: 240, borderRightWidth: 1, borderColor: t.border, backgroundColor: t.card }} contentContainerStyle={{ paddingTop: 48, paddingHorizontal: 16, paddingBottom: 32 }}>
       <Text style={{ color: t.fg, fontSize: 18, fontWeight: '700', marginBottom: 4 }}>{me?.org.name ?? '…'}</Text>
       <Text style={{ color: t.muted, fontSize: 13, marginBottom: 24 }}>{me ? `${me.displayName}${me.isOrgAdmin ? ' · admin' : ''}` : ''}</Text>
       {items.map(([label, href]) => (
@@ -77,12 +79,17 @@ function Sidebar({ instance }: { instance: string }) {
         </Pressable>
       ))}
       <Pressable
-        onPress={async () => { await (await browserClient()).unlink(); router.replace('/link'); }}
+        onPress={async () => {
+          // The shell holds its own identity: leaving just forgets this org here.
+          // A plain browser was linked by a phone, so leaving revokes that link.
+          if (inDeviceShell()) { instances.remove(instance); router.replace('/shell'); return; }
+          await (await browserClient()).unlink(); router.replace('/link');
+        }}
         accessibilityRole="button"
         style={{ marginTop: 24, paddingVertical: 10, paddingHorizontal: 12 }}
       >
-        <Text style={{ color: t.muted }}>Sign out this browser</Text>
+        <Text style={{ color: t.muted }}>{inDeviceShell() ? 'Sign out of this organization' : 'Sign out this browser'}</Text>
       </Pressable>
-    </View>
+    </ScrollView>
   );
 }

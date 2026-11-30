@@ -7,6 +7,7 @@ import { browserChatStore, browserSigner, chatKeys, linkStore } from './browser-
 import type { SavedInstance } from './device';
 import { inDeviceShell } from './device-bridge';
 import { shellClient, instances } from './shell-client';
+import { shellChatStore } from './shell-host';
 
 export interface OrgSession {
   instance: string;
@@ -16,7 +17,13 @@ export interface OrgSession {
   chat(): Promise<ChatEngine>;
 }
 
-export const IS_WEB = true;
+/**
+ * A plain browser is a *linked* client: it has no identity of its own, so the
+ * organization screens defer to the phone. The device shell is NOT a browser — it
+ * holds its own VTA in the embedded agent — so inside it `IS_WEB` is false and the
+ * app runs the phone flows (sign here, not "on your phone").
+ */
+export const IS_WEB = !inDeviceShell();
 
 /** The instance is the page's own origin (override for local development). */
 export const WEB_INSTANCE = (process.env.EXPO_PUBLIC_INSTANCE_URL || globalThis.location?.origin || '').replace(/\/+$/, '');
@@ -29,13 +36,15 @@ export function browserClient(): Promise<LinkedBrowserClient> {
 
 export async function openOrg(instance: string): Promise<OrgSession> {
   if (inDeviceShell()) {
-    const c = shellClient();
+    // The shell's VTA lives in the embedded agent, so it drives a real CoactosClient
+    // — sign-in, ceremonies, credentials and chat work exactly as on a phone.
+    const c = shellClient().engine();
     return {
       instance,
       api: c.client(instance),
       token: () => c.accessToken(instance),
       kind: 'phone',
-      chat: () => Promise.reject(new Error('Chat will arrive when the messaging domain is wired onto the stack.')),
+      chat: () => c.chatEngine(instance, shellChatStore(instance)),
     };
   }
   const c = await browserClient();

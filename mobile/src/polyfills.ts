@@ -7,3 +7,19 @@ export const installedPolyfills = installDevicePolyfills({
   getRandomValues: ExpoCrypto.getRandomValues as never,
   randomUUID: ExpoCrypto.randomUUID,
 });
+
+// On a device there is no console to read, and a blank screen tells us nothing:
+// surface ANY uncaught error — including a module-load error, which a React error
+// boundary cannot catch — as visible text we can act on.
+if (typeof window !== 'undefined') {
+  const show = (what: string): void => {
+    try {
+      const el = document.createElement('pre');
+      el.setAttribute('style', 'position:fixed;inset:0;z-index:2147483647;margin:0;padding:24px;background:#fff;color:#b00020;font:12px/1.45 Menlo,monospace;white-space:pre-wrap;overflow:auto');
+      el.textContent = `CoActOS error:\n\n${what}`;
+      document.body.appendChild(el);
+    } catch { /* nothing more we can do */ }
+  };
+  window.addEventListener('error', (e) => show(String(e.error?.stack ?? e.message)));
+  window.addEventListener('unhandledrejection', (e) => show(String((e as PromiseRejectionEvent).reason?.stack ?? (e as PromiseRejectionEvent).reason)));
+}

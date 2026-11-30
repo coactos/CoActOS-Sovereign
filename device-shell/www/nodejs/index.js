@@ -9,6 +9,7 @@ import { createRequire } from 'node:module';
 // (resolved through its runtime, not from node_modules).
 const require = createRequire(import.meta.url);
 const { channel, app } = require('bridge');
+import { createVtaLayer, registerVtaOps } from './vta.js';
 
 // CRITICAL: set P2PTS_HOME to a writable path BEFORE importing the stack. The
 // app-api has a module-level side effect (AgentRegistry -> ensureP2ptsHome mkdir)
@@ -25,6 +26,7 @@ const fail = (step, err) => send('error', { step, message: String((err && err.me
 const log = (...a) => { try { console.log('[coactos]', ...a); } catch { /* ignore */ } };
 
 let stack = null;
+let handle = null;
 let started = false;
 
 /** Create (or unlock) the device agent and start it. Idempotent. */
@@ -32,8 +34,18 @@ async function open(passphrase, name = AGENT_NAME) {
   if (stack) return stack;
   const { createAgentStack, createNodeHost } = await import('@p2p-trust-stack/app-api');
   const host = createNodeHost({ home: process.env.P2PTS_HOME });
-  stack = await createAgentStack({ host, agent: { name, passphrase } });
+  // Adopt the agent handle so the shell can also read the VTA's rotation log
+  // (needed to present the identity for instance setup/join, §1/§2).
+  handle = host.agentExists(name)
+    ? await host.unlockAgent({ name, passphrase })
+    : await host.createAgent({ name, passphrase });
+  stack = await createAgentStack({ host, adopt: handle });
   if (!started) { await stack.start(); started = true; }
+  // The CoActOS identity lives in the app-trust layer — the *same* layer the phone
+  // app runs — so the app can sign in to orgs and sign ceremonies exactly as on a
+  // phone. Create it on first open.
+  const layer = await getVtaLayer();
+  if (!(await layer.getVta())) await layer.createVta(String(name || AGENT_NAME));
   return stack;
 }
 
@@ -45,7 +57,7 @@ const run = (step, fn) => { void fn().catch((e) => fail(step, e)); };
 channel.on('open', ({ id, name, passphrase } = {}) => run('open', async () => {
   try {
     await open(String(passphrase ?? ''), String(name ?? ''));
-    const me = await stack.identity.current();
+    const me = await (await getVtaLayer()).getVta();
     send('open', { id, ok: true, result: { did: me?.did ?? null, name: me?.name ?? null } });
   } catch (e) {
     send('open', { id, ok: false, error: String((e && e.message) || e) });
@@ -130,6 +142,16 @@ on('identityActivate', (s, p) => s.identity.activate({ name: String(p.name ?? ''
 on('identityDeactivate', (s) => s.identity.deactivate());
 on('identityRecoveryState', (s) => s.identity.recoveryState());
 on('identityLookup', (s, p) => s.identity.lookup(String(p.did ?? '')));
+// The VTA's rotation log (did:scid:vh) in wire form — proves key control to an
+// instance during org setup (§1) and invite join (§2) when there is no delegation.
+on('identityRotationLog', async () => {
+  if (!handle) throw new Error('No identity is open on this device.');
+  const { encodeRotationLogEntry } = await import('@p2p-trust-stack/core/did/rotation-codec.js');
+  return {
+    did: handle.getDid(),
+    rotationLog: handle.listRotationLog().map((e) => Buffer.from(encodeRotationLogEntry(e)).toString('base64')),
+  };
+});
 
 on('connectivityHealth', (s) => s.connectivity.health());
 on('connectivityReady', (s) => s.connectivity.ready());
@@ -205,6 +227,14 @@ on('contextsIsExpired', (s, p) => s.contexts.isExpired(String(p.contextId ?? '')
 on('delegationsList', (s) => s.delegations.list());
 on('delegationsCreate', (s, p) => s.delegations.create(p));
 on('delegationsRevoke', (s, p) => s.delegations.revoke(String(p.uuid ?? '')));
+
+// ── CoActOS app-trust layer (Path A / S3) ───────────────────────────────────
+// The same layer the phone app runs (`vta-core`'s EmbeddedVtaLayer), inside the
+// agent. The WebView drives it as an `AgentHost` over the bridge (mobile/src/
+// shell-host.ts), so the app behaves identically to an Android device.
+let vtaLayer = null;
+const getVtaLayer = async () => (vtaLayer ??= await createVtaLayer(process.env.P2PTS_HOME));
+registerVtaOps(channel, run, send, getVtaLayer);
 
 // Boot.
 log('ready · node', process.version, '· P2PTS_HOME', process.env.P2PTS_HOME);

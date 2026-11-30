@@ -59,3 +59,8 @@ export async function identityDid(): Promise<string | null> {
 export function identitySign(message: string): Promise<{ signature: string }> {
   return request<{ signature: string }>('identitySign', { message });
 }
+
+/** The active VTA's rotation log (did:scid:vh) in wire form, for org setup/join. */
+export function identityRotationLog(): Promise<{ did: string; rotationLog: string[] }> {
+  return request<{ did: string; rotationLog: string[] }>('identityRotationLog', {});
+}
