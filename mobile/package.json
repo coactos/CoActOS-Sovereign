@@ -3,6 +3,9 @@
   "version": "1.0.0",
   "main": "index.ts",
   "dependencies": {
+    "@aparajita/capacitor-biometric-auth": "^10.0.0",
+    "@aparajita/capacitor-secure-storage": "^8.0.1",
+    "@capacitor/core": "^8.5.3",
     "@coactos/client-core": "*",
     "@coactos/vta-core": "*",
     "@expo/metro-runtime": "~57.0.16",

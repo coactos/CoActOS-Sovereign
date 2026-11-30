@@ -8,13 +8,21 @@
  * EncryptedSharedPreferences) and a later launch offers "unlock with Face ID /
  * fingerprint" — with typing it still always available.
  *
- * Two plugins do the work, both reached through the Capacitor global rather than an
- * import (the UI is a web bundle, and its plugins live in the shell:
- * `device-shell/package.json` pins `@aparajita/capacitor-biometric-auth` and
- * `@aparajita/capacitor-secure-storage` — both Swift/SPM-ready, which the first
- * candidate was not). The port below mirrors exactly the surface we use from them.
- * Where they are absent (a plain browser, or a shell built without them) every function
- * reports "not available" and the UI simply does not offer it.
+ * Two plugins do the work — `@aparajita/capacitor-biometric-auth` (the prompt) and
+ * `@aparajita/capacitor-secure-storage` (the keystore). They are pinned in **both**
+ * `device-shell/package.json` (which owns the native code `cap sync` copies in) and this
+ * app's `package.json` (whose web export is what the WebView runs); the versions must agree.
+ * The port below mirrors exactly the surface we use from them.
+ *
+ * They are **imported**, not looked up on `Capacitor.Plugins`: both put their public API in a
+ * small JS layer that the import registers, and that translates our calls into the single
+ * options object Capacitor's native bridge takes. The bridge's injected `Plugins` stubs alone
+ * would address methods the native side does not have (the keystore's are `internalSetItem`,
+ * not `set`), and the prompt plugin registers as `BiometricAuthNative`, not `BiometricAuth`.
+ * The UI still never imports them: this file is the only place that names them.
+ *
+ * Where they are absent — the web app, a browser, or a shell built without them — every
+ * function reports "not available" and the UI simply does not offer it.
  *
  * On iOS the item is stored `whenPasscodeSetThisDeviceOnly`: device-only, never iCloud,
  * and requiring a device passcode. The biometric check itself gates the read in our code,
@@ -24,6 +32,9 @@
  * Nothing secret is stored by this module: the passphrase goes to the OS keystore, and
  * localStorage only learns *which* identity was enrolled, so we can offer it by name.
  */
+import { BiometricAuth } from '@aparajita/capacitor-biometric-auth';
+import { KeychainAccess, SecureStorage } from '@aparajita/capacitor-secure-storage';
+import { Capacitor } from '@capacitor/core';
 
 /** What we use from `@aparajita/capacitor-biometric-auth` and `-secure-storage`. */
 export interface BiometricPort {
@@ -40,27 +51,30 @@ export interface BiometricPort {
 }
 
 /**
- * The two plugins, when the shell has them; null in a browser or a shell built without
- * them. Both are needed to do anything: one prompts, the other holds the secret.
+ * The two plugins, when this really is a device; null in a browser or the web app.
+ *
+ * The plugin modules are imported at the top of this file, so registering them in
+ * `Capacitor.Plugins` has already happened by the time we get here. On web they are
+ * present but have nothing behind them, which is why this asks the platform first: a
+ * browser has no OS keystore, and must never be told it can hold the passphrase.
  */
 export function biometricPort(): BiometricPort | null {
-  const cap = (globalThis as { Capacitor?: { Plugins?: Record<string, unknown> } }).Capacitor;
-  const auth = cap?.Plugins?.BiometricAuth as Partial<BiometricPort> | undefined;
-  const store = cap?.Plugins?.SecureStorage as Partial<BiometricPort> | undefined;
-  if (!auth || !store) return null;
-  if (typeof auth.authenticate !== 'function' || typeof auth.checkBiometry !== 'function') return null;
+  if (!Capacitor.isNativePlatform()) return null;
+  const auth = BiometricAuth as unknown as Partial<BiometricPort>;
+  const store = SecureStorage as unknown as Partial<BiometricPort>;
+  if (typeof auth.checkBiometry !== 'function' || typeof auth.authenticate !== 'function') return null;
   if (typeof store.get !== 'function' || typeof store.set !== 'function' || typeof store.remove !== 'function') return null;
   return {
-    checkBiometry: auth.checkBiometry.bind(auth) as BiometricPort['checkBiometry'],
-    authenticate: auth.authenticate.bind(auth) as BiometricPort['authenticate'],
-    get: store.get.bind(store) as BiometricPort['get'],
-    set: store.set.bind(store) as BiometricPort['set'],
-    remove: store.remove.bind(store) as BiometricPort['remove'],
+    checkBiometry: () => auth.checkBiometry!(),
+    authenticate: (options) => auth.authenticate!(options),
+    get: (key) => store.get!(key),
+    set: (key, data, convertDate, sync, access) => store.set!(key, data, convertDate, sync, access),
+    remove: (key) => store.remove!(key),
   };
 }
 
 /** `KeychainAccess.whenPasscodeSetThisDeviceOnly`: never leaves the device, needs a passcode. */
-export const KEYCHAIN_WHEN_PASSCODE_SET_THIS_DEVICE_ONLY = 4;
+export const KEYCHAIN_WHEN_PASSCODE_SET_THIS_DEVICE_ONLY = KeychainAccess.whenPasscodeSetThisDeviceOnly;
 
 export interface BiometricSupport {
   available: boolean;

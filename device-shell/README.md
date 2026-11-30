@@ -23,10 +23,11 @@ available, so changing your biometrics can never lock you out of your identity.
 - The dependencies are `@aparajita/capacitor-biometric-auth` (the prompt) and
   `@aparajita/capacitor-secure-storage` (the keystore) — both **Swift, so Swift Package
   Manager takes them**. `npx cap sync` wires them into `android/` and `ios/`.
-- The UI does **not** import them: `mobile/src/biometric.ts` reaches both through the
-  Capacitor global (`Capacitor.Plugins.BiometricAuth` / `.SecureStorage`) with a locally
-  declared port — the same way `mobile/src/device-bridge.ts` reaches the Node plugin. So the
-  plugins are named in exactly one file.
+- They are also in **`mobile/package.json`**, because the UI is the web export and it has to
+  carry their JS half; the two manifests must stay on the same versions. `mobile/src/biometric.ts`
+  imports them and is the only file that names them — the screens reach it through a locally
+  declared port (the way `mobile/src/device-bridge.ts` reaches the Node plugin). If the plugins
+  ever need replacing, that one file changes.
 - The policy (enrol after a proof, one keystore entry per identity, cancel vs failure,
   turning it off) is tested without a device: `npm test -w @coactos/mobile`.
 
@@ -57,7 +58,7 @@ Both platforms were built from this tree while adding it (Android `assembleDebug
 objects and `KeychainSwift` linked into `App.app/App.debug.dylib`). A device without biometry
 enrolled simply never offers the option.
 
-**Two things found the hard way, worth not rediscovering:**
+**Three things found the hard way, worth not rediscovering:**
 
 1. **A JDK 25 breaks the Android build** — with no `JAVA_HOME` set, Gradle takes the first
    `java` on PATH, and a JDK 25 fails while *evaluating* `settings.gradle` with
@@ -69,6 +70,14 @@ enrolled simply never offers the option.
    CocoaPods-only, so Capacitor's SPM path silently skipped it on iOS — and giving it a
    `Package.swift` fails, because Swift Package Manager refuses a target with mixed
    Swift **and** Objective-C sources, which its iOS side is. Hence the two Aparajita plugins.
+3. **These plugins must be *imported*, not read off `Capacitor.Plugins`.** Both put their
+   public API in a JS layer that the import registers and that turns our calls into the single
+   options object Capacitor's native bridge takes; the bridge's own injected stubs would call
+   methods the native side does not have (the keystore's are `internalSetItem`, not `set`), and
+   the prompt plugin registers as **`BiometricAuthNative`**, not `BiometricAuth`. Getting this
+   wrong is invisible: the port returns null, the UI reports "no biometrics on this device", and
+   you simply get the passphrase with no prompt and no error. `mobile/test/biometric.test.ts`
+   now asserts the port is live whenever the platform is native.
 
 ## Two hard gotchas (handled here; see `www/nodejs/index.js`)
 

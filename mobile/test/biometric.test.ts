@@ -11,8 +11,8 @@
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  BiometricError, KEYCHAIN_WHEN_PASSCODE_SET_THIS_DEVICE_ONLY, biometricSupport, enrolledAgent, enrollBiometric,
-  forgetBiometric, unlockServerFor, unlockWithBiometric, type BiometricPort,
+  BiometricError, KEYCHAIN_WHEN_PASSCODE_SET_THIS_DEVICE_ONLY, biometricPort, biometricSupport, enrolledAgent,
+  enrollBiometric, forgetBiometric, unlockServerFor, unlockWithBiometric, type BiometricPort,
 } from '../src/biometric.js';
 
 /** An in-memory localStorage: Node has none unless webstorage is enabled. */
@@ -65,6 +65,23 @@ function fakePort(opts: { biometryType?: number; available?: boolean; authFails?
     failRead: (code: string) => { opts.getFails = code; },
   };
 }
+
+test('on a device the port is wired up; in a browser there is none', async () => {
+  // Capacitor reads the platform from the globals its native bridge injects, so this is
+  // what a real device looks like to the port. (The bug this guards: the port was null on
+  // device because the plugin was looked up under the wrong id, and "unavailable" is
+  // indistinguishable from "no sensor" in the UI — so nobody saw the prompt at all.)
+  const g = globalThis as { androidBridge?: unknown };
+  g.androidBridge = {};
+  try {
+    const port = biometricPort();
+    assert.ok(port, 'a native platform must produce a port');
+    assert.deepEqual(Object.keys(port).sort(), ['authenticate', 'checkBiometry', 'get', 'remove', 'set']);
+  } finally {
+    delete g.androidBridge;
+  }
+  assert.equal(biometricPort(), null, 'the web app has no OS keystore, so it must not offer this');
+});
 
 test('support comes from the device, and a device without the plugins simply has none', async () => {
   assert.deepEqual(await biometricSupport(null), { available: false, label: 'biometrics' });
