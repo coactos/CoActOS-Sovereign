@@ -65,6 +65,9 @@ export default function Rules() {
       ))}
       <Body muted style={{ fontSize: 13 }}>
         Organization admins can always change rules, and anyone can leave a group or step down from a role.
+        These rules are this app’s own gate. Inviting and membership are <Text style={{ fontWeight: '600' }}>also</Text> enforced
+        by the trust stack itself when the credential is issued (an invitation or membership credential is minted only
+        if that community’s policy allows it), so a rule here can tighten the app without weakening the trust record.
       </Body>
 
       <SectionTitle>Changes</SectionTitle>
