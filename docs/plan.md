@@ -133,6 +133,7 @@ An **asset = content + an identity attestation + sharing/permission metadata.**
 | `server/` | The CoActOS instance: **app-only (L5)** service + per-Space app DBs (SQLite) + serves the web app. |
 | `vta-core/` | Device bridge to the stack formats (until a native host ships). |
 | `client-core/` | CoActOS on the device: instance app-client, chat, links. |
+| `app-core/` | CoActOS app data layer for devices: the per-Space SQLite app DB (PersonalSpace) + the asset registry. |
 | `deploy/` | Docker Compose: the CoActOS server + utility-server hub. |
 | ~~`src/`~~ | **Removed** (vendored stack, schema 15). |
 | `docs/` | This plan; integration notes; S3 retirement list; security review. |
@@ -144,7 +145,7 @@ An **asset = content + an identity attestation + sharing/permission metadata.**
 | **P0 · Docs** | This plan + `docs/decisions.md`; supersede the stale docs. **(done)** |
 | **P1 · Stack alignment (A0)** | ✅ Done 2026-11-29 — vendored `src/` (schema 15) deleted; `vta-core`/`client-core`/server + all tests repointed to `@p2p-trust-stack` 0.2.0 (schema 24, device migrations regenerated); `check:portability` walks the package's shipped `src/`; root deps pruned. |
 | **P2 · Runtime** | ✅ Done 2026-11-29 — the Capacitor shell is the device app; the native Expo build is retired (no native scripts/EAS/native onboarding screens); `mobile/` is the UI source, built as a web export for the shell + browser. PersonalSpace → P3. |
-| **P3 · Data model** | Per-Space SQLite app DBs (PersonalSpace/GroupSpace); the **asset registry** (content ref + attestation UUID + permissions); port migrations off Postgres and drop it. |
+| **P3 · Data model** | **P3a ✅ Done 2026-11-29** — the device app data layer (`app-core`): the PersonalSpace SQLite app DB in the agent + the **asset registry** (content ref + attestation ref + revocable permissions), driven over `app.*` bridge ops. **P3b pending** — the server Postgres→SQLite port (see §13). |
 | **P4 · Profile** | Identity, agent name(s), profile/RCard claims, default public profile; PersonalSpace assets. |
 | **P5 · Connections** | VRC create/manage (QR / OOBI); direct vs via-Space; retire the bespoke ceremony. |
 | **P6 · Lobby & Spaces** | Space = VTC (obscured); create / join / invite / public directory; relocate the group tooling; Personal↔Group asset sharing. |
@@ -162,6 +163,8 @@ An **asset = content + an identity attestation + sharing/permission metadata.**
 6. **Biometric gate** — which Capacitor plugin; passphrase remains the base.
 7. **Long-term UI tech** — Expo web export vs plain-web (React + Vite).
 8. **Verification of external assets** — dependence on the hub's DID resolver.
+9. **Personal asset attestation** — P3a stores the attestation *reference* on the asset; producing the VSC for a personal (non-org) asset — a self-issued signature credential — is still to design.
+10. **Server app DB (P3b)** — port the 17 Postgres migrations + ~24 services to SQLite, or revisit whether the hosted instance keeps Postgres (device stays SQLite either way).
 
 ## 14. References
 

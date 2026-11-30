@@ -1,0 +1,13 @@
+/**
+ * @coactos/app-core — the CoActOS app data layer for devices (P3a).
+ *
+ * A device's Spaces and its asset registry, in a SQLite app DB that is separate
+ * from the stack trust DB and references it by UUID/DID only. The embedded agent
+ * bundles this (esbuild) and drives it over the Capacitor bridge; the UI never
+ * touches SQLite. See docs/plan.md §6–§7.
+ */
+export { AppStore, runAppMigrations } from './store.js';
+export type {
+  Asset, AssetKind, AssetPermission, AssetStatus, NewAsset, PermissionSubject, Space, SpaceKind,
+} from './store.js';
+export { APP_MIGRATIONS, APP_SCHEMA_VERSION } from './migrations.js';

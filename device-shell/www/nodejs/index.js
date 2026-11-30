@@ -10,6 +10,7 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const { channel, app } = require('bridge');
 import { createVtaLayer, registerVtaOps } from './vta.js';
+import { openAppDb, registerAppOps } from './app.js';
 
 // CRITICAL: set P2PTS_HOME to a writable path BEFORE importing the stack. The
 // app-api has a module-level side effect (AgentRegistry -> ensureP2ptsHome mkdir)
@@ -235,6 +236,13 @@ on('delegationsRevoke', (s, p) => s.delegations.revoke(String(p.uuid ?? '')));
 let vtaLayer = null;
 const getVtaLayer = async () => (vtaLayer ??= await createVtaLayer(process.env.P2PTS_HOME));
 registerVtaOps(channel, run, send, getVtaLayer);
+
+// ── CoActOS app data layer (P3a) ────────────────────────────────────────────
+// The device's PersonalSpace (and, later, its group-Space replicas) live in a
+// SQLite app DB, separate from the stack trust DB (`@coactos/app-core`), and
+// reference the stack by UUID/DID only. See docs/plan.md §6.
+const getAppStore = () => openAppDb(process.env.P2PTS_HOME);
+registerAppOps(channel, run, send, getAppStore);
 
 // Boot.
 log('ready · node', process.version, '· P2PTS_HOME', process.env.P2PTS_HOME);

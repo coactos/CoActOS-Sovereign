@@ -25,6 +25,7 @@ own app-neutral identity (VTA) on their phone; CoActOS is one app context on it.
 |---|---|
 | `vta-core/` | App-neutral VTA layer for devices: identity, context keys, credentials (memberships, signatures, relationships), device trust DB |
 | `client-core/` | CoActOS on the device: instance protocol, `coactos://` links, API client, sign-in, encrypted chat |
+| `app-core/` | CoActOS app data layer for devices: the PersonalSpace SQLite app DB + the asset registry |
 | `device-shell/` | The device app: Capacitor 8 + embedded Node agent (the published P2P Trust Stack) + the UI web export |
 | `server/` | The instance server (Fastify; Postgres app DB; SQLite instance trust DB) |
 | `mobile/` | The UI source for iOS, Android and web (Expo) — built to a web export for the device shell and the browser |

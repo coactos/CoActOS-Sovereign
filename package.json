@@ -10,7 +10,7 @@
   },
   "scripts": {
     "stack:smoke": "node scripts/stack-smoke.mjs",
-    "test": "npm test -w @coactos/vta-core && npm run check:portability -w @coactos/vta-core && npm test -w @coactos/client-core && npm test -w @coactos/server"
+    "test": "npm test -w @coactos/app-core && npm test -w @coactos/vta-core && npm run check:portability -w @coactos/vta-core && npm test -w @coactos/client-core && npm test -w @coactos/server"
   },
   "dependencies": {
     "@hpke/chacha20poly1305": "1.8.0",
@@ -28,6 +28,7 @@
     "typescript": "5.9.3"
   },
   "workspaces": [
+    "app-core",
     "vta-core",
     "client-core",
     "server",

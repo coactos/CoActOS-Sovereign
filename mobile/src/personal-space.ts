@@ -1,0 +1,39 @@
+/**
+ * PersonalSpace client for the device shell (P3a).
+ *
+ * Talks to the embedded agent's CoActOS app DB over the bridge (`app.*` ops,
+ * `device-shell/www/nodejs/app.js`). Device only — the app DB lives in the agent,
+ * never in the browser. See docs/plan.md §6–§7.
+ */
+import { request } from './agent';
+
+export interface Space {
+  uuid: string; kind: 'personal' | 'group'; name: string;
+  instance: string | null; vtcDid: string | null; createdAt: number; updatedAt: number;
+}
+export interface Asset {
+  uuid: string; spaceUuid: string; kind: 'file' | 'external' | 'native'; name: string;
+  contentRef: string; contentDigest: string | null; mime: string | null; size: number | null;
+  attestationUuid: string | null; status: 'active' | 'archived' | 'deleted'; createdAt: number; updatedAt: number;
+}
+export interface AssetPermission {
+  uuid: string; assetUuid: string; subjectKind: 'connection' | 'space'; subjectRef: string;
+  grantedAt: number; revokedAt: number | null;
+}
+export interface Summary { spaces: number; assets: number; shared: number }
+
+export const personalSpace = {
+  summary: () => request<Summary>('app.summary', {}),
+  space: () => request<Space | null>('app.personalSpace', {}),
+  listAssets: () => request<Asset[]>('app.asset.list', {}),
+  createAsset: (input: { kind: Asset['kind']; name: string; contentRef: string; mime?: string | null }) =>
+    request<Asset>('app.asset.create', input),
+  setStatus: (uuid: string, status: Asset['status']) =>
+    request<void>('app.asset.setStatus', { uuid, status }),
+  grant: (uuid: string, subjectKind: AssetPermission['subjectKind'], subjectRef: string) =>
+    request<AssetPermission>('app.asset.grant', { uuid, subjectKind, subjectRef }),
+  revoke: (uuid: string, subjectKind: AssetPermission['subjectKind'], subjectRef: string) =>
+    request<void>('app.asset.revoke', { uuid, subjectKind, subjectRef }),
+  permissions: (uuid: string) => request<AssetPermission[]>('app.asset.permissions', { uuid }),
+  shared: () => request<Asset[]>('app.asset.shared', {}),
+};

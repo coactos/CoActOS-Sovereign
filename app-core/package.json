@@ -1,0 +1,18 @@
+{
+  "name": "@coactos/app-core",
+  "version": "0.1.0",
+  "private": true,
+  "description": "CoActOS app data layer for devices: the PersonalSpace/GroupSpace SQLite app DB + the asset registry",
+  "type": "module",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "node --experimental-strip-types --no-warnings --loader ../test-loader.mjs --test test/*.test.ts"
+  },
+  "dependencies": {
+    "@p2p-trust-stack/core": "0.2.0"
+  }
+}

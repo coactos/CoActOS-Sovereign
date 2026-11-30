@@ -12,4 +12,5 @@
  * (`node:sqlite`) from the published stack.
  */
 export * from '@coactos/vta-core';
+export * from '@coactos/app-core';
 export { SqliteDataSource } from '@p2p-trust-stack/core/db/sqlite-data-source.js';

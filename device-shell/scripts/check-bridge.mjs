@@ -19,10 +19,12 @@ const REPO = path.resolve(ROOT, '..');
 const SENDERS = [
   { label: 'agent', file: path.join(REPO, 'mobile', 'src', 'agent.ts') },
   { label: 'shell-host', file: path.join(REPO, 'mobile', 'src', 'shell-host.ts') },
+  { label: 'personal-space', file: path.join(REPO, 'mobile', 'src', 'personal-space.ts') },
 ];
 const HANDLERS = [
   { label: 'agent-node', file: path.join(ROOT, 'www', 'nodejs', 'index.js') },
   { label: 'vta-layer', file: path.join(ROOT, 'www', 'nodejs', 'vta.js') },
+  { label: 'app-layer', file: path.join(ROOT, 'www', 'nodejs', 'app.js') },
 ];
 
 const read = (f) => (fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : '');
