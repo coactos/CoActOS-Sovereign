@@ -1,19 +1,28 @@
-/** Lobby (P6): the Spaces you belong to, invitations (VICs), and founding a Space. */
+/**
+ * Lobby (P6/P8): the Spaces you belong to, invitations (VICs), petitions, rule
+ * changes to co-sign, and founding a Space **through an organization** — the Space
+ * is a VTC inside that organization's VTN.
+ */
 import { useCallback, useState } from 'react';
 import { Text, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
-import { Body, Button, Card, ErrorText, Field, Screen, SectionTitle, useTheme } from '../ui';
+import type { CircleSummary } from '@coactos/client-core';
+import { Body, Button, Card, ErrorText, Field, Screen, SectionTitle, shortDid, useTheme } from '../ui';
 import { TopTabs } from '../tabs';
-import { spaces, petitions, type GovernanceProposal, type Invitation, type JoinRequest, type ParentVtn, type Space } from '../spaces';
+import { spaces, petitions, type GovernanceProposal, type Invitation, type JoinRequest, type Space } from '../spaces';
 import { connections, type Relationship } from '../connections';
 import { profile } from '../profile';
+import { inDeviceShell } from '../device-bridge';
+import { orgParam } from '../session';
 
 export default function Lobby() {
   const t = useTheme();
   const router = useRouter();
   const [mine, setMine] = useState<Space[]>([]);
   const [invites, setInvites] = useState<Invitation[]>([]);
-  const [parents, setParents] = useState<ParentVtn[]>([]);
+  const [orgs, setOrgs] = useState<Array<{ url: string; orgName: string; vtnDid?: string | null }>>([]);
+  const [orgSpaces, setOrgSpaces] = useState<Record<string, CircleSummary[]>>({});
+  const [newNames, setNewNames] = useState<Record<string, string>>({});
   const [peers, setPeers] = useState<Relationship[]>([]);
   const [myDid, setMyDid] = useState<string | null>(null);
   const [requests, setRequests] = useState<Record<string, JoinRequest[]>>({});
@@ -22,11 +31,31 @@ export default function Lobby() {
   const [inviteOobi, setInviteOobi] = useState<string | null>(null);
   const [inviteName, setInviteName] = useState('');
   const [inviteDid, setInviteDid] = useState('');
-  const [newName, setNewName] = useState('');
-  const [parentUuid, setParentUuid] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  /**
+   * The organizations this device is signed into, and the Spaces (formal circles =
+   * VTCs) inside each. A Space founded through an instance is parented to that
+   * instance's VTN, which is what this list reflects.
+   */
+  const loadOrgs = useCallback(async () => {
+    if (!inDeviceShell()) { setOrgs([]); setOrgSpaces({}); return; }
+    const { shellClient, instances } = await import('../shell-client');
+    const joined = instances.list().map((o) => ({ url: o.url, orgName: o.orgName, vtnDid: o.vtnDid ?? null }));
+    setOrgs(joined);
+    const byOrg: Record<string, CircleSummary[]> = {};
+    for (const o of joined) {
+      try {
+        const c = shellClient();
+        const token = await c.accessToken(o.url);
+        const { circles } = await c.client(o.url).circles(token);
+        byOrg[o.url] = circles.filter((x) => x.formality === 'formal' && !x.archived);
+      } catch { byOrg[o.url] = []; }
+    }
+    setOrgSpaces(byOrg);
+  }, []);
 
   const reload = useCallback(() => {
     void (async () => {
@@ -34,16 +63,16 @@ export default function Lobby() {
         const list = await spaces.list();
         setMine(list);
         setInvites(await spaces.invitations());
-        setParents(await spaces.parents());
         setPeers(await connections.list());
         setMyDid((await profile.identity())?.did ?? null);
         setProposals(await spaces.proposals());
         const req: Record<string, JoinRequest[]> = {};
         for (const sp of list) req[sp.uuid] = await petitions.list(sp.uuid);
         setRequests(req);
+        await loadOrgs();
       } catch (e) { setError((e as Error).message); }
     })();
-  }, []);
+  }, [loadOrgs]);
   useFocusEffect(reload);
 
   const accept = async (inv: Invitation) => {
@@ -117,18 +146,27 @@ export default function Lobby() {
       reload();
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   };
-  const create = async () => {
-    if (!parentUuid) { setError('Choose an organization to found the Space in.'); return; }
+  /**
+   * Found a Space **through an organization**: create the group on the instance,
+   * then make it formal. The instance parents the resulting VTC to **its own VTN**,
+   * so the Space is a VTC inside that organization (never an orphan community).
+   */
+  const foundSpace = async (o: { url: string; orgName: string; vtnDid?: string | null }) => {
+    const name = (newNames[o.url] ?? '').trim();
+    if (!name) { setError('Give the Space a name.'); return; }
     setBusy(true); setError(null); setMessage(null);
     try {
-      const candidates = await spaces.adminCandidates();
-      await spaces.create({
-        name: newName.trim(), kind: 'vtc',
-        adminUuids: [candidates[0]?.identityUuid].filter(Boolean) as string[],
-        parentCommunityUuid: parentUuid,
-      });
-      setNewName(''); setMessage('Space founded — a VTC was created and your membership credential issued.');
-      reload();
+      const { shellClient } = await import('../shell-client');
+      const c = shellClient();
+      const token = await c.accessToken(o.url);
+      const { circle } = await c.client(o.url).createCircle(token, { name, kind: 'team' });
+      await c.engine().formalizeGroup(o.url, circle.id);
+      setNewNames((m) => ({ ...m, [o.url]: '' }));
+      setMessage(
+        `Space founded — “${name}” is now a VTC inside ${o.orgName}`
+        + `${o.vtnDid ? ` (VTN ${shortDid(o.vtnDid)})` : ''}, and its members hold their own membership credentials.`,
+      );
+      await loadOrgs();
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   };
 
@@ -227,27 +265,56 @@ export default function Lobby() {
         ))
       )}
 
-      <SectionTitle>Create a Space</SectionTitle>
-      {parents.length === 0 ? (
-        <Body muted>Founding a Space needs an organization (a CoActOS server / VTN). Deploy or join one first.</Body>
+      <SectionTitle>Spaces on your organizations</SectionTitle>
+      {orgs.length === 0 ? (
+        <Body muted>
+          A Space is a VTC inside an organization (a VTN), so founding one needs a CoActOS server. Set up or join an
+          organization first — from your identity.
+        </Body>
       ) : (
-        <>
-          <Body muted>Found a new Space in one of your organizations. You become its founding admin — a VTC is created and your membership credential issued.</Body>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 8 }}>
-            {parents.map((p) => <Button key={p.uuid} label={p.name} kind="secondary" onPress={() => setParentUuid(p.uuid)} />)}
-          </View>
-          {parentUuid ? <Body muted>In: {parents.find((p) => p.uuid === parentUuid)?.name}</Body> : null}
-          <Field label="Space name" value={newName} onChangeText={setNewName} />
-          <Button label="Found the Space" onPress={create} busy={busy} disabled={!newName.trim() || !parentUuid} />
-        </>
+        orgs.map((o) => (
+          <Card key={o.url}>
+            <Text style={{ color: t.fg, fontSize: 16, fontWeight: '600' }}>{o.orgName}</Text>
+            <Text selectable style={{ color: t.muted, fontSize: 11, marginTop: 2 }}>
+              {o.vtnDid ? `VTN ${shortDid(o.vtnDid)}` : 'organization'}
+            </Text>
+            {(orgSpaces[o.url] ?? []).length === 0 ? <Body muted>No Spaces here yet.</Body> : null}
+            {(orgSpaces[o.url] ?? []).map((c) => (
+              <View key={c.id} style={{ marginTop: 10 }}>
+                <Text style={{ color: t.fg }}>{c.name}</Text>
+                {c.vtcDid ? <Text selectable style={{ color: t.muted, fontSize: 11 }}>{shortDid(c.vtcDid)}</Text> : null}
+                <Button
+                  label="Open workspace"
+                  kind="link"
+                  onPress={() => router.push(`/org/${orgParam(o.url)}/group/${c.id}` as never)}
+                />
+              </View>
+            ))}
+            <Field
+              label="Name a new Space here"
+              value={newNames[o.url] ?? ''}
+              onChangeText={(v) => setNewNames((m) => ({ ...m, [o.url]: v }))}
+            />
+            <Button
+              label="Found a Space"
+              kind="secondary"
+              onPress={() => foundSpace(o)}
+              busy={busy}
+              disabled={!(newNames[o.url] ?? '').trim()}
+            />
+            <Body muted style={{ fontSize: 12 }}>
+              Founded inside this organization: a VTC under its VTN, with your own membership credential.
+            </Body>
+          </Card>
+        ))
       )}
 
       <Body muted style={{ marginTop: 12, fontSize: 13 }}>
-        A Space is a group with its own governance. A member invites people: someone they hold a connection (VRC) with,
-        or someone known by agent name or DID — those invites follow the Space's inviter rules. A Space that exposes a
-        public Join capability also takes petitions: a join request is not an invitation, and the Space's own
-        governance decides it — whether it takes petitions at all, and how many members must endorse one. Accepting
-        an invitation issues the membership.
+        A Space is a group with its own governance, and it always belongs to an organization: founded through an
+        organization's server, it is a VTC inside that organization's VTN. A member invites people: someone they hold
+        a connection (VRC) with, or someone known by agent name or DID — those invites follow the Space's inviter
+        rules. A Space that exposes a public Join capability also takes petitions: a join request is not an invitation,
+        and the Space's own governance decides it. Accepting an invitation issues the membership.
       </Body>
     </Screen>
   );

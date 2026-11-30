@@ -15,6 +15,11 @@ export interface SavedInstance {
   url: string;
   orgName: string;
   role: 'founding_admin' | 'member';
+  /**
+   * The organization's **VTN** — Spaces founded through this instance become VTCs
+   * inside it, and this is what ties a Space to the server that hosts it.
+   */
+  vtnDid?: string | null;
   addedAt: number;
 }
 
@@ -62,9 +67,15 @@ export class ShellClient {
   }
 
   /** Set up or join an organization, signing with the agent's identity. */
-  async useLink(rawLink: string, displayName: string): Promise<{ instance: string; orgName: string; role: 'founding_admin' | 'member' }> {
+  async useLink(rawLink: string, displayName: string): Promise<{ instance: string; orgName: string; role: 'founding_admin' | 'member'; vtnDid: string | null }> {
     const out = await coactosClient().useLink(rawLink, displayName);
-    return { instance: out.instance, orgName: out.orgName, role: out.role };
+    // Remember the organization's VTN: Spaces founded through it are VTCs inside it.
+    let vtnDid: string | null = null;
+    try {
+      const me = await this.client(out.instance).me(await this.accessToken(out.instance));
+      vtnDid = me.org.vtnDid ?? null;
+    } catch { /* the VTN is informational here */ }
+    return { instance: out.instance, orgName: out.orgName, role: out.role, vtnDid };
   }
 
   /** A bearer token for this instance (the client signs a login challenge). */

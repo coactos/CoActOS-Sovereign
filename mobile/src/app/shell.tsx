@@ -65,7 +65,7 @@ export default function Shell() {
       try { const u = new URL(base); if (u.pathname && u.pathname !== '/') base = u.origin; } catch { /* keep as typed */ }
       const token = await c.accessToken(base);
       const me = await c.client(base).me(token);
-      instances.save({ url: base, orgName: me.org.name, role: me.isOrgAdmin ? 'founding_admin' : 'member' });
+      instances.save({ url: base, orgName: me.org.name, role: me.isOrgAdmin ? 'founding_admin' : 'member', vtnDid: me.org.vtnDid ?? null });
       router.replace(`/org/${orgParam(base)}`);
     } catch (e) { setConnectErr((e as Error).message); }
     finally { setConnecting(false); }
@@ -86,7 +86,7 @@ export default function Shell() {
     setLinkBusy(true); setLinkErr(null);
     try {
       const out = await shellClient().useLink(link, display);
-      instances.save({ url: out.instance, orgName: out.orgName, role: out.role });
+      instances.save({ url: out.instance, orgName: out.orgName, role: out.role, vtnDid: out.vtnDid ?? null });
       router.replace(`/org/${orgParam(out.instance)}`);
     } catch (e) { setLinkErr((e as Error).message); }
     finally { setLinkBusy(false); }
