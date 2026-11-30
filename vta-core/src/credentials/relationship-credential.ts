@@ -16,9 +16,9 @@
  * `mintPeerVrc` (relationshipType, rfiDigest, rfaReplyDigest, establishedAt).
  */
 import { ed25519 } from '@noble/curves/ed25519.js';
-import { buildDtgCredential, verifyDtgProof, type DtgCredentialVc } from '../../../src/services/dtg-credential.js';
-import { extractEd25519PublicKey } from '../../../src/relationship/key-extract.js';
-import type { RotationLogEntry } from '../../../src/did/rotation-types.js';
+import { buildDtgCredential, verifyDtgProof, type DtgCredentialVc } from '@p2p-trust-stack/core/services/dtg-credential.js';
+import { extractEd25519PublicKey } from '@p2p-trust-stack/core/relationship/key-extract.js';
+import type { RotationLogEntry } from '@p2p-trust-stack/core/did/rotation-types.js';
 import { artifactDigest } from './signature-credential.js';
 
 export const RELATIONSHIP_CREDENTIAL = 'RelationshipCredential';

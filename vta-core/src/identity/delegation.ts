@@ -13,7 +13,7 @@ import {
   buildDtgCredential,
   verifyDtgProof,
   type DtgCredentialVc,
-} from '../../../src/services/dtg-credential.js';
+} from '@p2p-trust-stack/core/services/dtg-credential.js';
 import {
   decodeEd25519Multikey,
   decodeX25519Multikey,

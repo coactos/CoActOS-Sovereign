@@ -20,10 +20,10 @@ import {
   buildDtgCredential,
   verifyDtgProof,
   type DtgCredentialVc,
-} from '../../../src/services/dtg-credential.js';
-import { sha256 } from '../../../src/crypto/primitives.js';
-import { extractEd25519PublicKey } from '../../../src/relationship/key-extract.js';
-import type { RotationLogEntry } from '../../../src/did/rotation-types.js';
+} from '@p2p-trust-stack/core/services/dtg-credential.js';
+import { sha256 } from '@p2p-trust-stack/core/crypto/primitives.js';
+import { extractEd25519PublicKey } from '@p2p-trust-stack/core/relationship/key-extract.js';
+import type { RotationLogEntry } from '@p2p-trust-stack/core/did/rotation-types.js';
 import { DelegationError, delegationRootKeyVersion, verifyContextDelegation } from '../identity/delegation.js';
 import { decodeEd25519Multikey, encodeEd25519Multikey } from '../identity/multikey.js';
 

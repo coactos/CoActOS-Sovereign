@@ -1,30 +1,31 @@
 /**
  * @coactos/vta-core — the app-neutral VTA layer, embedded in CoActOS for MVP.
  *
- * This entry point exposes ONLY the device-portable subset of the vendored
- * P2P Trust Stack (src/). `npm run check:portability` walks the import graph
- * from here and fails if anything Node-only or network-bound is reachable.
+ * This entry point exposes the device-portable subset of the **published** P2P
+ * Trust Stack (`@p2p-trust-stack/core`). `npm run check:portability` walks the
+ * import graph from here (into the package's shipped `src/`) and fails if anything
+ * Node-only or network-bound is reachable.
  *
  * Expo-specific pieces (expo-sqlite DataSource) live in `@coactos/vta-core/expo`.
  */
 
 // ── Crypto ─────────────────────────────────────────────────────────────────
-export * as primitives from '../../src/crypto/primitives.js';
-export { cesrEncode, cesrDecode, cesrEncodeGroup, cesrDecodeGroup } from '../../src/crypto/cesr.js';
-export { CESR_CODES } from '../../src/crypto/codes.js';
-export { exportSeedPhrase, importSeedPhrase, validateMnemonic } from '../../src/crypto/seed-phrase.js';
+export * as primitives from '@p2p-trust-stack/core/crypto/primitives.js';
+export { cesrEncode, cesrDecode, cesrEncodeGroup, cesrDecodeGroup } from '@p2p-trust-stack/core/crypto/cesr.js';
+export { CESR_CODES } from '@p2p-trust-stack/core/crypto/codes.js';
+export { exportSeedPhrase, importSeedPhrase, validateMnemonic } from '@p2p-trust-stack/core/crypto/seed-phrase.js';
 
 // ── DIDs ───────────────────────────────────────────────────────────────────
-export { ScidVhMethod } from '../../src/did/scid-vh-method.js';
-export type { ScidVhMethodConfig, ScidVhMethodCreateResult } from '../../src/did/scid-vh-method.js';
-export { createDidPeer4, buildDidPeer4Document } from '../../src/did/create.js';
-export { resolveDidPeer4 } from '../../src/did/resolve.js';
-export type { DidDocument } from '../../src/did/types.js';
+export { ScidVhMethod } from '@p2p-trust-stack/core/did/scid-vh-method.js';
+export type { ScidVhMethodConfig, ScidVhMethodCreateResult } from '@p2p-trust-stack/core/did/scid-vh-method.js';
+export { createDidPeer4, buildDidPeer4Document } from '@p2p-trust-stack/core/did/create.js';
+export { resolveDidPeer4 } from '@p2p-trust-stack/core/did/resolve.js';
+export type { DidDocument } from '@p2p-trust-stack/core/did/types.js';
 
 // ── TSP / VTC / relationships ──────────────────────────────────────────────
-export { tspSeal, tspOpen } from '../../src/tsp/message.js';
-export { createVtc, issueVrc, verifyVrc, verifyGovernanceDoc } from '../../src/vtc/vtc.js';
-export { encodeOobi, decodeOobi } from '../../src/relationship/oobi.js';
+export { tspSeal, tspOpen } from '@p2p-trust-stack/core/tsp/v3/message.js';
+export { createVtc, issueVrc, verifyVrc, verifyGovernanceDoc } from '@p2p-trust-stack/core/vtc/vtc.js';
+export { encodeOobi, decodeOobi } from '@p2p-trust-stack/core/relationship/oobi.js';
 
 // ── Credentials (DTG W3C VCs) ──────────────────────────────────────────────
 export {
@@ -32,16 +33,16 @@ export {
   verifyDtgProof,
   serializeDtgCredential,
   deserializeDtgCredential,
-} from '../../src/services/dtg-credential.js';
-export type { DtgCredentialVc, DtgBuildParams } from '../../src/services/dtg-credential.js';
+} from '@p2p-trust-stack/core/services/dtg-credential.js';
+export type { DtgCredentialVc, DtgBuildParams } from '@p2p-trust-stack/core/services/dtg-credential.js';
 
 // ── Device trust DB ────────────────────────────────────────────────────────
-export type { DataSource, QueryResult } from '../../src/db/data-source.js';
-export * as identitiesRepo from '../../src/db/repositories/identities-repo.js';
-export * as didDocumentsRepo from '../../src/db/repositories/did-documents-repo.js';
-export * as credentialsRepo from '../../src/db/repositories/credentials-repo.js';
-export * as keysRepo from '../../src/db/repositories/keys-repo.js';
-export { didToUuid, generateUuid } from '../../src/db/uuid-helpers.js';
+export type { DataSource, QueryResult } from '@p2p-trust-stack/core/db/data-source.js';
+export * as identitiesRepo from '@p2p-trust-stack/core/db/repositories/identities-repo.js';
+export * as didDocumentsRepo from '@p2p-trust-stack/core/db/repositories/did-documents-repo.js';
+export * as credentialsRepo from '@p2p-trust-stack/core/db/repositories/credentials-repo.js';
+export * as keysRepo from '@p2p-trust-stack/core/db/repositories/keys-repo.js';
+export { didToUuid, generateUuid } from '@p2p-trust-stack/core/db/uuid-helpers.js';
 export { runBundledTrustMigrations } from './db/run-bundled-migrations.js';
 export { TRUST_SCHEMA_VERSION } from './db/trust-migrations.generated.js';
 
@@ -76,9 +77,9 @@ export {
   type VerifiedDelegation,
 } from './identity/delegation.js';
 export { encodeEd25519Multikey, encodeX25519Multikey, decodeEd25519Multikey, decodeX25519Multikey } from './identity/multikey.js';
-export { encodeRotationLogEntry, decodeRotationLogEntry } from '../../src/did/rotation-codec.js';
-export { extractEd25519PublicKey, extractX25519PublicKey } from '../../src/relationship/key-extract.js';
-export type { RotationLogEntry } from '../../src/did/rotation-types.js';
+export { encodeRotationLogEntry, decodeRotationLogEntry } from '@p2p-trust-stack/core/did/rotation-codec.js';
+export { extractEd25519PublicKey, extractX25519PublicKey } from '@p2p-trust-stack/core/relationship/key-extract.js';
+export type { RotationLogEntry } from '@p2p-trust-stack/core/did/rotation-types.js';
 
 // ── signatures and VTA verification (Phase 6b) ─────────────────────────────
 export { verifyVtaLog, VtaVerificationError } from './identity/verify-log.js';

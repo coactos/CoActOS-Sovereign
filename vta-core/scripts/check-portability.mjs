@@ -1,12 +1,15 @@
 /**
  * Portability gate for the device bundle.
  *
- * Walks the runtime import graph starting at vta-core/src/index.ts (following
- * relative imports into the vendored src/) and fails if any reachable module
- * imports a Node built-in or a package that cannot run on a phone.
+ * Walks the runtime import graph starting at vta-core/src/index.ts and fails if any
+ * reachable module imports a Node built-in or a package that cannot run on a phone.
+ *
+ * The trust stack is consumed as @p2p-trust-stack/core (npm). Its shipped `src/*.ts`
+ * (the `development` export condition) is followed, so the *reachable subset* — not the
+ * whole package — is verified rather than blindly trusted.
  *
  * `import type` statements are ignored: they are erased at build time.
- * `node:crypto` is allowed because Metro aliases it to src/shims/node-crypto.ts.
+ * `node:crypto` is allowed because Metro aliases it to vta-core/src/shims/node-crypto.ts.
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
@@ -21,10 +24,19 @@ const entries = process.argv.length > 2
 
 const SHIMMED_BUILTINS = new Set(['node:crypto']);
 const ALLOWED_PACKAGES = new Set([
-  '@noble/curves', '@noble/hashes',
+  '@noble/curves', '@noble/hashes', '@noble/post-quantum',
   '@hpke/core', '@hpke/dhkem-x25519', '@hpke/chacha20poly1305',
-  'multiformats', 'cesr', 'uuid', 'buffer',
+  'multiformats', 'cesr', 'uuid', 'buffer', 'canonicalize',
 ]);
+const CORE_PREFIX = '@p2p-trust-stack/core/';
+const CORE_DIR = join(repoRoot, 'node_modules', '@p2p-trust-stack', 'core');
+
+/** `@p2p-trust-stack/core/<sub>.js` → the package's shipped TS source, if present. */
+function resolveCore(spec) {
+  const rel = spec.slice(CORE_PREFIX.length).replace(/\.js$/, '.ts');
+  const p = join(CORE_DIR, 'src', rel);
+  return existsSync(p) ? p : null;
+}
 
 /** Runtime module specifiers of a file (type-only imports/exports excluded). */
 function runtimeImports(file, text) {
@@ -65,6 +77,7 @@ function resolveLocal(fromFile, spec) {
 const seen = new Set();
 const violations = [];
 const stack = [...entries];
+let coreResolved = 0;
 
 while (stack.length) {
   const file = stack.pop();
@@ -73,6 +86,9 @@ while (stack.length) {
   for (const spec of runtimeImports(file, readFileSync(file, 'utf8'))) {
     if (spec.startsWith('.')) {
       stack.push(resolveLocal(file, spec));
+    } else if (spec.startsWith(CORE_PREFIX)) {
+      const resolved = resolveCore(spec);
+      if (resolved) { coreResolved += 1; stack.push(resolved); }
     } else if (spec.startsWith('node:')) {
       if (!SHIMMED_BUILTINS.has(spec)) violations.push(`${relative(repoRoot, file)} imports ${spec}`);
     } else if (!ALLOWED_PACKAGES.has(packageName(spec))) {
@@ -81,8 +97,7 @@ while (stack.length) {
   }
 }
 
-const vendored = [...seen].filter((f) => relative(repoRoot, f).startsWith('src/'));
-console.log(`checked ${seen.size} modules (${vendored.length} from vendored src/)`);
+console.log(`checked ${seen.size} modules (${coreResolved} reached into @p2p-trust-stack/core)`);
 if (violations.length) {
   console.error(`\n${violations.length} portability violation(s):`);
   for (const v of violations) console.error(`  - ${v}`);

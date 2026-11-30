@@ -11,6 +11,6 @@
     "resolveJsonModule": true,
     "noEmit": true
   },
-  "include": ["src/**/*.ts", "agent-app/**/*.ts"],
-  "exclude": ["node_modules"]
+  "include": ["vta-core/src/**/*.ts"],
+  "exclude": ["node_modules", "vta-core/src/db/expo-sqlite-data-source.ts"]
 }

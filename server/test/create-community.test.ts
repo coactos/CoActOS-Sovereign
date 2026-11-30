@@ -9,10 +9,10 @@ import { createCommunity } from '../src/trust/create-community.ts';
 import { createVtc } from '@p2p-trust-stack/core/services/vtc.js';
 import { createRemoteVta } from '@p2p-trust-stack/core/services/vta.js';
 import { decryptSecretKey } from '@p2p-trust-stack/core/keystore/sqlite-keystore.js';
-import { signEd25519, verifyEd25519 } from '../../src/crypto/primitives.ts';
-import { resolveDidPeer4 } from '../../src/did/resolve.ts';
-import { extractEd25519PublicKey } from '../../src/relationship/key-extract.ts';
-import { ScidVhMethod } from '../../src/did/scid-vh-method.ts';
+import { signEd25519, verifyEd25519 } from '@p2p-trust-stack/core/crypto/primitives.js';
+import { resolveDidPeer4 } from '@p2p-trust-stack/core/did/resolve.js';
+import { extractEd25519PublicKey } from '@p2p-trust-stack/core/relationship/key-extract.js';
+import { ScidVhMethod } from '@p2p-trust-stack/core/did/scid-vh-method.js';
 
 const createSimulatedVta = () => new ScidVhMethod().create();
 

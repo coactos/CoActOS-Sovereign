@@ -1,7 +1,7 @@
 /**
  * Create a did:scid:vh VTA whose keys come from a root seed.
  *
- * `ScidVhMethod.create()` (src/did/scid-vh-method.ts) generates random keys
+ * `ScidVhMethod.create()` (@p2p-trust-stack/core/did/scid-vh-method.js) generates random keys
  * internally and cannot be given keys, so this mirrors its genesis-entry
  * construction line for line with seed-derived keys (index 0 current, index 1
  * pre-committed). The result resolves with the upstream `ScidVhMethod`, and
@@ -9,12 +9,12 @@
  * key pairs). Part of divergence D3.
  */
 import { base58btc } from 'multiformats/bases/base58';
-import { ed25519ToX25519, signEd25519 } from '../../../src/crypto/primitives.js';
-import type { Ed25519KeyPair } from '../../../src/crypto/primitives.js';
-import { buildDidPeer4Document } from '../../../src/did/create.js';
-import { computeNextKeyCommitments, computeRotationEntryDigest } from '../../../src/did/rotation-codec.js';
-import type { DidDocument, DidParameters, ServiceEndpoint } from '../../../src/did/types.js';
-import type { RotationLogEntry } from '../../../src/did/rotation-types.js';
+import { ed25519ToX25519, signEd25519 } from '@p2p-trust-stack/core/crypto/primitives.js';
+import type { Ed25519KeyPair } from '@p2p-trust-stack/core/crypto/primitives.js';
+import { buildDidPeer4Document } from '@p2p-trust-stack/core/did/create.js';
+import { computeNextKeyCommitments, computeRotationEntryDigest } from '@p2p-trust-stack/core/did/rotation-codec.js';
+import type { DidDocument, DidParameters, ServiceEndpoint } from '@p2p-trust-stack/core/did/types.js';
+import type { RotationLogEntry } from '@p2p-trust-stack/core/did/rotation-types.js';
 import { rotationKeyPair } from './seed-keys.js';
 
 export interface SeededVtaGenesis {
@@ -59,6 +59,9 @@ export function createScidVhFromSeed(
     ...finalUnsigned,
     digest,
     signature: signEd25519(digest, signingKeyPair.secretKey),
+    // Classical-only genesis; the field mirrors the stack's reader output (which
+    // always carries the optional ML-DSA-65 slot) so entries compare equal.
+    mlDsa65Signature: undefined,
     witnessAttestations: [],
   };
 

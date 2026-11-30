@@ -23,16 +23,15 @@ own app-neutral identity (VTA) on their phone; CoActOS is one app context on it.
 
 | Path | What |
 |---|---|
-| `src/` | P2P Trust Stack, vendored **unmodified** ([UPSTREAM.md](UPSTREAM.md)) |
-| `agent-app/src/identity-resolver.ts` | Upstream file that `src/` type-imports (vendored) |
-| `test/` | Vendored trust-stack tests |
 | `vta-core/` | App-neutral VTA layer for devices: identity, context keys, credentials (memberships, signatures, relationships), device trust DB |
 | `client-core/` | CoActOS on the device: instance protocol, `coactos://` links, API client, sign-in, encrypted chat |
+| `device-shell/` | The device app: Capacitor 8 + embedded Node agent (the published P2P Trust Stack) + the UI web export |
 | `server/` | The instance server (Fastify; Postgres app DB; SQLite instance trust DB) |
-| `mobile/` | The app for iOS, Android **and web** (Expo). The phone holds the identity and signs; the web app is served by the instance and signs in through the phone ([building for devices](mobile/BUILD.md)) |
+| `mobile/` | The UI source for iOS, Android and web (Expo) — built to a web export for the device shell and the browser |
 | `deploy/` | Docker Compose stack, backups and the operator guide ([deploy/README.md](deploy/README.md); [fresh-machine quickstart](deploy/QUICKSTART.md)) |
-| `docs/` | Plan, [divergences from lp2ptoip](docs/lp2ptoip-divergences.md), [security review](docs/security-review.md) |
-| `scripts/sync-trust-stack.sh` | Re-vendor `src/` from upstream and re-verify |
+| `docs/` | [Plan](docs/plan.md), [decisions](docs/decisions.md), [utility-server integration](docs/utility-server-integration.md), [security review](docs/security-review.md) |
+
+The P2P Trust Stack is consumed as the published **[`@p2p-trust-stack/core`](https://www.npmjs.com/package/@p2p-trust-stack/core)** / **`app-api`** (0.2.0), not a vendored copy.
 
 ## Prerequisites
 

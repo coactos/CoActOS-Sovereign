@@ -9,7 +9,7 @@
  * with a prefix match. Upstream stores `__schema_version__:<n>` but looks up
  * `filename = '__schema_version__'`, so its newer-schema guard never fires.
  */
-import type { DataSource } from '../../../src/db/data-source.js';
+import type { DataSource } from '@p2p-trust-stack/core/db/data-source.js';
 import { TRUST_MIGRATIONS, TRUST_SCHEMA_VERSION } from './trust-migrations.generated.js';
 
 const VERSION_PREFIX = '__schema_version__:';

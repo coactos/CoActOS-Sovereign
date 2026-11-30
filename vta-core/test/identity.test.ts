@@ -4,16 +4,16 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { SqliteDataSource } from '../../src/db/sqlite-data-source.ts';
-import { RotationLogStore } from '../../src/did/rotation-log-store.ts';
-import { IdentityResolver } from '../../agent-app/src/identity-resolver.ts';
-import { ScidVhMethod } from '../../src/did/scid-vh-method.ts';
-import { createVta } from '../../src/services/vta.ts';
-import { decryptSecretKey } from '../../src/keystore/sqlite-keystore.ts';
-import { exportSeedPhrase, importSeedPhrase } from '../../src/crypto/seed-phrase.ts';
-import { computeNextKeyCommitment } from '../../src/did/rotation-codec.ts';
-import { verifyDtgProof } from '../../src/services/dtg-credential.ts';
-import { extractEd25519PublicKey } from '../../src/relationship/key-extract.ts';
+import { SqliteDataSource } from '@p2p-trust-stack/core/db/sqlite-data-source.js';
+import { RotationLogStore } from '@p2p-trust-stack/core/did/rotation-log-store.js';
+import { IdentityResolver } from '@p2p-trust-stack/core/services/identity-resolver.js';
+import { ScidVhMethod } from '@p2p-trust-stack/core/did/scid-vh-method.js';
+import { createVta } from '@p2p-trust-stack/core/services/vta.js';
+import { decryptSecretKey } from '@p2p-trust-stack/core/keystore/sqlite-keystore.js';
+import { exportSeedPhrase, importSeedPhrase } from '@p2p-trust-stack/core/crypto/seed-phrase.js';
+import { computeNextKeyCommitment } from '@p2p-trust-stack/core/did/rotation-codec.js';
+import { verifyDtgProof } from '@p2p-trust-stack/core/services/dtg-credential.js';
+import { extractEd25519PublicKey } from '@p2p-trust-stack/core/relationship/key-extract.js';
 import { ed25519 } from '@noble/curves/ed25519.js';
 import { rotationKeyPair, rotationSeed } from '../src/identity/seed-keys.ts';
 import { createScidVhFromSeed } from '../src/identity/create-from-seed.ts';
@@ -77,24 +77,24 @@ test('rotation_log rows are interchangeable with upstream RotationLogStore', asy
 
   const mk = async (seed: Uint8Array) => {
     const g = createScidVhFromSeed(seed);
-    const identityId = Number((await ds.run(
-      "INSERT INTO identities (uuid, role, custody, created_at, updated_at) VALUES (?, 'vta', 'remote', 0, 0)", `u-${g.did}`,
-    )).lastInsertRowid);
-    const docId = Number((await ds.run(
-      "INSERT INTO did_documents (identity_id, identity_uuid, did, method, document_json, is_primary, status, uuid, created_at) VALUES (?, ?, ?, 'did:scid:vh', '{}', 1, 'active', ?, 0)",
-      identityId, `u-${g.did}`, g.did, `d-${g.did}`,
-    )).lastInsertRowid);
-    return { g, docId, identityUuid: `u-${g.did}` };
+    const identityUuid = `u-${g.did}`;
+    const docUuid = `d-${g.did}`;
+    await ds.run("INSERT INTO identities (uuid, role, custody, created_at, updated_at) VALUES (?, 'vta', 'remote', 0, 0)", identityUuid);
+    await ds.run(
+      "INSERT INTO did_documents (uuid, identity_uuid, did, method, document_json, is_primary, status, created_at) VALUES (?, ?, ?, 'did:scid:vh', '{}', 1, 'active', 0)",
+      docUuid, identityUuid, g.did,
+    );
+    return { g, docUuid, identityUuid };
   };
 
   const a = await mk(seedOf(5));
-  await appendRotationEntries(ds, { id: a.docId, identityUuid: a.identityUuid }, a.g.log);
+  await appendRotationEntries(ds, { didDocumentUuid: a.docUuid }, a.g.log);
   assert.deepEqual(upstream.getLog(a.g.did), a.g.log, 'upstream reads what we wrote');
 
   const b = await mk(seedOf(6));
   for (const e of b.g.log) upstream.appendEntry(b.g.did, e);
-  assert.deepEqual(await readRotationLog(ds, b.docId), b.g.log, 'we read what upstream wrote');
-  assert.equal(await appendRotationEntries(ds, { id: b.docId, identityUuid: b.identityUuid }, b.g.log), 0, 'idempotent');
+  assert.deepEqual(await readRotationLog(ds, b.docUuid), b.g.log, 'we read what upstream wrote');
+  assert.equal(await appendRotationEntries(ds, { didDocumentUuid: b.docUuid }, b.g.log), 0, 'idempotent');
 });
 
 // ── delegation (VDC) ────────────────────────────────────────────────────────
@@ -178,14 +178,14 @@ test('a second device restores the same VTA and derives the same context keys', 
   await assert.rejects(c.vta.restoreFromSeedPhrase('not a real phrase', created.did, log, 'x'), /not valid/);
 });
 
-// ── interop with the upstream agent path (schema 15 createVta) ─────────────
+// ── interop with the upstream agent path (the stack's createVta) ───────────
 
 test('interop: a VTA created by the agent path restores into CoActOS from its seed phrase', async () => {
   const agentDb = new SqliteDataSource(':memory:');
   await runBundledTrustMigrations(agentDb);
   const agent = await createVta(agentDb, { name: 'Agent User', subjectKind: 'human', passphrase: 'correct horse battery', method: 'scid-vh' } as never);
   const keyRow = await agentDb.get<{ public_key: Uint8Array; encrypted_secret_key: Uint8Array; salt: Uint8Array; nonce: Uint8Array; auth_tag: Uint8Array }>(
-    "SELECT public_key, encrypted_secret_key, salt, nonce, auth_tag FROM keys WHERE identity_id = ? AND key_type = 'ed25519'", agent.identity.id,
+    "SELECT public_key, encrypted_secret_key, salt, nonce, auth_tag FROM keys WHERE identity_uuid = ? AND key_type = 'ed25519'", agent.identity.uuid,
   );
   const rootSecret = await decryptSecretKey({ ciphertext: keyRow!.encrypted_secret_key, salt: keyRow!.salt, nonce: keyRow!.nonce, authTag: keyRow!.auth_tag }, 'correct horse battery');
   const { mnemonic } = exportSeedPhrase({ secretKey: rootSecret, publicKey: new Uint8Array(keyRow!.public_key) });

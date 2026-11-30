@@ -1,20 +1,19 @@
 /**
- * The bundled migrations must produce exactly the schema that the vendored
- * SQLite migrator (src/db/migrate.ts) produces, and the repositories must run
- * through a DataSource on top of it.
+ * The bundled migrations must produce exactly the schema the stack's SQLite
+ * migrator (@p2p-trust-stack/core/db/migrate.js) produces, and the repositories
+ * must run through a DataSource on top of it.
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
-import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { SqliteDataSource } from '../../src/db/sqlite-data-source.ts';
-import { runMigrations } from '../../src/db/migrate.ts';
-import * as identitiesRepo from '../../src/db/repositories/identities-repo.ts';
+import { SqliteDataSource } from '@p2p-trust-stack/core/db/sqlite-data-source.js';
+import { runMigrations } from '@p2p-trust-stack/core/db/migrate.js';
+import { getMigrationsDir } from '@p2p-trust-stack/core/db/migrations-dir.js';
+import * as identitiesRepo from '@p2p-trust-stack/core/db/repositories/identities-repo.js';
 import { runBundledTrustMigrations } from '../src/db/run-bundled-migrations.ts';
 import { TRUST_MIGRATIONS, TRUST_SCHEMA_VERSION } from '../src/db/trust-migrations.generated.ts';
 
-const migrationsDir = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'src', 'db', 'migrations');
+const migrationsDir = getMigrationsDir();
 
 const SCHEMA_SQL =
   "SELECT type || ':' || name || ':' || sql AS s FROM sqlite_master WHERE sql IS NOT NULL AND name != 'schema_migrations' ORDER BY type, name";
@@ -24,8 +23,8 @@ function newDataSource(): { ds: SqliteDataSource } {
 }
 
 test('bundle contains every vendored migration', () => {
-  assert.equal(TRUST_MIGRATIONS.length, 15);
-  assert.equal(TRUST_SCHEMA_VERSION, 15);
+  assert.equal(TRUST_MIGRATIONS.length, 20);
+  assert.equal(TRUST_SCHEMA_VERSION, 24);
 });
 
 test('bundled migrations produce the same schema as src/db/migrate.ts', async () => {
@@ -35,7 +34,7 @@ test('bundled migrations produce the same schema as src/db/migrate.ts', async ()
   const { ds } = newDataSource();
   const applied = await runBundledTrustMigrations(ds);
 
-  assert.equal(applied.length, 15);
+  assert.equal(applied.length, 20);
   const ours = (await ds.all<{ s: string }>(SCHEMA_SQL)).map((r) => r.s);
   const theirs = (reference.prepare(SCHEMA_SQL).all() as { s: string }[]).map((r) => r.s);
   assert.ok(theirs.length > 20, `reference schema unexpectedly small (${theirs.length})`);
@@ -62,13 +61,13 @@ test('refuses a trust DB written by a newer schema', async () => {
 test('identities repository round-trips through the DataSource', async () => {
   const { ds } = newDataSource();
   await runBundledTrustMigrations(ds);
-  const id = await identitiesRepo.create(ds, {
+  const uuid = await identitiesRepo.create(ds, {
     role: 'vta',
     custody: 'local',
     name: 'alice',
     realDid: 'did:scid:vh:1:TestScid',
   } as never);
-  const row = await identitiesRepo.findById(ds, id);
+  const row = await identitiesRepo.findByUuid(ds, uuid);
   assert.equal(row?.name, 'alice');
   assert.equal(row?.custody, 'local');
 });

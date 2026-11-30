@@ -8,11 +8,11 @@
  * Wire format: rotationLog = base64(encodeRotationLogEntry(entry)) per entry,
  * i.e. the trust stack's own CESR codec.
  */
-import { ScidVhMethod } from '../../../src/did/scid-vh-method.js';
-import { decodeRotationLogEntry } from '../../../src/did/rotation-codec.js';
-import { extractEd25519PublicKey, extractX25519PublicKey } from '../../../src/relationship/key-extract.js';
-import type { RotationLogEntry } from '../../../src/did/rotation-types.js';
-import type { DidDocument } from '../../../src/did/types.js';
+import { ScidVhMethod } from '@p2p-trust-stack/core/did/scid-vh-method.js';
+import { decodeRotationLogEntry } from '@p2p-trust-stack/core/did/rotation-codec.js';
+import { extractEd25519PublicKey, extractX25519PublicKey } from '@p2p-trust-stack/core/relationship/key-extract.js';
+import type { RotationLogEntry } from '@p2p-trust-stack/core/did/rotation-types.js';
+import type { DidDocument } from '@p2p-trust-stack/core/did/types.js';
 
 export class VtaVerificationError extends Error {}
 

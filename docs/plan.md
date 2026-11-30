@@ -142,7 +142,7 @@ An **asset = content + an identity attestation + sharing/permission metadata.**
 | Phase | Deliverable |
 |---|---|
 | **P0 · Docs** | This plan + `docs/decisions.md`; supersede the stale docs. **(done)** |
-| **P1 · Stack alignment (A0)** | Delete vendored `src/`; repoint `vta-core`/`client-core` to `@p2p-trust-stack` 0.2.0 (schema 24); keep `check:portability` green; remove `fpts-home.ts`. |
+| **P1 · Stack alignment (A0)** | ✅ Done 2026-11-29 — vendored `src/` (schema 15) deleted; `vta-core`/`client-core`/server + all tests repointed to `@p2p-trust-stack` 0.2.0 (schema 24, device migrations regenerated); `check:portability` walks the package's shipped `src/`; root deps pruned. |
 | **P2 · Runtime** | Make the Capacitor shell the device app (retire the native Expo build); the shell hosts the agent + PersonalSpace. |
 | **P3 · Data model** | Per-Space SQLite app DBs (PersonalSpace/GroupSpace); the **asset registry** (content ref + attestation UUID + permissions); port migrations off Postgres and drop it. |
 | **P4 · Profile** | Identity, agent name(s), profile/RCard claims, default public profile; PersonalSpace assets. |

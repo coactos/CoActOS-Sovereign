@@ -51,7 +51,7 @@ test('trust-stack TSP seal/open works with only the shim as crypto.subtle', asyn
     value: { getRandomValues: webcrypto.getRandomValues.bind(webcrypto), randomUUID: () => webcrypto.randomUUID(), subtle: subtleHmacHkdf },
   });
   try {
-    const p = await import('../../src/crypto/primitives.ts');
+    const p = await import('@p2p-trust-stack/core/crypto/primitives.js');
     const recipient = await p.generateHpkeKeyPair();
     const sender = await p.generateHpkeKeyPair();
     const plaintext = new TextEncoder().encode('consent: safe enough to try');

@@ -4,10 +4,10 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { SqliteDataSource } from '../../src/db/sqlite-data-source.ts';
-import { createDidPeer4 } from '../../src/did/create.ts';
-import { buildDtgCredential } from '../../src/services/dtg-credential.ts';
-import { encodeRotationLogEntry } from '../../src/did/rotation-codec.ts';
+import { SqliteDataSource } from '@p2p-trust-stack/core/db/sqlite-data-source.js';
+import { createDidPeer4 } from '@p2p-trust-stack/core/did/create.js';
+import { buildDtgCredential } from '@p2p-trust-stack/core/services/dtg-credential.js';
+import { encodeRotationLogEntry } from '@p2p-trust-stack/core/did/rotation-codec.js';
 import { EmbeddedVtaLayer, type SecretStore } from '../src/identity/vta-layer.ts';
 import { verifyVtaLog } from '../src/identity/verify-log.ts';
 import {

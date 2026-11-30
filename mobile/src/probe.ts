@@ -162,7 +162,7 @@ const checks: Array<[string, () => Promise<string>]> = [
       assert((await runBundledTrustMigrations(ds)).length === 0, 'second run not a no-op');
 
       const id = await identitiesRepo.create(ds, { role: 'vta', custody: 'local', name: 'alice', realDid: 'did:scid:vh:1:probe' } as never);
-      const row = await identitiesRepo.findById(ds, id);
+      const row = await identitiesRepo.findByUuid(ds, id);
       assert(row?.name === 'alice', 'identity round trip failed');
 
       let rolledBack = false;
@@ -172,7 +172,7 @@ const checks: Array<[string, () => Promise<string>]> = [
           throw new Error('abort');
         });
       } catch { rolledBack = true; }
-      assert(rolledBack && (await identitiesRepo.findById(ds, id))?.name === 'alice', 'transaction did not roll back');
+      assert(rolledBack && (await identitiesRepo.findByUuid(ds, id))?.name === 'alice', 'transaction did not roll back');
 
       const tables = await ds.all<{ n: number }>("SELECT count(*) AS n FROM sqlite_master WHERE type = 'table'");
       return `${applied.length} migrations, ${tables[0].n} tables, rollback OK`;

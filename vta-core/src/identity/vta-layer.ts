@@ -13,27 +13,27 @@
  * lp2ptoip mobile agent app will also implement (as an external host).
  */
 import { ed25519 } from '@noble/curves/ed25519.js';
-import { ed25519ToX25519 } from '../../../src/crypto/primitives.js';
-import type { Ed25519KeyPair } from '../../../src/crypto/primitives.js';
-import { cesrEncode } from '../../../src/crypto/cesr.js';
-import { CESR_CODES } from '../../../src/crypto/codes.js';
-import { exportSeedPhrase, importSeedPhrase, validateMnemonic } from '../../../src/crypto/seed-phrase.js';
-import { ScidVhMethod } from '../../../src/did/scid-vh-method.js';
-import type { RotationLogEntry } from '../../../src/did/rotation-types.js';
-import type { DidDocument } from '../../../src/did/types.js';
-import { extractEd25519PublicKey } from '../../../src/relationship/key-extract.js';
-import type { DataSource } from '../../../src/db/data-source.js';
-import * as identitiesRepo from '../../../src/db/repositories/identities-repo.js';
-import * as didDocumentsRepo from '../../../src/db/repositories/did-documents-repo.js';
-import * as keysRepo from '../../../src/db/repositories/keys-repo.js';
-import * as credentialsRepo from '../../../src/db/repositories/credentials-repo.js';
-import { didToUuid } from '../../../src/db/uuid-helpers.js';
-import { verifyDtgProof, type DtgCredentialVc } from '../../../src/services/dtg-credential.js';
-import { resolveDidPeer4 } from '../../../src/did/resolve.js';
-import { sha256 } from '../../../src/crypto/primitives.js';
+import { ed25519ToX25519 } from '@p2p-trust-stack/core/crypto/primitives.js';
+import type { Ed25519KeyPair } from '@p2p-trust-stack/core/crypto/primitives.js';
+import { cesrEncode } from '@p2p-trust-stack/core/crypto/cesr.js';
+import { CESR_CODES } from '@p2p-trust-stack/core/crypto/codes.js';
+import { exportSeedPhrase, importSeedPhrase, validateMnemonic } from '@p2p-trust-stack/core/crypto/seed-phrase.js';
+import { ScidVhMethod } from '@p2p-trust-stack/core/did/scid-vh-method.js';
+import type { RotationLogEntry } from '@p2p-trust-stack/core/did/rotation-types.js';
+import type { DidDocument } from '@p2p-trust-stack/core/did/types.js';
+import { extractEd25519PublicKey } from '@p2p-trust-stack/core/relationship/key-extract.js';
+import type { DataSource } from '@p2p-trust-stack/core/db/data-source.js';
+import * as identitiesRepo from '@p2p-trust-stack/core/db/repositories/identities-repo.js';
+import * as didDocumentsRepo from '@p2p-trust-stack/core/db/repositories/did-documents-repo.js';
+import * as keysRepo from '@p2p-trust-stack/core/db/repositories/keys-repo.js';
+import * as credentialsRepo from '@p2p-trust-stack/core/db/repositories/credentials-repo.js';
+import { didToUuid } from '@p2p-trust-stack/core/db/uuid-helpers.js';
+import { verifyDtgProof, type DtgCredentialVc } from '@p2p-trust-stack/core/services/dtg-credential.js';
+import { resolveDidPeer4 } from '@p2p-trust-stack/core/did/resolve.js';
+import { sha256 } from '@p2p-trust-stack/core/crypto/primitives.js';
 import { runBundledTrustMigrations } from '../db/run-bundled-migrations.js';
 import { deriveContextAgreementKey, deriveContextSigningKey } from '../context/derive.js';
-import { rotationKeyPair, ROTATION_DERIVATION_SCHEME } from './seed-keys.js';
+import { rotationKeyPair } from './seed-keys.js';
 import { createScidVhFromSeed } from './create-from-seed.js';
 import { appendRotationEntries, readRotationLog } from './rotation-log-rows.js';
 import { buildContextDelegation, delegationRootKeyVersion } from './delegation.js';
@@ -183,13 +183,13 @@ export class EmbeddedVtaLayer implements AgentHost {
   }
 
   async #self() {
-    const row = await this.#db.get<{ id: number; uuid: string; name: string | null }>(
-      "SELECT id, uuid, name FROM identities WHERE role = 'vta' AND custody = 'local' ORDER BY id LIMIT 1",
+    const row = await this.#db.get<{ uuid: string; name: string | null }>(
+      "SELECT uuid, name FROM identities WHERE role = 'vta' AND custody = 'local' ORDER BY created_at LIMIT 1",
     );
     if (!row) return null;
-    const doc = await didDocumentsRepo.findPrimaryForIdentity(this.#db, row.id);
+    const doc = await didDocumentsRepo.findPrimaryForIdentity(this.#db, row.uuid);
     if (!doc) throw new VtaLayerError('VTA identity has no DID document');
-    return { identityId: row.id, identityUuid: row.uuid, name: row.name ?? '', didDocumentId: doc.id, did: doc.did };
+    return { identityUuid: row.uuid, name: row.name ?? '', didDocumentUuid: doc.uuid, did: doc.did };
   }
 
   async #rootSeed(): Promise<Uint8Array> {
@@ -201,7 +201,7 @@ export class EmbeddedVtaLayer implements AgentHost {
   async getVta(): Promise<VtaSummary | null> {
     const self = await this.#self();
     if (!self) return null;
-    const log = await readRotationLog(this.#db, self.didDocumentId);
+    const log = await readRotationLog(this.#db, self.didDocumentUuid);
     const latest = log.at(-1);
     if (!latest) throw new VtaLayerError('VTA has no rotation log');
     return { did: self.did, name: self.name, document: latest.didDocument, rootKeyVersion: latest.version };
@@ -209,7 +209,7 @@ export class EmbeddedVtaLayer implements AgentHost {
 
   async rotationLog(): Promise<RotationLogEntry[]> {
     const self = await this.#self();
-    return self ? readRotationLog(this.#db, self.didDocumentId) : [];
+    return self ? readRotationLog(this.#db, self.didDocumentUuid) : [];
   }
 
   /** Create a brand-new VTA. Returns the recovery phrase: show it once, then it can be re-exported. */
@@ -251,29 +251,26 @@ export class EmbeddedVtaLayer implements AgentHost {
     const identityUuid = didToUuid(did);
 
     await this.#db.transaction(async (tx) => {
-      const identityId = await identitiesRepo.create(tx, {
+      await identitiesRepo.create(tx, {
         uuid: identityUuid,
         realDid: did,
         role: 'vta',
         subjectKind: 'human',
         custody: 'local',
         name,
-        metadata: JSON.stringify({
-          cesrVid: cesrEncode(CESR_CODES.ED25519_PUBLIC_KEY, signing.publicKey),
-          rotationScheme: ROTATION_DERIVATION_SCHEME,
-        }),
+        vid: cesrEncode(CESR_CODES.ED25519_PUBLIC_KEY, signing.publicKey),
       });
-      const didDocumentId = await didDocumentsRepo.create(tx, {
-        identityId, identityUuid, did, method: 'did:scid:vh',
+      const didDocumentUuid = await didDocumentsRepo.create(tx, {
+        identityUuid, did, method: 'did:scid:vh',
         documentJson: JSON.stringify(latest.didDocument), isPrimary: true,
       });
       for (const [keyType, publicKey] of [['ed25519', signing.publicKey], ['x25519', agreement.publicKey]] as const) {
         await keysRepo.create(tx, {
-          identityId, identityUuid, didDocumentId, keyType,
+          identityUuid, didDocumentUuid, keyType,
           publicKey: Buffer.from(publicKey), rotationVersion: latest.version,
         });
       }
-      await appendRotationEntries(tx, { id: didDocumentId, identityUuid }, log);
+      await appendRotationEntries(tx, { didDocumentUuid }, log);
     });
     // Secret last: if the DB write failed there is no orphaned key.
     await this.#secrets.set(ROOT_SEED_KEY, b64(rootSeed));
@@ -295,7 +292,7 @@ export class EmbeddedVtaLayer implements AgentHost {
     ).secretKey);
 
     const now = Math.floor(Date.now() / 1000);
-    let delegation = await this.#currentDelegation(self.identityId, contextId, vta.rootKeyVersion, now);
+    let delegation = await this.#currentDelegation(self.identityUuid, contextId, vta.rootKeyVersion, now);
     if (!delegation) {
       delegation = buildContextDelegation({
         vtaDid: vta.did,
@@ -309,9 +306,7 @@ export class EmbeddedVtaLayer implements AgentHost {
       });
       await credentialsRepo.create(this.#db, {
         vcType: 'delegation',
-        issuerIdentityId: self.identityId,
         issuerIdentityUuid: self.identityUuid,
-        subjectIdentityId: self.identityId,
         subjectIdentityUuid: self.identityUuid,
         w3cVcJson: JSON.stringify(delegation),
         claim: JSON.stringify({ context: contextId }),
@@ -333,24 +328,22 @@ export class EmbeddedVtaLayer implements AgentHost {
 
     const json = JSON.stringify(vc);
     const digest = Buffer.from(sha256(new TextEncoder().encode(json))).toString('hex');
-    const existing = await this.#db.get<{ id: number; status: string }>('SELECT id, status FROM credentials WHERE credential_digest = ?', digest);
+    const existing = await this.#db.get<{ uuid: string; status: string }>('SELECT uuid, status FROM credentials WHERE credential_digest = ?', digest);
     if (existing) {
-      if (existing.status !== status && status === 'revoked') await credentialsRepo.updateStatus(this.#db, existing.id, 'revoked');
+      if (existing.status !== status && status === 'revoked') await credentialsRepo.updateStatus(this.#db, existing.uuid, 'revoked');
     } else {
       await this.#db.transaction(async (tx) => {
         let issuer = await identitiesRepo.findByRealDid(tx, vc.issuer);
         if (!issuer) {
           const issuerUuid = didToUuid(vc.issuer);
-          const issuerId = await identitiesRepo.create(tx, { uuid: issuerUuid, realDid: vc.issuer, role: 'vtc', custody: 'remote', subjectKind: 'organization' });
-          await didDocumentsRepo.create(tx, { identityId: issuerId, identityUuid: issuerUuid, did: vc.issuer, method: 'did:peer:4', documentJson: JSON.stringify(issuerDoc), isPrimary: true });
-          issuer = await identitiesRepo.findById(tx, issuerId);
+          await identitiesRepo.create(tx, { uuid: issuerUuid, realDid: vc.issuer, role: 'vtc', custody: 'remote', subjectKind: 'organization' });
+          await didDocumentsRepo.create(tx, { identityUuid: issuerUuid, did: vc.issuer, method: 'did:peer:4', documentJson: JSON.stringify(issuerDoc), isPrimary: true });
+          issuer = await identitiesRepo.findByUuid(tx, issuerUuid);
         }
         const subject = (vc.credentialSubject as Record<string, unknown>);
         await credentialsRepo.create(tx, {
           vcType: 'vmc',
-          issuerIdentityId: issuer!.id,
           issuerIdentityUuid: issuer!.uuid,
-          subjectIdentityId: self.identityId,
           subjectIdentityUuid: self.identityUuid,
           w3cVcJson: json,
           claim: JSON.stringify({ memberOf: subject.memberOf ?? null, membershipRole: subject.membershipRole ?? null }),
@@ -367,7 +360,7 @@ export class EmbeddedVtaLayer implements AgentHost {
     const self = await this.#self();
     if (!self) return [];
     const rows = await this.#db.all<{ uuid: string; status: string; w3c_vc_json: string; created_at: number | null }>(
-      "SELECT uuid, status, w3c_vc_json, created_at FROM credentials WHERE vc_type = 'vmc' AND subject_identity_id = ? ORDER BY id", self.identityId,
+      "SELECT uuid, status, w3c_vc_json, created_at FROM credentials WHERE vc_type = 'vmc' AND subject_identity_uuid = ? ORDER BY created_at", self.identityUuid,
     );
     return rows.map((r) => {
       const vc = JSON.parse(r.w3c_vc_json) as DtgCredentialVc;
@@ -407,7 +400,7 @@ export class EmbeddedVtaLayer implements AgentHost {
     const log = await this.rotationLog();
     const verified = verifySignatureCredential(vc, { log, contextId });
     const self = (await this.#self())!;
-    await recordSignatureCredential(this.#db, { vc, verified, signer: { id: self.identityId, uuid: self.identityUuid } });
+    await recordSignatureCredential(this.#db, { vc, verified, signer: { uuid: self.identityUuid } });
     return vc;
   }
 
@@ -418,11 +411,11 @@ export class EmbeddedVtaLayer implements AgentHost {
       let signer = await identitiesRepo.findByRealDid(tx, vta.did);
       if (!signer) {
         const uuid = didToUuid(vta.did);
-        const id = await identitiesRepo.create(tx, { uuid, realDid: vta.did, role: 'vta', custody: 'remote', subjectKind: 'human' });
-        await didDocumentsRepo.create(tx, { identityId: id, identityUuid: uuid, did: vta.did, method: 'did:scid:vh', documentJson: JSON.stringify(vta.document), isPrimary: true });
-        signer = await identitiesRepo.findById(tx, id);
+        await identitiesRepo.create(tx, { uuid, realDid: vta.did, role: 'vta', custody: 'remote', subjectKind: 'human' });
+        await didDocumentsRepo.create(tx, { identityUuid: uuid, did: vta.did, method: 'did:scid:vh', documentJson: JSON.stringify(vta.document), isPrimary: true });
+        signer = await identitiesRepo.findByUuid(tx, uuid);
       }
-      await recordSignatureCredential(tx, { vc, verified, signer: { id: signer!.id, uuid: signer!.uuid } });
+      await recordSignatureCredential(tx, { vc, verified, signer: { uuid: signer!.uuid } });
     });
     return verified;
   }
@@ -463,8 +456,8 @@ export class EmbeddedVtaLayer implements AgentHost {
 
     const peerIdentity = await this.#ensurePeer(peer.did, peer.document, input.peer.name);
     const existing = await this.#db.get<{ w3c_vc_json: string }>(
-      "SELECT w3c_vc_json FROM credentials WHERE vc_type = 'vrc' AND issuer_identity_id = ? AND subject_identity_id = ? AND credential_digest = ?",
-      self.identityId, peerIdentity.id, rfaReplyDigest,
+      "SELECT w3c_vc_json FROM credentials WHERE vc_type = 'vrc' AND issuer_identity_uuid = ? AND subject_identity_uuid = ? AND credential_digest = ?",
+      self.identityUuid, peerIdentity.uuid, rfaReplyDigest,
     );
     if (existing) return JSON.parse(existing.w3c_vc_json);
 
@@ -474,32 +467,30 @@ export class EmbeddedVtaLayer implements AgentHost {
       rfiDigest, rfaReplyDigest, method: input.method,
     });
     const now = Math.floor(Date.now() / 1000);
-    const selfDoc = await this.#db.get<{ uuid: string }>('SELECT uuid FROM did_documents WHERE id = ?', self.didDocumentId);
-    const peerDoc = await this.#db.get<{ id: number; uuid: string }>('SELECT id, uuid FROM did_documents WHERE identity_id = ? AND is_primary = 1', peerIdentity.id);
+    const peerDoc = await this.#db.get<{ uuid: string }>('SELECT uuid FROM did_documents WHERE identity_uuid = ? AND is_primary = 1', peerIdentity.uuid);
     const hexOf = (d: string) => Uint8Array.from(d.replace(/^sha256:/, '').match(/../g)!.map((h) => parseInt(h, 16)));
     await this.#db.transaction(async (tx) => {
       await credentialsRepo.create(tx, {
         vcType: 'vrc',
-        issuerIdentityId: self.identityId, issuerIdentityUuid: self.identityUuid,
-        subjectIdentityId: peerIdentity.id, subjectIdentityUuid: peerIdentity.uuid,
+        issuerIdentityUuid: self.identityUuid,
+        subjectIdentityUuid: peerIdentity.uuid,
         w3cVcJson: JSON.stringify(vc),
         claim: JSON.stringify({ relationshipType: 'peer-relationship', method: input.method, session: input.session, instance: input.instance }),
         validFrom: now,
         credentialDigest: rfaReplyDigest,
       });
-      const rel = await tx.get<{ id: number }>('SELECT id FROM relationships WHERE local_identity_id = ? AND remote_identity_id = ?', self.identityId, peerIdentity.id);
+      const rel = await tx.get<{ uuid: string }>('SELECT uuid FROM relationships WHERE local_identity_uuid = ? AND remote_identity_uuid = ?', self.identityUuid, peerIdentity.uuid);
       if (rel) {
         await tx.run(
-          "UPDATE relationships SET direction = 'bidirectional', status = 'established', rfi_digest = ?, rfa_reply_digest = ?, personhood_status = 'acknowledged', updated_at = ? WHERE id = ?",
-          hexOf(rfiDigest), hexOf(rfaReplyDigest), now, rel.id,
+          "UPDATE relationships SET direction = 'bidirectional', status = 'established', rfi_digest = ?, rfa_reply_digest = ?, personhood_status = 'acknowledged', updated_at = ? WHERE uuid = ?",
+          hexOf(rfiDigest), hexOf(rfaReplyDigest), now, rel.uuid,
         );
       } else {
         await tx.run(
-          `INSERT INTO relationships (local_identity_id, local_identity_uuid, remote_identity_id, remote_identity_uuid, local_did_document_id, local_did_document_uuid,
-             remote_did_document_id, remote_did_document_uuid, direction, status, remote_transport, rfi_digest, rfa_reply_digest, personhood_status, uuid, recorded_by_node, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'bidirectional', 'established', ?, ?, ?, 'acknowledged', ?, 'coactos', ?, ?)`,
-          self.identityId, self.identityUuid, peerIdentity.id, peerIdentity.uuid, self.didDocumentId, selfDoc?.uuid ?? null,
-          peerDoc?.id ?? null, peerDoc?.uuid ?? null, JSON.stringify({ relayedBy: input.instance }), hexOf(rfiDigest), hexOf(rfaReplyDigest),
+          `INSERT INTO relationships (local_identity_uuid, remote_identity_uuid, local_did_document_uuid, remote_did_document_uuid, direction, status, remote_transport, rfi_digest, rfa_reply_digest, personhood_status, uuid, recorded_by_node, created_at, updated_at)
+           VALUES (?, ?, ?, ?, 'bidirectional', 'established', ?, ?, ?, 'acknowledged', ?, 'coactos', ?, ?)`,
+          self.identityUuid, peerIdentity.uuid, self.didDocumentUuid, peerDoc?.uuid ?? null,
+          JSON.stringify({ relayedBy: input.instance }), hexOf(rfiDigest), hexOf(rfaReplyDigest),
           globalThis.crypto.randomUUID(), now, now,
         );
       }
@@ -518,45 +509,45 @@ export class EmbeddedVtaLayer implements AgentHost {
       throw new VtaLayerError(`Their credential could not be verified: ${(err as Error).message}`);
     }
     const peerIdentity = await this.#ensurePeer(issuer.did, issuer.document, null);
-    const rel = await this.#db.get<{ id: number; rfa: Uint8Array | null }>(
-      'SELECT id, rfa_reply_digest AS rfa FROM relationships WHERE local_identity_id = ? AND remote_identity_id = ?', self.identityId, peerIdentity.id,
+    const rel = await this.#db.get<{ uuid: string; rfa: Uint8Array | null }>(
+      'SELECT uuid, rfa_reply_digest AS rfa FROM relationships WHERE local_identity_uuid = ? AND remote_identity_uuid = ?', self.identityUuid, peerIdentity.uuid,
     );
     const relRfa = rel?.rfa ? `sha256:${Array.from(rel.rfa, (b) => b.toString(16).padStart(2, '0')).join('')}` : null;
     if (!rel || relRfa !== verified.claim.rfaReplyDigest) throw new VtaLayerError('That credential is not about a connection this phone made.');
-    const existing = await this.#db.get('SELECT 1 FROM credentials WHERE vc_type = \'vrc\' AND issuer_identity_id = ? AND subject_identity_id = ? AND credential_digest = ?',
-      peerIdentity.id, self.identityId, verified.claim.rfaReplyDigest);
+    const existing = await this.#db.get('SELECT 1 FROM credentials WHERE vc_type = \'vrc\' AND issuer_identity_uuid = ? AND subject_identity_uuid = ? AND credential_digest = ?',
+      peerIdentity.uuid, self.identityUuid, verified.claim.rfaReplyDigest);
     if (existing) return;
     await this.#db.transaction(async (tx) => {
       await credentialsRepo.create(tx, {
         vcType: 'vrc',
-        issuerIdentityId: peerIdentity.id, issuerIdentityUuid: peerIdentity.uuid,
-        subjectIdentityId: self.identityId, subjectIdentityUuid: self.identityUuid,
+        issuerIdentityUuid: peerIdentity.uuid,
+        subjectIdentityUuid: self.identityUuid,
         w3cVcJson: JSON.stringify(vc),
         claim: JSON.stringify({ relationshipType: 'peer-relationship', method: verified.claim.method }),
         validFrom: Math.floor(Date.parse(vc.validFrom) / 1000),
         credentialDigest: verified.claim.rfaReplyDigest,
       });
-      await tx.run("UPDATE relationships SET personhood_status = 'verified', updated_at = ? WHERE id = ?", Math.floor(Date.now() / 1000), rel.id);
+      await tx.run("UPDATE relationships SET personhood_status = 'verified', updated_at = ? WHERE uuid = ?", Math.floor(Date.now() / 1000), rel.uuid);
     });
   }
 
   async listRelationships(): Promise<HeldRelationship[]> {
     const self = await this.#self();
     if (!self) return [];
-    const rows = await this.#db.all<{ remote_identity_id: number; name: string | null; did: string; personhood_status: string | null; created_at: number }>(
-      `SELECT r.remote_identity_id, i.name, d.did, r.personhood_status, r.created_at FROM relationships r
-         JOIN identities i ON i.id = r.remote_identity_id
-         JOIN did_documents d ON d.identity_id = r.remote_identity_id AND d.is_primary = 1
-        WHERE r.local_identity_id = ? AND r.status = 'established' ORDER BY r.created_at DESC`, self.identityId,
+    const rows = await this.#db.all<{ remote_identity_uuid: string; name: string | null; did: string; personhood_status: string | null; created_at: number }>(
+      `SELECT r.remote_identity_uuid, i.name, d.did, r.personhood_status, r.created_at FROM relationships r
+         JOIN identities i ON i.uuid = r.remote_identity_uuid
+         JOIN did_documents d ON d.identity_uuid = r.remote_identity_uuid AND d.is_primary = 1
+        WHERE r.local_identity_uuid = ? AND r.status = 'established' ORDER BY r.created_at DESC`, self.identityUuid,
     );
     const out: HeldRelationship[] = [];
     for (const r of rows) {
-      const vcs = await this.#db.all<{ issuer_identity_id: number; w3c_vc_json: string }>(
-        "SELECT issuer_identity_id, w3c_vc_json FROM credentials WHERE vc_type = 'vrc' AND ((issuer_identity_id = ? AND subject_identity_id = ?) OR (issuer_identity_id = ? AND subject_identity_id = ?)) ORDER BY id DESC",
-        self.identityId, r.remote_identity_id, r.remote_identity_id, self.identityId,
+      const vcs = await this.#db.all<{ issuer_identity_uuid: string; w3c_vc_json: string }>(
+        "SELECT issuer_identity_uuid, w3c_vc_json FROM credentials WHERE vc_type = 'vrc' AND ((issuer_identity_uuid = ? AND subject_identity_uuid = ?) OR (issuer_identity_uuid = ? AND subject_identity_uuid = ?)) ORDER BY created_at DESC",
+        self.identityUuid, r.remote_identity_uuid, r.remote_identity_uuid, self.identityUuid,
       );
-      const issued = vcs.find((v) => v.issuer_identity_id === self.identityId);
-      const received = vcs.find((v) => v.issuer_identity_id === r.remote_identity_id);
+      const issued = vcs.find((v) => v.issuer_identity_uuid === self.identityUuid);
+      const received = vcs.find((v) => v.issuer_identity_uuid === r.remote_identity_uuid);
       const issuedVc = issued ? JSON.parse(issued.w3c_vc_json) as DtgCredentialVc : null;
       out.push({
         peerDid: r.did, peerName: r.name ?? '', establishedAt: r.created_at,
@@ -573,21 +564,21 @@ export class EmbeddedVtaLayer implements AgentHost {
     if (!peer) {
       await this.#db.transaction(async (tx) => {
         const uuid = didToUuid(did);
-        const id = await identitiesRepo.create(tx, { uuid, realDid: did, role: 'vta', custody: 'remote', subjectKind: 'human', name: name ?? undefined });
-        await didDocumentsRepo.create(tx, { identityId: id, identityUuid: uuid, did, method: 'did:scid:vh', documentJson: JSON.stringify(document), isPrimary: true });
+        await identitiesRepo.create(tx, { uuid, realDid: did, role: 'vta', custody: 'remote', subjectKind: 'human', name: name ?? undefined });
+        await didDocumentsRepo.create(tx, { identityUuid: uuid, did, method: 'did:scid:vh', documentJson: JSON.stringify(document), isPrimary: true });
       });
       peer = await identitiesRepo.findByRealDid(this.#db, did);
     } else if (name) {
-      await this.#db.run('UPDATE identities SET name = ?, updated_at = ? WHERE id = ?', name, Math.floor(Date.now() / 1000), peer.id);
+      await this.#db.run('UPDATE identities SET name = ?, updated_at = ? WHERE uuid = ?', name, Math.floor(Date.now() / 1000), peer.uuid);
     }
     return peer!;
   }
 
-  async #currentDelegation(identityId: number, contextId: string, rootKeyVersion: number, now: number): Promise<DtgCredentialVc | null> {
+  async #currentDelegation(identityUuid: string, contextId: string, rootKeyVersion: number, now: number): Promise<DtgCredentialVc | null> {
     const rows = await this.#db.all<{ w3c_vc_json: string; valid_until: number | null }>(
       `SELECT w3c_vc_json, valid_until FROM credentials
-        WHERE vc_type = 'delegation' AND issuer_identity_id = ? AND status = 'issued'
-        ORDER BY id DESC`, identityId,
+        WHERE vc_type = 'delegation' AND issuer_identity_uuid = ? AND status = 'issued'
+        ORDER BY created_at DESC`, identityUuid,
     );
     for (const r of rows) {
       const vc = JSON.parse(r.w3c_vc_json) as DtgCredentialVc;

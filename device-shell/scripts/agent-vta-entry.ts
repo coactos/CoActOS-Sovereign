@@ -9,7 +9,7 @@
  * `vta-core` is TypeScript; the agent (nodejs-mobile) runs plain JS, so esbuild
  * bundles this entry to `www/nodejs/vta.bundle.mjs`. Everything cross-platform is
  * re-exported as-is; the only Node-specific piece is the SQLite `DataSource`
- * (`node:sqlite`), which the vendored subset already ships.
+ * (`node:sqlite`) from the published stack.
  */
 export * from '@coactos/vta-core';
-export { SqliteDataSource } from '../../src/db/sqlite-data-source.js';
+export { SqliteDataSource } from '@p2p-trust-stack/core/db/sqlite-data-source.js';

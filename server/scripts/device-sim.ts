@@ -4,7 +4,7 @@
  * trust DB and an in-memory secret store instead of expo-sqlite and the
  * Keychain.
  */
-import { SqliteDataSource } from '../../src/db/sqlite-data-source.js';
+import { SqliteDataSource } from '@p2p-trust-stack/core/db/sqlite-data-source.js';
 import { EmbeddedVtaLayer, type SecretStore } from '@coactos/vta-core';
 import { CoactosClient } from '@coactos/client-core';
 

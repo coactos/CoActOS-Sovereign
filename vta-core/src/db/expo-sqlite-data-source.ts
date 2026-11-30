@@ -6,7 +6,7 @@
  * keys on, WAL journal, and transactions that roll back when the callback throws.
  */
 import type { SQLiteDatabase, SQLiteBindValue } from 'expo-sqlite';
-import type { DataSource, QueryResult } from '../../../src/db/data-source.js';
+import type { DataSource, QueryResult } from '@p2p-trust-stack/core/db/data-source.js';
 
 type Bindable = SQLiteBindValue;
 

@@ -1,35 +1,32 @@
 /**
  * Keep a verified Signature Credential in a trust DB (device or instance).
  *
- * Schema 15 has no vc_type for it, so it is stored as 'custom_endorsement'
+ * The stack has no dedicated vc_type for it yet, so it is stored as 'custom_endorsement'
  * (the factory's catch-all, as VIC/VPC already are) with claim.kind =
  * 'SignatureCredential'; issuer and subject are both the signer (first-person
  * assent, like a self-issued delegation). The proof is also recorded in
  * credential_signatures. Plan §5.6; re-tagged when upstream adds the kind.
  */
-import type { DataSource } from '../../../src/db/data-source.js';
-import * as credentialsRepo from '../../../src/db/repositories/credentials-repo.js';
-import type { DtgCredentialVc } from '../../../src/services/dtg-credential.js';
+import type { DataSource } from '@p2p-trust-stack/core/db/data-source.js';
+import * as credentialsRepo from '@p2p-trust-stack/core/db/repositories/credentials-repo.js';
+import type { DtgCredentialVc } from '@p2p-trust-stack/core/services/dtg-credential.js';
 import { SIGNATURE_CREDENTIAL, credentialDigest, type VerifiedSignature } from './signature-credential.js';
 
 export interface StoredSignature {
-  credentialId: number;
   credentialUuid: string;
 }
 
 export async function recordSignatureCredential(
   tx: DataSource,
-  input: { vc: DtgCredentialVc; verified: VerifiedSignature; signer: { id: number; uuid: string }; statusListId?: number | null },
+  input: { vc: DtgCredentialVc; verified: VerifiedSignature; signer: { uuid: string }; statusListUuid?: string | null },
 ): Promise<StoredSignature> {
   const digest = credentialDigest(input.vc);
   const existing = await credentialsRepo.findByDigest(tx, digest);
-  if (existing) return { credentialId: existing.id, credentialUuid: existing.uuid };
+  if (existing) return { credentialUuid: existing.uuid };
   const v = input.verified;
-  const credentialId = await credentialsRepo.create(tx, {
+  const credentialUuid = await credentialsRepo.create(tx, {
     vcType: 'custom_endorsement',
-    issuerIdentityId: input.signer.id,
     issuerIdentityUuid: input.signer.uuid,
-    subjectIdentityId: input.signer.id,
     subjectIdentityUuid: input.signer.uuid,
     w3cVcJson: JSON.stringify(input.vc),
     claim: JSON.stringify({
@@ -39,23 +36,22 @@ export async function recordSignatureCredential(
     validFrom: v.signedAt,
     credentialDigest: digest,
   });
-  if (input.statusListId != null && v.credentialStatus) {
-    await credentialsRepo.setStatusListSlot(tx, credentialId, input.statusListId, v.credentialStatus.statusListIndex);
+  if (input.statusListUuid != null && v.credentialStatus) {
+    await credentialsRepo.setStatusListSlot(tx, credentialUuid, input.statusListUuid, v.credentialStatus.statusListIndex);
   }
-  const row = (await credentialsRepo.findById(tx, credentialId))!;
   await tx.run(
-    `INSERT INTO credential_signatures (credential_id, credential_uuid, signer_identity_id, signer_identity_uuid, signature, uuid, signed_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    credentialId, row.uuid, input.signer.id, input.signer.uuid,
-    new TextEncoder().encode(input.vc.proof.proofValue), globalThis.crypto.randomUUID(), v.signedAt,
+    `INSERT INTO credential_signatures (uuid, credential_uuid, signer_identity_uuid, signature, signed_at)
+     VALUES (?, ?, ?, ?, ?)`,
+    globalThis.crypto.randomUUID(), credentialUuid, input.signer.uuid,
+    new TextEncoder().encode(input.vc.proof.proofValue), v.signedAt,
   );
-  return { credentialId, credentialUuid: row.uuid };
+  return { credentialUuid };
 }
 
 /** Signature credentials in this trust DB, optionally for one artifact. */
 export async function listSignatureCredentials(db: DataSource, artifactId?: string): Promise<Array<{ uuid: string; status: string; vc: DtgCredentialVc }>> {
   const rows = await db.all<{ uuid: string; status: string; w3c_vc_json: string; claim: string }>(
-    "SELECT uuid, status, w3c_vc_json, claim FROM credentials WHERE vc_type = 'custom_endorsement' ORDER BY id",
+    "SELECT uuid, status, w3c_vc_json, claim FROM credentials WHERE vc_type = 'custom_endorsement' ORDER BY created_at",
   );
   return rows
     .filter((r) => {

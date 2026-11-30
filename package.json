@@ -10,31 +10,17 @@
   },
   "scripts": {
     "stack:smoke": "node scripts/stack-smoke.mjs",
-    "test:trust-stack": "node --experimental-strip-types --loader ./test-loader.mjs --no-warnings --test test/crypto/cesr.test.ts test/crypto/primitives.test.ts test/did/create-resolve.test.ts test/did/numalgo4.test.ts test/did/rotation-codec.test.ts test/did/rotation-log-store.test.ts test/did/vid-method.test.ts test/did/witness-attestation.test.ts test/keystore/sqlite-keystore.test.ts test/platform/fpts-home.test.ts test/relationship/ceremony-store.test.ts test/relationship/identity-key-heal.test.ts test/relationship/oobi.test.ts test/services/vtc-service.test.ts test/transport/libp2p-transport-lifecycle.test.ts test/transport/libp2p-transport.test.ts test/tsp/message.test.ts test/tx/ceremony-session-key.test.ts test/tx/coordinator-dispatch.test.ts test/tx/vrc-ceremony.test.ts test/vtc/codec.test.ts test/vtc/store.test.ts test/vtc/vtc.test.ts",
-    "typecheck:trust-stack": "tsc --noEmit -p tsconfig.json",
-    "test": "npm run test:trust-stack && npm test -w @coactos/vta-core && npm run check:portability -w @coactos/vta-core && npm test -w @coactos/client-core && npm test -w @coactos/server"
+    "test": "npm test -w @coactos/vta-core && npm run check:portability -w @coactos/vta-core && npm test -w @coactos/client-core && npm test -w @coactos/server"
   },
   "dependencies": {
-    "@chainsafe/libp2p-noise": "17.0.0",
-    "@chainsafe/libp2p-yamux": "8.0.1",
     "@hpke/chacha20poly1305": "1.8.0",
     "@hpke/core": "1.9.0",
     "@hpke/dhkem-x25519": "1.8.0",
-    "@libp2p/identify": "4.1.12",
-    "@libp2p/interface": "3.2.5",
-    "@libp2p/peer-id": "6.0.14",
-    "@libp2p/tcp": "11.0.26",
-    "@libp2p/utils": "7.3.2",
-    "@multiformats/multiaddr": "13.0.3",
     "@noble/curves": "2.2.0",
     "@noble/hashes": "2.2.0",
-    "@node-rs/argon2": "2.0.2",
     "@p2p-trust-stack/app-api": "0.2.0",
     "@p2p-trust-stack/core": "0.2.0",
-    "cesr": "0.1.2",
-    "libp2p": "3.3.8",
-    "multiformats": "14.0.5",
-    "uuid": "14.0.1"
+    "multiformats": "14.0.5"
   },
   "devDependencies": {
     "@types/node": "22.20.1",

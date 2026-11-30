@@ -4,9 +4,9 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { SqliteDataSource } from '../../src/db/sqlite-data-source.ts';
-import { encodeRotationLogEntry } from '../../src/did/rotation-codec.ts';
-import { sha256 } from '../../src/crypto/primitives.ts';
+import { SqliteDataSource } from '@p2p-trust-stack/core/db/sqlite-data-source.js';
+import { encodeRotationLogEntry } from '@p2p-trust-stack/core/did/rotation-codec.js';
+import { sha256 } from '@p2p-trust-stack/core/crypto/primitives.js';
 import { EmbeddedVtaLayer, type SecretStore } from '../src/identity/vta-layer.ts';
 import { verifyVtaLog } from '../src/identity/verify-log.ts';
 import { handshakeDigest, safetyCode, verifyPeerVrc } from '../src/credentials/relationship-credential.ts';

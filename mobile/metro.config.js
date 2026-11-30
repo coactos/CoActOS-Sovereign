@@ -1,7 +1,7 @@
 // Metro config for the CoActOS mobile app.
 //
 // Expo auto-configures the npm-workspace monorepo (watchFolders etc.). Two
-// additions let the vendored P2P Trust Stack (repo-root src/, unmodified) bundle:
+// additions let the P2P Trust Stack (`@p2p-trust-stack/core`) bundle for the device:
 //   1. `node:crypto` → vta-core's device shim (only createHash/randomBytes are used).
 //   2. TypeScript-style `./foo.js` imports resolve to `./foo.ts` when no .js exists
 //      (the trust stack uses nodenext import specifiers).

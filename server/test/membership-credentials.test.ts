@@ -1,9 +1,9 @@
 /** Org membership credentials (VMCs): issued at setup and join, verifiable, revocable, backfilled. */
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { verifyDtgProof } from '../../src/services/dtg-credential.ts';
-import { resolveDidPeer4 } from '../../src/did/resolve.ts';
-import { extractEd25519PublicKey } from '../../src/relationship/key-extract.ts';
+import { verifyDtgProof } from '@p2p-trust-stack/core/services/dtg-credential.js';
+import { resolveDidPeer4 } from '@p2p-trust-stack/core/did/resolve.js';
+import { extractEd25519PublicKey } from '@p2p-trust-stack/core/relationship/key-extract.js';
 import * as identitiesRepo from '@p2p-trust-stack/core/db/repositories/identities-repo.js';
 import { backfillOrgCredentials, isRevoked, removeWithRevocation } from '../src/trust/membership-credentials.ts';
 import { readSecret } from '../src/secrets.ts';

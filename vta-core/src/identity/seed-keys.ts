@@ -15,7 +15,7 @@
 import { ed25519 } from '@noble/curves/ed25519.js';
 import { hkdf } from '@noble/hashes/hkdf.js';
 import { sha256 } from '@noble/hashes/sha2.js';
-import type { Ed25519KeyPair } from '../../../src/crypto/primitives.js';
+import type { Ed25519KeyPair } from '@p2p-trust-stack/core/crypto/primitives.js';
 
 export const ROTATION_DERIVATION_SCHEME = 'p2pts-seed-rotation/v1';
 const SALT = new TextEncoder().encode('p2pts/scid-vh/rotation/v1');
