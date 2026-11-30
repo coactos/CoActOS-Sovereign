@@ -79,6 +79,24 @@ enrolled simply never offers the option.
    you simply get the passphrase with no prompt and no error. `mobile/test/biometric.test.ts`
    now asserts the port is live whenever the platform is native.
 
+## Camera and other WebView permissions
+
+The UI is a web app in a WebView, so whatever it asks the OS for goes through Capacitor — and
+Capacitor only ever *asks* for a permission the app has **declared**. An undeclared one is
+denied instantly, with no dialog, which reads as "this app has no camera and no way to give it
+one" — exactly how the QR scanner failed once:
+
+- `android/app/src/main/AndroidManifest.xml` declares **`CAMERA`** for the scanner's
+  `getUserMedia`. Capacitor's `onPermissionRequest` maps WebRTC video capture to it and shows
+  the real Android dialog — but only for a permission that is declared.
+- `ios/App/App/Info.plist` declares **`NSCameraUsageDescription`** for the same reason (iOS
+  shows that text in its prompt).
+
+Add any later capability that needs the OS (microphone, photos, location) in **both** places, or
+the feature will look missing rather than asked-for. `mobile/src/qr-scanner.tsx` is the pattern
+to copy: name the failure, and leave a way through that does not need the permission (the paste
+field under the scanner).
+
 ## Two hard gotchas (handled here; see `www/nodejs/index.js`)
 
 
