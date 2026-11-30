@@ -11,6 +11,7 @@ import { configuredPage, setupPage, SETUP_SCRIPT_HASH } from './setup/setup-page
 import { MemberService, type AuthedMember } from './identity/member-service.js';
 import { DeviceService } from './identity/device-service.js';
 import { CircleService } from './circles/circle-service.js';
+import { PolicyService } from './policy/policy-service.js';
 import { RoleService } from './roles/role-service.js';
 import { GovernanceService } from './governance/governance-service.js';
 import { SignatureService } from './signatures/signature-service.js';
@@ -132,6 +133,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const conversations = new ConversationService({ db: deps.db, ai, governance, purpose });
   const relationships = new RelationshipService({ db: deps.db, trust: deps.trust.ds, notifications, domain: deps.domain, publicUrl: deps.publicUrl });
   const audit = new AuditLog({ db: deps.db });
+  // A community's rules live on the stack (catalog + bindings); this reads and sets them.
+  const policy = new PolicyService({ db: deps.db, trust: deps.trust, governance });
   const pruneTimer = setInterval(() => { void audit.prune().catch((err) => app.log.error(err)); }, 6 * 3_600_000);
   pruneTimer.unref();
   app.addHook('onClose', async () => { clearInterval(reminderTimer); clearInterval(pruneTimer); });
@@ -332,6 +335,19 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     circles.setAdmin(req.member!, req.params.id, String(req.body?.did ?? ''), req.body?.isAdmin === true));
   app.post<Id & { Body: Record<string, unknown> }>(`${API}/circles/:id/formalize`, { preHandler: requireMember }, async (req) =>
     circles.formalize(req.member!, req.params.id, req.body ?? {}));
+
+  // ── a community's policy: its rules (the stack's), read and set ──────────
+  // The rule DEFINITIONS come from the stack's catalog; a binding here applies one
+  // to this community, with its params. Read is through the stack's own resolver.
+  app.get<{ Querystring: { did?: string } }>(`${API}/community-policy`, { preHandler: requireMember }, async (req) =>
+    policy.view(String(req.query.did ?? '')));
+  app.post<{ Body: Record<string, unknown> }>(`${API}/community-policy/bindings`, { preHandler: requireMember }, async (req) =>
+    policy.setBinding(req.member!, String(req.body?.did ?? ''), {
+      ruleType: String(req.body?.ruleType ?? ''),
+      enabled: req.body?.enabled !== false,
+      params: (req.body?.params ?? null) as Record<string, unknown> | null,
+      circleId: req.body?.circleId ? String(req.body.circleId) : null,
+    }));
 
   // ── roles ───────────────────────────────────────────────────────────────
   app.get<{ Querystring: { circleId?: string; archived?: string } }>(`${API}/roles`, { preHandler: requireMember }, async (req) =>

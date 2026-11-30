@@ -73,6 +73,32 @@ export interface CircleDetail {
   can: Permissions;
 }
 
+/** One rule a community applies: a catalog rule type, its params, and its change scope. */
+export interface PolicyBinding {
+  ruleType: string;
+  enabled: boolean;
+  params: Record<string, unknown> | null;
+  changeApproval: string | null;
+}
+
+/**
+ * A community's rules, resolved on the instance through the stack's own policy
+ * engine: the rules that apply, the params they resolve against, what this node has
+ * recorded, and which rule types this node's catalog defines.
+ */
+export interface CommunityPolicy {
+  did: string;
+  communityUuid: string;
+  name: string;
+  rules: Array<{ id: string; when?: unknown; require?: unknown; decision: unknown }>;
+  facts: Record<string, unknown>;
+  bindings: PolicyBinding[];
+  /** Claim types the community may issue (from its claim-type bindings). */
+  claimTypes: string[];
+  /** Rule types this node's catalog defines — the only ones a binding may name. */
+  catalog: string[];
+}
+
 export interface NewCircle {
   name: string;
   description?: string;
@@ -579,6 +605,25 @@ export class InstanceClient {
 
   formalizeCircle(token: string, id: string, body: { nonce: string; signature: string }) {
     return this.#call<CircleDetail>('POST', `/api/v1/circles/${encodeURIComponent(id)}/formalize`, { token, body });
+  }
+
+  // ── a community's policy (the stack's rules, applied to it) ─────────────
+
+  /** A community's rules: the stack's catalog resolved for it, params included. */
+  communityPolicy(token: string, did: string) {
+    return this.#call<CommunityPolicy>('GET', `/api/v1/community-policy?did=${encodeURIComponent(did)}`, { token });
+  }
+
+  /**
+   * Apply (or disable) one rule for a community. `enabled: false` turns a rule off
+   * without erasing it. The rule type must exist in the instance's catalog — a
+   * binding for a rule the stack cannot find is refused rather than written.
+   */
+  setPolicyBinding(token: string, body: {
+    did: string; ruleType: string; enabled?: boolean;
+    params?: Record<string, unknown> | null; circleId?: string | null;
+  }) {
+    return this.#call<CommunityPolicy>('POST', '/api/v1/community-policy/bindings', { token, body });
   }
 
   // ── roles ─────────────────────────────────────────────────────────────

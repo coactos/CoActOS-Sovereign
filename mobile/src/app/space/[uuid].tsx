@@ -10,8 +10,8 @@
 import { useCallback, useState } from 'react';
 import { Text, View } from 'react-native';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
-import type { CircleDetail } from '@coactos/client-core';
-import { Body, Button, Card, ErrorText, Screen, SectionTitle, shortDid, useTheme } from '../../ui';
+import type { CircleDetail, CommunityPolicy } from '@coactos/client-core';
+import { Body, Button, Card, ErrorText, Field, Screen, SectionTitle, shortDid, useTheme } from '../../ui';
 import { spaces, type Space, type SpaceDetail } from '../../spaces';
 import { inDeviceShell } from '../../device-bridge';
 import { orgParam } from '../../session';
@@ -39,6 +39,9 @@ export default function SpaceScreen() {
   const [space, setSpace] = useState<Space | null>(null);
   const [stackDetail, setStackDetail] = useState<SpaceDetail | null>(null);
   const [circleDetail, setCircleDetail] = useState<CircleDetail | null>(null);
+  const [policy, setPolicy] = useState<CommunityPolicy | null>(null);
+  const [claimType, setClaimType] = useState('');
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const reload = useCallback(() => {
@@ -50,7 +53,10 @@ export default function SpaceScreen() {
         if (circle && org && inDeviceShell()) {
           const { shellClient } = await import('../../shell-client');
           const c = shellClient();
-          setCircleDetail(await c.client(org).circle(await c.accessToken(org), circle));
+          const token = await c.accessToken(org);
+          const detail = await c.client(org).circle(token, circle);
+          setCircleDetail(detail);
+          if (detail.circle.vtcDid) setPolicy(await c.client(org).communityPolicy(token, detail.circle.vtcDid));
         }
       } catch (e) { setError((e as Error).message); }
     })();
@@ -61,6 +67,27 @@ export default function SpaceScreen() {
   const did = circleDetail?.circle.vtcDid ?? space?.did ?? null;
   const base = org ? `/org/${orgParam(org)}` : null;
   const host = (() => { if (!org) return ''; try { return new URL(org).host; } catch { return org; } })();
+  const communityDid = circleDetail?.circle.vtcDid ?? space?.did ?? null;
+
+  /** Apply a params-driven rule to this Space: permit a credential claim type. */
+  const applyClaimType = async () => {
+    if (!org || !communityDid) return;
+    const type = claimType.trim();
+    if (!type) return;
+    setBusy(true); setError(null);
+    try {
+      const { shellClient } = await import('../../shell-client');
+      const c = shellClient();
+      const token = await c.accessToken(org);
+      setPolicy(await c.client(org).setPolicyBinding(token, {
+        did: communityDid,
+        ruleType: `task:p2pts:rule:claim-type-allow:0.1#${type}`,
+        params: { claim_type: type },
+        circleId: circle ?? null,
+      }));
+      setClaimType('');
+    } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
+  };
 
   return (
     <Screen title={name} onBack={() => router.back()}>
@@ -118,6 +145,38 @@ export default function SpaceScreen() {
               <Text style={{ color: t.muted, fontSize: 12 }}>{c.kind}{c.formality === 'formal' ? ' · a Space of its own' : ''}</Text>
             </Card>
           ))}
+        </>
+      ) : null}
+
+      {policy ? (
+        <>
+          <SectionTitle>Rules</SectionTitle>
+          <Card>
+            <Body muted>
+              {policy.rules.length
+                ? `${policy.rules.length} of this platform’s rules are applied here.`
+                : 'None of this platform’s rules are applied here yet, so the default policy governs.'}
+              {policy.claimTypes.length ? ` This Space may issue: ${policy.claimTypes.join(', ')}.` : ''}
+            </Body>
+            {policy.bindings.map((b) => (
+              <Text key={b.ruleType} style={{ color: t.muted, fontSize: 12 }}>
+                {b.ruleType}{b.enabled ? '' : ' — off'}{b.params ? ` · ${JSON.stringify(b.params)}` : ''}
+              </Text>
+            ))}
+            <Field
+              label="Permit a credential claim type (a params-driven rule)"
+              value={claimType}
+              onChangeText={setClaimType}
+              autoCapitalize="none"
+              autoCorrect={false}
+              placeholder="MembershipCredential"
+            />
+            <Button label="Apply" kind="secondary" onPress={applyClaimType} busy={busy} disabled={!claimType.trim()} />
+            <Body muted style={{ fontSize: 12 }}>
+              {policy.catalog.length} rule types are defined in this instance’s catalog. A rule it does not define
+              cannot be applied: the stack ignores a rule it cannot find, so this refuses rather than write a dead binding.
+            </Body>
+          </Card>
         </>
       ) : null}
 
