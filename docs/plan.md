@@ -174,7 +174,36 @@ An **asset = content + an identity attestation + sharing/permission metadata.** 
 12. **The app "Rules" vs stack policy** — decide which `GOVERNED_ACTIONS` (`client-core/src/governance.ts`: `org.invite`, `group.*`, `role.*`, …) stay **app-level** rules and which move to **stack policy bindings** (the trust-flavoured ones: inviting, membership, formalizing). D-12/D-16 point at splitting them.
 13. **Space-scoped server data & the two listings** — **done in P8 (D-19)**: a Space's data is its formal circle's scope (`?circleId=`), and the two listings converge on the DID (`community.did === circle.vtc_did`), so one Space is shown once. What remains: (a) **org-wide data** (`circle_id IS NULL`) is still not attributed to any Space and needs a migration or a decision to keep it org-level; (b) each Space should eventually have its **own app DB** (D-7/D-18) rather than a circle scope inside the organization's; (c) the device agent's community list is still the only place **invitations/petitions** live, and it is not replicated from the server's VTC — the DID match is what lines them up today.
 
-## 14. References
+**Cost per item:** §14 below sets out which layer each one touches — our workspaces, the stack packages (`@p2p-trust-stack/*`, pinned 0.2.0), or the hub.
+
+## 14. Who changes what (what "updating the stack" would mean)
+
+An open item's cost depends on **which layer** it touches — three of them:
+
+- **Ours** — our workspaces: `vta-core`, `client-core`, `app-core`, `server`, `mobile`, `device-shell`, `deploy`. Changeable at will.
+- **The stack packages** — `@p2p-trust-stack/core` + `app-api`, pinned **exactly at 0.2.0** (D-0.2). A change here means a new upstream version and a deliberate bump.
+- **The hub** — `utility-server` (its own repo: deployed, not imported). Replication (`exchange`/CRE) and the DID resolver live there.
+
+| Open item | Touches | What that means |
+|---|---|---|
+| 2 · GroupSpace replication | stack package + hub | `exchange`/CRE is the stack's subsystem; we wire device ⇄ hub |
+| 3 · Server app-DB shape | **ours** | the instance's own SQLite layout |
+| 4 · "Associated with a server" + creating a group | **ours** | `group.create` is already a governed action; a stack grant only if we want it verifiable |
+| 5 · Directory + landing pages (P10) | **ours** | a new service we run; entries are Space-signed |
+| 6 · Biometric gate | **ours** | a Capacitor plugin |
+| 7 · Long-term UI tech | **ours** | Expo web export vs React + Vite |
+| 8 · Verifying external assets | **hub** | depends on its DID resolver |
+| 11 · Reading a Space's policy | **ours**, else stack package | `core` exports `resolveCommunityRules(db, communityUuid)`; it works if the binding rows reach a DB the agent can open. If they don't, it needs an `app-api` read, which 0.2.0 does not have. |
+| 12 · App Rules vs stack policy | **ours**, else stack package | the catalog ships three rule types (`claim-type-allow`, `parent-accepts-child`, `update-governance`); making a join-request rule (`min_approvals`) a *stack* rule needs a **new catalog template in the package**. Keeping it app-side needs no upstream change. |
+| 13(b) · a Space's own app DB | **ours** | server layout |
+| 13(c) · VTC replication into the agent | stack package + hub | the community must reach the device through `exchange`/CRE |
+| 13(a) · org-wide data attribution | **ours** | a server decision (keep org-level, or attribute to a Space) |
+
+**Rule of thumb (already followed):** extend **our** layers using the stack's existing primitives, and never fork its wire formats or constants. §13.9 is the model — a self-issued Signature Credential reusing the stack's credential builder and verifier, so **no upstream change and no version bump**. Escalate upstream only when the primitive itself is missing (as with the catalog template in item 12).
+
+
+
+## 15. References
 
 - `docs/decisions.md` — the decision record (dated).
 - `docs/utility-server-integration.md` — CoActOS as L5 on the utility server.
