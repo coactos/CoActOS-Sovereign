@@ -503,7 +503,7 @@ export class InstanceClient {
     );
   }
 
-  setupEnroll(body: IdentityPresentation & { token: string; name: string; signature: string }) {
+  setupEnroll(body: Omit<IdentityPresentation, 'delegation'> & { token: string; name: string; signature: string; delegation?: unknown; signingKey?: 'vta' }) {
     return this.#call<{ orgName: string; vtnDid: string; adminDid: string; instance: string }>('POST', '/api/v1/setup/enroll', { body });
   }
 
@@ -514,7 +514,7 @@ export class InstanceClient {
     );
   }
 
-  join(body: IdentityPresentation & { token: string; name: string; nonce: string; signature: string }) {
+  join(body: Omit<IdentityPresentation, 'delegation'> & { token: string; name: string; nonce: string; signature: string; delegation?: unknown; signingKey?: 'vta' }) {
     return this.#call<{ orgName: string; did: string }>('POST', '/api/v1/join', { body });
   }
 

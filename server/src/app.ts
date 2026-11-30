@@ -231,7 +231,10 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       reply.header('Access-Control-Allow-Origin', origin);
       reply.header('Vary', 'Origin');
       reply.header('Access-Control-Allow-Methods', 'GET,HEAD,POST,PATCH,DELETE,OPTIONS');
-      reply.header('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+      // Reflect the client's requested headers (as we do the origin): the shell's
+      // WKWebView sends a non-simple request (a dev tunnel's opt-out header), which
+      // triggers a preflight; bearer-token auth means allowing these widens no access.
+      reply.header('Access-Control-Allow-Headers', req.headers['access-control-request-headers'] ?? 'Content-Type, Authorization');
       reply.header('Access-Control-Max-Age', '600');
     }
     if (req.method === 'OPTIONS') return reply.code(204).send();

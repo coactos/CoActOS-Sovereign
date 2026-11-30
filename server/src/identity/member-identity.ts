@@ -50,6 +50,16 @@ export function verifyPresentation(input: { did?: unknown; rotationLog?: unknown
   }
 }
 
+/** Verify just the VTA (did:scid:vh from its rotation log) — no CoActOS delegation. */
+export function verifyVta(did: unknown, rotationLog: unknown): VerifiedVta {
+  try {
+    return verifyVtaLog(did as string, rotationLog);
+  } catch (err) {
+    if (err instanceof VtaVerificationError) throw new IdentityError(err.message);
+    throw err;
+  }
+}
+
 /** A delegation is only accepted from the VTA's current root key. */
 export function verifyDelegationFor(
   did: string,
@@ -80,13 +90,13 @@ export function verifyContextSignature(publicKey: Uint8Array, statement: string,
  * with public keys, the rotation log (so the instance can serve it), and the
  * delegation credential. Never any private key.
  */
-export async function registerIdentity(
+/** Record a person's VTA (custody='remote': public keys + rotation log) — no delegation. */
+export async function registerVta(
   tx: DataSource,
-  p: VerifiedPresentation,
+  vta: VerifiedVta,
   displayName: string,
   routingHandle: string,
 ) {
-  const { vta } = p;
   let identity = await identitiesRepo.findByRealDid(tx, vta.did);
   if (!identity) {
     identity = (await createRemoteVta(tx, {
@@ -102,9 +112,19 @@ export async function registerIdentity(
     })).identity;
   }
   const doc = await didDocumentsRepo.findByRealDid(tx, vta.did);
-  if (!doc) throw new Error('registerIdentity: DID document missing after registration');
+  if (!doc) throw new Error('registerVta: DID document missing after registration');
   // The stack stores the rotation log in its packed JSON form (base64 digest/signature).
   await persistPushedRotationLog(tx, doc.uuid, vta.log.map((e) => rotationEntryToJson(e as never)));
+  return identity;
+}
+
+export async function registerIdentity(
+  tx: DataSource,
+  p: VerifiedPresentation,
+  displayName: string,
+  routingHandle: string,
+) {
+  const identity = await registerVta(tx, p.vta, displayName, routingHandle);
 
   const vcJson = JSON.stringify(p.delegationVc);
   const already = await tx.get('SELECT 1 FROM credentials WHERE vc_type = ? AND subject_identity_uuid = ? AND w3c_vc_json = ?',

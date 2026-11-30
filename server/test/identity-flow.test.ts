@@ -187,3 +187,60 @@ test('unauthenticated auth endpoints are rate-limited per IP', async () => {
     await tight.close();
   }
 });
+test('a founding admin sets up an instance with the VTA root key (no delegation)', async () => {
+  const gamma = await startInstance('gamma.example.com');
+  try {
+    const enrollUrl = await gamma.setupLink('Gamma Co-op');
+    const token = new URL(enrollUrl).searchParams.get('token')!;
+    const api = new InstanceClient(gamma.url);
+    const ch = await api.setupChallenge(token);
+    assert.equal(ch.orgName, 'Gamma Co-op');
+
+    const dana = await deviceWithVta('Dana');
+    const rootSeed = new Uint8Array(Buffer.from(dana.secrets.get('vta.rootSeed')!, 'base64'));
+    const rootKey = rotationKeyPair(rootSeed, 0).secretKey;
+    const sig = b64sig(rootKey, signedStatement('setup', ch.domain, ch.nonce, dana.did));
+    const out = await api.setupEnroll({
+      token, name: 'Dana', did: dana.did,
+      rotationLog: encodeLog(await dana.vta.rotationLog()),
+      signature: sig, signingKey: 'vta',
+    });
+    assert.equal(out.orgName, 'Gamma Co-op');
+    assert.equal(out.adminDid, dana.did);
+
+    // The founding admin is now an org admin and signs in with the VTA key.
+    const ch2 = await api.challenge(dana.did);
+    const sig2 = b64sig(rootKey, signedStatement('login', ch2.domain, ch2.nonce, dana.did));
+    const { accessToken } = await api.login({ did: dana.did, nonce: ch2.nonce, signature: sig2, signingKey: 'vta' });
+    const me = await api.me(accessToken);
+    assert.equal(me.did, dana.did);
+    assert.equal(me.isOrgAdmin, true);
+  } finally {
+    await gamma.close();
+  }
+});
+
+test('a person joins an organization by invite with the VTA root key (no delegation)', async () => {
+  const inv = await invite(acme, ada, { maxUses: 1 });
+  const carol = await deviceWithVta('Carol');
+  const api = new InstanceClient(acme.url);
+  const rootSeed = new Uint8Array(Buffer.from(carol.secrets.get('vta.rootSeed')!, 'base64'));
+  const rootKey = rotationKeyPair(rootSeed, 0).secretKey;
+
+  const ch = await api.challenge(carol.did);
+  const sig = b64sig(rootKey, signedStatement('join', ch.domain, ch.nonce, carol.did));
+  const joined = await api.join({
+    token: inv.token, name: 'Carol', did: carol.did,
+    rotationLog: encodeLog(await carol.vta.rotationLog()),
+    nonce: ch.nonce, signature: sig, signingKey: 'vta',
+  });
+  assert.equal(joined.orgName, 'Acme Co-op');
+
+  // Carol signs in with the VTA key and shows up as a plain member.
+  const ch2 = await api.challenge(carol.did);
+  const sig2 = b64sig(rootKey, signedStatement('login', ch2.domain, ch2.nonce, carol.did));
+  const { accessToken } = await api.login({ did: carol.did, nonce: ch2.nonce, signature: sig2, signingKey: 'vta' });
+  const me = await api.me(accessToken);
+  assert.equal(me.displayName, 'Carol');
+  assert.equal(me.isOrgAdmin, false);
+});

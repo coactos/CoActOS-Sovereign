@@ -20,7 +20,7 @@ import { didToUuid } from '@p2p-trust-stack/core/db/uuid-helpers.js';
 import { createCommunity } from '../trust/create-community.js';
 import { admitWithCredential } from '../trust/membership-credentials.js';
 import { destroySetupCode, readOptionalSecret, readSecret } from '../secrets.js';
-import { IdentityError, registerIdentity, verifyContextSignature, verifyPresentation } from '../identity/member-identity.js';
+import { IdentityError, registerIdentity, registerVta, verifyContextSignature, verifyPresentation, verifyVta } from '../identity/member-identity.js';
 import { cleanName, upsertContext } from '../identity/member-service.js';
 
 export class SetupError extends Error {
@@ -146,16 +146,20 @@ export class SetupService {
    * Step 3 (device): verify the founding admin's VTA and CoActOS delegation,
    * check their context-key signature, and create the organization.
    */
-  async enroll(body: { token?: unknown; did?: unknown; name?: unknown; rotationLog?: unknown; delegation?: unknown; signature?: unknown }) {
+  async enroll(body: { token?: unknown; did?: unknown; name?: unknown; rotationLog?: unknown; delegation?: unknown; signature?: unknown; signingKey?: unknown }) {
+    const vtaKey = body.signingKey === 'vta';
     let displayName: string;
-    let p;
+    let verified: ReturnType<typeof verifyPresentation> | null = null;
+    let vta: ReturnType<typeof verifyVta> | null = null;
     try {
       displayName = cleanName(body.name);
-      p = verifyPresentation(body);
+      verified = vtaKey ? null : verifyPresentation(body);
+      vta = vtaKey ? verifyVta(body.did, body.rotationLog) : verified!.vta;
     } catch (err) {
       if (err instanceof IdentityError) throw new SetupError(err.message, err.status);
       throw err;
     }
+    const vtaDoc = vta!;
 
     const client = await this.deps.db.connect();
     try {
@@ -171,28 +175,30 @@ export class SetupService {
         throw new SetupError('This instance is already set up.', 409);
       }
 
-      const vta = p.vta;
+      const signingPublicKey = vtaKey ? vtaDoc.signingPublicKey : verified!.delegation.signingPublicKey;
       try {
-        verifyContextSignature(p.delegation.signingPublicKey, signedStatement('setup', this.deps.domain, s.nonce, vta.did), body.signature);
+        verifyContextSignature(signingPublicKey, signedStatement('setup', this.deps.domain, s.nonce, vtaDoc.did), body.signature);
       } catch (err) {
         if (err instanceof IdentityError) throw new SetupError(err.message, 400);
         throw err;
       }
 
-      const identityUuid = didToUuid(vta.did);
+      const identityUuid = didToUuid(vtaDoc.did);
       const keyPassphrase = readSecret(this.deps.secretsDir, 'community_key_secret');
 
       // The stack's services (createRemoteVta, createCommunity) manage their own
       // transactions, so this flow is intentionally NOT wrapped in an outer one.
       const ds = this.deps.trust.ds;
-      const identity = await registerIdentity(ds, p, displayName, `${this.deps.publicUrl}/m/${identityUuid}`);
+      const identity = vtaKey
+        ? await registerVta(ds, vtaDoc, displayName, `${this.deps.publicUrl}/m/${identityUuid}`)
+        : await registerIdentity(ds, verified!, displayName, `${this.deps.publicUrl}/m/${identityUuid}`);
       const community = await createCommunity(ds, {
         name: s.org_name,
         kind: 'vtn',
         adminIdentityUuids: [identity.uuid],
         keyPassphrase,
       });
-      await admitWithCredential(ds, { community: community.identity, member: identity, memberDid: vta.did, role: 'founding_admin', passphrase: keyPassphrase });
+      await admitWithCredential(ds, { community: community.identity, member: identity, memberDid: vtaDoc.did, role: 'founding_admin', passphrase: keyPassphrase });
 
       await client.query(
         `INSERT INTO app.instance (org_name, domain, vtn_identity_uuid, vtn_did) VALUES ($1, $2, $3, $4)`,
@@ -200,17 +206,17 @@ export class SetupService {
       );
       await client.query(
         `INSERT INTO app.members (identity_uuid, did, display_name, is_org_admin) VALUES ($1, $2, $3, true)`,
-        [identityUuid, vta.did, displayName],
+        [identityUuid, vtaDoc.did, displayName],
       );
-      await upsertContext(client, identityUuid, p);
+      if (!vtaKey) await upsertContext(client, identityUuid, verified!);
       await client.query(
         'UPDATE app.setup_sessions SET completed_at = now(), admin_did = $2 WHERE token_hash = $1',
-        [sha256hex(String(body.token)), vta.did],
+        [sha256hex(String(body.token)), vtaDoc.did],
       );
       await client.query('COMMIT');
       destroySetupCode(this.deps.secretsDir);
 
-      return { orgName: s.org_name, vtnDid: community.did, adminDid: vta.did, instance: this.deps.publicUrl };
+      return { orgName: s.org_name, vtnDid: community.did, adminDid: vtaDoc.did, instance: this.deps.publicUrl };
     } catch (err) {
       await client.query('ROLLBACK').catch(() => {});
       throw err;

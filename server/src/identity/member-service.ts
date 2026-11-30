@@ -20,10 +20,12 @@ import {
   IdentityError,
   identityUuidOf,
   registerIdentity,
+  registerVta,
   storedLog,
   verifyContextSignature,
   verifyDelegationFor,
   verifyPresentation,
+  verifyVta,
   type VerifiedPresentation,
 } from './member-identity.js';
 import { issueAccessToken, verifyAccessToken, type AccessClaims } from './tokens.js';
@@ -52,6 +54,8 @@ export interface AuthedMember {
   isOrgAdmin: boolean;
   /** Set when signed in from a linked browser rather than with the CoActOS context key. */
   deviceId?: string;
+  /** False for members in the VTA-key (stack-agent) model, who have no CoActOS context. */
+  hasContext?: boolean;
 }
 
 export class MemberService {
@@ -133,11 +137,14 @@ export class MemberService {
 
   // ── join ────────────────────────────────────────────────────────────────
 
-  async join(body: { token?: unknown; name?: unknown; did?: unknown; rotationLog?: unknown; delegation?: unknown; nonce?: unknown; signature?: unknown }) {
+  async join(body: { token?: unknown; name?: unknown; did?: unknown; rotationLog?: unknown; delegation?: unknown; nonce?: unknown; signature?: unknown; signingKey?: unknown }) {
     const org = await this.#org();
     const displayName = cleanName(body.name);
-    const p = verifyPresentation(body);
-    const identityUuid = identityUuidOf(p.vta.did);
+    // VTA-key model (stack agent): no delegation; the VTA's own key signs the join.
+    const vtaKey = body.signingKey === 'vta';
+    const verified = vtaKey ? null : verifyPresentation(body);
+    const vta = vtaKey ? verifyVta(body.did, body.rotationLog) : verified!.vta;
+    const identityUuid = identityUuidOf(vta.did);
 
     const client = await this.deps.db.connect();
     try {
@@ -148,25 +155,28 @@ export class MemberService {
           FOR UPDATE`, [sha256hex(String(body.token ?? ''))],
       )).rows[0];
       if (!invite) throw new IdentityError('This invitation is not valid (it may have expired or been used).', 404);
-      await this.#consumeChallenge(client, p.vta.did, body.nonce);
-      verifyContextSignature(p.delegation.signingPublicKey, signedStatement('join', this.deps.domain, body.nonce as string, p.vta.did), body.signature);
+      await this.#consumeChallenge(client, vta.did, body.nonce);
+      const signingPublicKey = vtaKey ? vta.signingPublicKey : verified!.delegation.signingPublicKey;
+      verifyContextSignature(signingPublicKey, signedStatement('join', this.deps.domain, body.nonce as string, vta.did), body.signature);
       if ((await client.query('SELECT 1 FROM app.members WHERE identity_uuid = $1', [identityUuid])).rowCount) {
         throw new IdentityError('You are already a member of this organization.', 409);
       }
 
       // The stack's services self-transact, so no outer trust-DB transaction here.
       const tds = this.deps.trust.ds;
-      const identity = await registerIdentity(tds, p, displayName, this.routingHandle(identityUuid));
+      const identity = vtaKey
+        ? await registerVta(tds, vta, displayName, this.routingHandle(identityUuid))
+        : await registerIdentity(tds, verified!, displayName, this.routingHandle(identityUuid));
       const vtn = await identitiesRepo.findByUuid(tds, org.vtn_identity_uuid);
       if (!vtn) throw new Error('org VTN missing from trust DB');
-      await admitWithCredential(tds, { community: vtn, member: identity, memberDid: p.vta.did, role: 'member', passphrase: this.deps.communityKeySecret });
+      await admitWithCredential(tds, { community: vtn, member: identity, memberDid: vta.did, role: 'member', passphrase: this.deps.communityKeySecret });
 
-      await client.query('INSERT INTO app.members (identity_uuid, did, display_name) VALUES ($1, $2, $3)', [identityUuid, p.vta.did, displayName]);
-      await upsertContext(client, identityUuid, p);
+      await client.query('INSERT INTO app.members (identity_uuid, did, display_name) VALUES ($1, $2, $3)', [identityUuid, vta.did, displayName]);
+      if (!vtaKey) await upsertContext(client, identityUuid, verified!);
       await client.query('UPDATE app.invites SET uses = uses + 1 WHERE token_hash = $1', [invite.token_hash]);
       await client.query('COMMIT');
       await this.onJoined(identityUuid).catch(() => {});
-      return { orgName: org.org_name, did: p.vta.did };
+      return { orgName: org.org_name, did: vta.did };
     } catch (err) {
       await client.query('ROLLBACK').catch(() => {});
       throw err;
@@ -243,16 +253,17 @@ export class MemberService {
     const claims: AccessClaims | null = token ? verifyAccessToken(this.deps.sessionSecret, token, this.deps.domain) : null;
     if (!claims) throw new IdentityError('Sign in required.', 401);
     const r = await this.deps.db.query(
-      `SELECT m.identity_uuid, m.did, m.display_name, m.is_org_admin
-         FROM app.members m JOIN app.member_contexts c USING (identity_uuid)
-        WHERE m.identity_uuid = $1 AND c.revoked_at IS NULL`, [claims.sub],
+      `SELECT m.identity_uuid, m.did, m.display_name, m.is_org_admin,
+              c.identity_uuid IS NOT NULL AS has_context
+         FROM app.members m LEFT JOIN app.member_contexts c USING (identity_uuid)
+        WHERE m.identity_uuid = $1 AND (c.identity_uuid IS NULL OR c.revoked_at IS NULL)`, [claims.sub],
     );
     if (!r.rowCount) throw new IdentityError('Sign in required.', 401);
     if (claims.dev && !(await this.deps.devices.isActive(claims.dev))) {
       throw new IdentityError('This browser is no longer linked. Link it again with your phone.', 401);
     }
     const m = r.rows[0];
-    return { identityUuid: m.identity_uuid, did: m.did, displayName: m.display_name, isOrgAdmin: m.is_org_admin, deviceId: claims.dev };
+    return { identityUuid: m.identity_uuid, did: m.did, displayName: m.display_name, isOrgAdmin: m.is_org_admin, deviceId: claims.dev, hasContext: m.has_context };
   }
 
   async me(m: AuthedMember) {
@@ -261,7 +272,7 @@ export class MemberService {
     return {
       did: m.did, displayName: m.displayName, isOrgAdmin: m.isOrgAdmin, joinedAt: joined.joined_at,
       org: { name: org.org_name, vtnDid: org.vtn_did, domain: org.domain },
-      signedInWith: m.deviceId ? 'linked-browser' : 'coactos-key',
+      signedInWith: m.deviceId ? 'linked-browser' : m.hasContext ? 'coactos-key' : 'vta-key',
       /** What the governance rules let this member do at organization level. */
       can: await this.deps.governance.permissions(m, null),
     };
