@@ -42,6 +42,7 @@ export default function Home() {
       <Button label="Scan a code or paste a link" onPress={() => router.push('/add')} />
       <Body muted style={{ marginTop: 8, fontSize: 13 }}>Use this to join an organization, set one up, or sign in on a computer.</Body>
       <View style={{ marginTop: 16 }}>
+        <Button label="Lobby" onPress={() => router.push('/spaces')} />
         <Button label="Profile" onPress={() => router.push('/profile')} />
         <Button label="Connections" onPress={() => router.push('/connections')} />
         <Button label="PersonalSpace" onPress={() => router.push('/personal')} />
