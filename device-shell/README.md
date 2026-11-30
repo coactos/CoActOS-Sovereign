@@ -5,8 +5,9 @@ as the device's agent. The CoActOS UI lives in the WebView and drives that agent
 the Capacitor Node.js bridge. This mirrors [`TrustStackers/agent-app-mobile`](https://github.com/TrustStackers/agent-app-mobile)
 (see `docs/updates-plan-2026-11-06.md` §22–§26 and `docs/s3-trust-flow-mapping.md`).
 
-- **`www/`** — the WebView UI (`index.html`, `main.js`, `styles.css`). This is a
-  minimal scaffold; the plan is to drop the **Expo web export** here.
+- **`www/`** — the WebView UI, **generated** by `npm run build:web` (the Expo web export of
+  `mobile/`). Generated files (`index.html`, `_expo/`, `assets/`, …) are gitignored; only
+  `www/nodejs/` (the embedded agent) is committed here.
 - **`www/nodejs/`** — the embedded Node app (the stack agent): `index.js` (composition
   root), `bootstrap.env` (relay config).
 - **`patches/argon2-shim/`** — a pure-JS `@node-rs/argon2` stand-in (copied from
@@ -73,9 +74,9 @@ both are needed for any Node ≥ 22 runtime. `cap sync ios` needs a working Coco
 
 ## UI
 
-The committed `www/` is a minimal fallback. `npm run build:web` exports the `mobile/` Expo web app
-into `www/` (`webDir`); the app uses `mobile/src/device-bridge.ts` to drive the embedded agent, and
-falls back to the instance REST client in a plain browser.
+`www/` is **generated** — `npm run build:web` exports the `mobile/` Expo web app into `www/`
+(`webDir`); **run it before building the native app.** The app uses `mobile/src/device-bridge.ts` to
+drive the embedded agent, and falls back to the instance REST client in a plain browser.
 
 ## Still to port from `agent-app-mobile` (license-compatible)
 

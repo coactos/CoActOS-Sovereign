@@ -232,8 +232,10 @@ npm run android:build    # → android/app/build/outputs/apk/debug/app-debug.apk
 "$ANDROID_HOME/platform-tools/adb" install -r android/app/build/outputs/apk/debug/app-debug.apk
 ```
 
-> Note: the already-built APK embeds the **fallback** `www/` scaffold UI. To embed the real Expo UI:
-> `npm run build:web` (exports `mobile/` → `www/`), then `npm run android:build`.
+> **`www/` is generated, not committed.** `npm run build:web` exports the `mobile/` Expo web app into
+> `www/` (keeping `www/nodejs/`, the embedded agent). Run it **before** `npm run android:build` /
+> `ios:build` on a fresh checkout — otherwise the shell has no UI. (`sync`/`ios:sync` run `bundle:vta`
+> but *not* `build:web`.)
 
 > For the full `.env`/build gotchas (Node 24 runtime pin, NDK pin, Google-Maven lint-jar preseed,
 > iOS), see `device-shell/README.md`.
