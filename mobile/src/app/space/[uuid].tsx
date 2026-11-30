@@ -1,44 +1,44 @@
 /**
- * A Space (P8): the container everything else lives in (D-11).
+ * A Space (P8): the container everything else lives in (D-11/D-18).
  *
- * Its header, roster and governance come from the **stack** — they are the Space's
- * own facts. Its **workspace** (chat, meetings, decisions, votes, agreements, teams
- * & projects, roles, rules …) is served by the organization that runs the Space, so
- * the sections open there. Petitions and invitations stay in the Lobby, where the
- * Space list and the join flow live.
+ * A Space is a VTC. When a CoActOS organization hosts it, the Space is a **formal
+ * circle** there and its `vtc_did` is the community's DID — so the Space's
+ * **workspace** is that circle's scope on the instance (`?circleId=`). When the
+ * device also knows the community on the stack, the roster and governance come from
+ * the stack; the two views are the same Space, matched by DID.
  */
 import { useCallback, useState } from 'react';
 import { Text, View } from 'react-native';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
-import { Body, Button, Card, ErrorText, SectionTitle, Screen, shortDid, useTheme } from '../../ui';
+import type { CircleDetail } from '@coactos/client-core';
+import { Body, Button, Card, ErrorText, Screen, SectionTitle, shortDid, useTheme } from '../../ui';
 import { spaces, type Space, type SpaceDetail } from '../../spaces';
-import { instances } from '../../shell-client';
+import { inDeviceShell } from '../../device-bridge';
 import { orgParam } from '../../session';
 
-/** The workspace sections — the tooling that used to sit at the organization level. */
-const SECTIONS: Array<[string, string]> = [
-  ['Purpose', 'purpose'],
-  ['Chat', 'chats'],
-  ['Meetings', 'meetings'],
-  ['Decisions', 'decisions'],
-  ['Quick votes', 'votes'],
-  ['Tensions', 'tensions'],
-  ['Agreements', 'agreements'],
-  ['Teams & projects', 'groups'],
-  ['Roles', 'roles'],
-  ['Members', 'members'],
-  ['Rules', 'rules'],
-  ['Metrics', 'metrics'],
+/** label, path on the instance, and whether the section has its own Space scope. */
+const SECTIONS: Array<[string, string, boolean]> = [
+  ['Purpose', 'purpose', false],
+  ['Chat', 'chats', false],
+  ['Meetings', 'meetings', true],
+  ['Decisions', 'decisions', true],
+  ['Quick votes', 'votes', true],
+  ['Tensions', 'tensions', true],
+  ['Agreements', 'agreements', true],
+  ['Teams & projects', 'groups', false],
+  ['Roles', 'roles', true],
+  ['Members', 'members', false],
+  ['Rules', 'rules', true],
+  ['Metrics', 'metrics', true],
 ];
 
 export default function SpaceScreen() {
   const t = useTheme();
   const router = useRouter();
-  const { uuid } = useLocalSearchParams<{ uuid: string }>();
+  const { uuid, org, circle } = useLocalSearchParams<{ uuid: string; org?: string; circle?: string }>();
   const [space, setSpace] = useState<Space | null>(null);
-  const [detail, setDetail] = useState<SpaceDetail | null>(null);
-  const [orgs, setOrgs] = useState<Array<{ url: string; orgName: string }>>([]);
-  const [org, setOrg] = useState<string | null>(null);
+  const [stackDetail, setStackDetail] = useState<SpaceDetail | null>(null);
+  const [circleDetail, setCircleDetail] = useState<CircleDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const reload = useCallback(() => {
@@ -46,93 +46,112 @@ export default function SpaceScreen() {
       try {
         const found = (await spaces.list()).find((s) => s.uuid === uuid) ?? null;
         setSpace(found);
-        if (found?.did) setDetail(await spaces.detail(found.did));
-        const joined = instances.list().map((o) => ({ url: o.url, orgName: o.orgName }));
-        setOrgs(joined);
-        setOrg((prev) => prev ?? joined[0]?.url ?? null);
+        if (found?.did) setStackDetail(await spaces.detail(found.did));
+        if (circle && org && inDeviceShell()) {
+          const { shellClient } = await import('../../shell-client');
+          const c = shellClient();
+          setCircleDetail(await c.client(org).circle(await c.accessToken(org), circle));
+        }
       } catch (e) { setError((e as Error).message); }
     })();
-  }, [uuid]);
+  }, [uuid, org, circle]);
   useFocusEffect(reload);
 
+  const name = circleDetail?.circle.name ?? space?.name ?? 'Space';
+  const did = circleDetail?.circle.vtcDid ?? space?.did ?? null;
   const base = org ? `/org/${orgParam(org)}` : null;
+  const host = (() => { if (!org) return ''; try { return new URL(org).host; } catch { return org; } })();
 
   return (
-    <Screen title={space?.name ?? 'Space'} onBack={() => router.back()}>
+    <Screen title={name} onBack={() => router.back()}>
       <ErrorText error={error} />
 
-      {space ? (
-        <Card>
-          <Text style={{ color: t.fg, fontSize: 18, fontWeight: '600' }}>{space.name}</Text>
-          {space.myRole ?? space.role ? <Text style={{ color: t.muted, fontSize: 13 }}>{space.myRole ?? space.role}</Text> : null}
-          {space.did ? <Text selectable style={{ color: t.muted, fontSize: 11, marginTop: 4 }}>{shortDid(space.did)}</Text> : null}
-        </Card>
-      ) : <Body muted>This Space is not on this device.</Body>}
+      <Card>
+        <Text style={{ color: t.fg, fontSize: 18, fontWeight: '600' }}>{name}</Text>
+        {space?.myRole ?? space?.role ? <Text style={{ color: t.muted, fontSize: 13 }}>{space.myRole ?? space.role}</Text> : null}
+        {did ? <Text selectable style={{ color: t.muted, fontSize: 11, marginTop: 4 }}>{shortDid(did)}</Text> : null}
+        {circleDetail ? <Text style={{ color: t.muted, fontSize: 12, marginTop: 4 }}>Hosted by {host}</Text> : null}
+      </Card>
 
-      {detail?.governance ? (
+      {stackDetail?.governance ? (
         <>
           <SectionTitle>Governance</SectionTitle>
           <Card>
             <Body muted>
-              Decisions by {detail.governance.adminThresholdM ?? '?'} of {detail.governance.adminThresholdN ?? '?'} admins
-              {detail.governance.parentCommunityUuid ? ', inside a parent organization' : ''}.
+              Decisions by {stackDetail.governance.adminThresholdM ?? '?'} of {stackDetail.governance.adminThresholdN ?? '?'} admins
+              {stackDetail.governance.parentCommunityUuid ? ', inside a parent organization' : ''}.
             </Body>
-            {detail.governance.allowedClaimTypes?.length
-              ? <Body muted>It may issue: {detail.governance.allowedClaimTypes.join(', ')}.</Body>
-              : null}
           </Card>
         </>
       ) : null}
 
-      {detail?.members?.length ? (
+      {circleDetail?.members?.length ? (
         <>
           <SectionTitle>Members</SectionTitle>
-          {detail.members.map((m) => (
+          {circleDetail.members.map((m) => (
+            <Card key={m.did || m.displayName}>
+              <Text style={{ color: t.fg }}>{m.displayName}</Text>
+              <Text style={{ color: t.muted, fontSize: 12 }}>{m.isAdmin ? 'admin' : 'member'}</Text>
+            </Card>
+          ))}
+        </>
+      ) : stackDetail?.members?.length ? (
+        <>
+          <SectionTitle>Members</SectionTitle>
+          {stackDetail.members.map((m) => (
             <Card key={m.did ?? m.name}>
               <Text style={{ color: t.fg }}>{m.name}</Text>
               <Text style={{ color: t.muted, fontSize: 12 }}>
-                {m.role}
-                {m.status && m.status !== 'active' ? ` · ${m.status}` : ''}
-                {m.personhoodAsserted ? ' · verified' : ''}
+                {m.role}{m.status && m.status !== 'active' ? ` · ${m.status}` : ''}{m.personhoodAsserted ? ' · verified' : ''}
               </Text>
             </Card>
           ))}
         </>
       ) : null}
 
-      <SectionTitle>Workspace</SectionTitle>
-      <Body muted>
-        Everything a Space does lives here, inside the Space. Its workspace is served by the organization that runs it.
-      </Body>
-      {orgs.length === 0 ? (
-        <Body muted>
-          This device is not signed in to the organization that runs this Space. Set it up or join it, and the
-          workspace opens from here.
-        </Body>
-      ) : (
+      {circleDetail?.children?.length ? (
         <>
-          {orgs.length > 1 ? (
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 8 }}>
-              {orgs.map((o) => (
-                <Button key={o.url} label={o.orgName} kind={o.url === org ? 'primary' : 'secondary'} onPress={() => setOrg(o.url)} />
-              ))}
-            </View>
-          ) : null}
+          <SectionTitle>Inside this Space</SectionTitle>
+          {circleDetail.children.map((c) => (
+            <Card key={c.id}>
+              <Text style={{ color: t.fg }}>{c.name}</Text>
+              <Text style={{ color: t.muted, fontSize: 12 }}>{c.kind}{c.formality === 'formal' ? ' · a Space of its own' : ''}</Text>
+            </Card>
+          ))}
+        </>
+      ) : null}
+
+      <SectionTitle>Workspace</SectionTitle>
+      {base ? (
+        <>
+          <Body muted>
+            Everything a Space does lives here, on {host}. The sections a Space owns open on the Space's own scope.
+          </Body>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-            {SECTIONS.map(([label, path]) => (
+            {SECTIONS.map(([label, path, scoped]) => (
               <Button
                 key={path}
                 label={label}
                 kind="secondary"
-                disabled={!base}
-                onPress={() => router.push(`${base}/${path}` as never)}
+                onPress={() => router.push(
+                  (base + '/' + path + (scoped && circle ? `?circleId=${encodeURIComponent(circle)}` : '')) as never,
+                )}
               />
             ))}
           </View>
-          <Body muted style={{ fontSize: 12, marginTop: 8 }}>
-            Opened on {orgs.length > 1 ? 'the organization you picked' : orgs[0].orgName}.
-          </Body>
+          {circle ? (
+            <Button
+              label="This Space on the server"
+              kind="link"
+              onPress={() => router.push(`${base}/group/${encodeURIComponent(circle)}` as never)}
+            />
+          ) : null}
         </>
+      ) : (
+        <Body muted>
+          This Space is not hosted by an organization this device is signed in to, so its workspace cannot open here
+          yet. Set up or join the organization that runs it.
+        </Body>
       )}
 
       <SectionTitle>Invitations &amp; joining</SectionTitle>

@@ -15,8 +15,9 @@ type Rule = GovernanceView['rules'][number];
 export default function Rules() {
   const t = useTheme();
   const router = useRouter();
-  const { group } = useLocalSearchParams<{ group?: string }>();
-  const groupId = group || null;
+  const { group, circleId } = useLocalSearchParams<{ group?: string; circleId?: string }>();
+  // `circleId` is the scope name the rest of the app uses; `group` is the older alias.
+  const groupId = circleId || group || null;
   const { me } = useOrg();
   const { data, error, act } = useLoad((s, tok) => s.api.governance(tok, groupId), [groupId]);
   const [editing, setEditing] = useState<string | null>(null);

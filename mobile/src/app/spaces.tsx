@@ -57,6 +57,27 @@ export default function Lobby() {
     setOrgSpaces(byOrg);
   }, []);
 
+  /**
+   * An organization's formal circle **is** the VTC, so it and a stack community can
+   * be the same Space seen from two places. Match them by DID: the stack community's
+   * `did` equals the circle's `vtcDid`.
+   */
+  const twins = (() => {
+    const orgByUrl = new Map(orgs.map((o) => [o.url, o.orgName]));
+    const circleOfSpace: Record<string, { instance: string; orgName: string; circleId: string }> = {};
+    const matched = new Set<string>();
+    for (const o of orgs) {
+      for (const c of orgSpaces[o.url] ?? []) {
+        const twin = mine.find((s) => Boolean(s.did) && s.did === c.vtcDid);
+        if (twin) {
+          matched.add(c.id);
+          circleOfSpace[twin.uuid] = { instance: o.url, orgName: orgByUrl.get(o.url) ?? o.orgName, circleId: c.id };
+        }
+      }
+    }
+    return { circleOfSpace, matched };
+  })();
+
   const reload = useCallback(() => {
     void (async () => {
       try {
@@ -197,9 +218,23 @@ export default function Lobby() {
             <View style={{ flexShrink: 1 }}>
               <Text style={{ color: t.fg, fontSize: 16, fontWeight: '600' }}>{s.name}</Text>
               {s.myRole ?? s.role ? <Text style={{ color: t.muted, fontSize: 12 }}>{s.myRole ?? s.role}</Text> : null}
+              {twins.circleOfSpace[s.uuid]
+                ? <Text style={{ color: t.muted, fontSize: 11 }}>hosted by {twins.circleOfSpace[s.uuid].orgName}</Text>
+                : null}
             </View>
             <View style={{ flexDirection: 'row', gap: 12, alignItems: 'center' }}>
-              <Button label="Open" kind="secondary" onPress={() => router.push(`/space/${s.uuid}` as never)} />
+              <Button
+                label="Open"
+                kind="secondary"
+                onPress={() => {
+                  const twin = twins.circleOfSpace[s.uuid];
+                  router.push(
+                    (twin
+                      ? `/space/${s.uuid}?org=${orgParam(twin.instance)}&circle=${encodeURIComponent(twin.circleId)}`
+                      : `/space/${s.uuid}`) as never,
+                  );
+                }}
+              />
               <Button label="Invite" kind="secondary" onPress={() => { setInviteTarget(s); setInviteOobi(null); setError(null); }} />
             </View>
           </View>
@@ -278,15 +313,17 @@ export default function Lobby() {
             <Text selectable style={{ color: t.muted, fontSize: 11, marginTop: 2 }}>
               {o.vtnDid ? `VTN ${shortDid(o.vtnDid)}` : 'organization'}
             </Text>
-            {(orgSpaces[o.url] ?? []).length === 0 ? <Body muted>No Spaces here yet.</Body> : null}
-            {(orgSpaces[o.url] ?? []).map((c) => (
+            {(orgSpaces[o.url] ?? []).filter((c) => !twins.matched.has(c.id)).length === 0
+              ? <Body muted>{orgSpaces[o.url]?.length ? 'Every Space here is listed above.' : 'No Spaces here yet.'}</Body>
+              : null}
+            {(orgSpaces[o.url] ?? []).filter((c) => !twins.matched.has(c.id)).map((c) => (
               <View key={c.id} style={{ marginTop: 10 }}>
                 <Text style={{ color: t.fg }}>{c.name}</Text>
                 {c.vtcDid ? <Text selectable style={{ color: t.muted, fontSize: 11 }}>{shortDid(c.vtcDid)}</Text> : null}
                 <Button
                   label="Open workspace"
                   kind="link"
-                  onPress={() => router.push(`/org/${orgParam(o.url)}/group/${c.id}` as never)}
+                  onPress={() => router.push(`/space/${c.vtcDid ?? c.id}?org=${orgParam(o.url)}&circle=${encodeURIComponent(c.id)}` as never)}
                 />
               </View>
             ))}
