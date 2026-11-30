@@ -10,6 +10,8 @@ import { buildDtgCredential } from '@p2p-trust-stack/core/services/dtg-credentia
 import { encodeRotationLogEntry } from '@p2p-trust-stack/core/did/rotation-codec.js';
 import { EmbeddedVtaLayer, type SecretStore } from '../src/identity/vta-layer.ts';
 import { verifyVtaLog } from '../src/identity/verify-log.ts';
+import { verifyContextDelegation } from '../src/identity/delegation.ts';
+import { extractEd25519PublicKey } from '@p2p-trust-stack/core/relationship/key-extract.js';
 import {
   artifactDigest, canonicalJson, credentialDigest, verifySignatureCredential, SignatureCredentialError,
 } from '../src/credentials/signature-credential.ts';
@@ -131,6 +133,40 @@ test('a self-attestation needs no membership credential, and binds the exact art
     () => verifySignatureCredential(vc, { log, expect: { signedDigest: artifactDigest({ a: 2 }) } }),
     /signedDigest does not match/,
   );
+});
+
+test('the VTA delegates a device’s own keys: a verifiable credential, not a server flag', async () => {
+  const ada = await person('Ada');
+  const device = await createDidPeer4(); // stands in for a browser's own key pair
+  const chatAgreement = await createDidPeer4();
+  const validUntil = Math.floor(Date.now() / 1000) + 90 * 86_400;
+
+  const delegation = await ada.vta.delegateDeviceKeys({
+    contextId: 'coactos',
+    signingPublicKey: device.signingKeyPair.publicKey,
+    agreementPublicKey: chatAgreement.agreementKeyPair.publicKey,
+    validUntil,
+  });
+
+  assert.deepEqual(delegation.type, ['VerifiableCredential', 'DTGCredential', 'DelegationCredential']);
+  // Issued by and about the VTA, signed with its ROOT key — not by the device.
+  assert.equal(delegation.issuer, ada.did);
+  assert.equal((delegation.credentialSubject as { id?: string }).id, ada.did);
+
+  // Anyone with the VTA's rotation log alone can verify it, and learns exactly which
+  // key may act for the person in that context.
+  const log = verifyVtaLog(ada.did, await ada.encodedLog()).log;
+  const rootPublicKey = extractEd25519PublicKey(log[log.length - 1].didDocument);
+  const verified = verifyContextDelegation(delegation, {
+    vtaDid: ada.did, rootPublicKey, contextId: 'coactos', requirePurposes: ['authentication'],
+  });
+  assert.deepEqual([...verified.signingPublicKey], [...device.signingKeyPair.publicKey]);
+  assert.deepEqual([...verified.agreementPublicKey], [...chatAgreement.agreementKeyPair.publicKey]);
+  assert.equal(verified.validUntil, validUntil);
+
+  // It is not a licence for a different context, and it is refused once past its window.
+  assert.throws(() => verifyContextDelegation(delegation, { vtaDid: ada.did, rootPublicKey, contextId: 'other-app' }), /expected "other-app"/);
+  assert.throws(() => verifyContextDelegation(delegation, { vtaDid: ada.did, rootPublicKey, now: validUntil + 1 }), /DelegationError|expired/i);
 });
 
 test('another person’s device keeps a verified copy', async () => {

@@ -36,7 +36,7 @@ import { deriveContextAgreementKey, deriveContextSigningKey } from '../context/d
 import { rotationKeyPair } from './seed-keys.js';
 import { createScidVhFromSeed } from './create-from-seed.js';
 import { appendRotationEntries, readRotationLog } from './rotation-log-rows.js';
-import { buildContextDelegation, delegationRootKeyVersion } from './delegation.js';
+import { buildContextDelegation, delegationRootKeyVersion, type DelegationPurpose } from './delegation.js';
 import { verifyVtaLog } from './verify-log.js';
 import {
   artifactDigest, buildSignatureCredential, credentialDigest, verifySignatureCredential,
@@ -300,6 +300,41 @@ export class EmbeddedVtaLayer implements AgentHost {
     });
     // Secret last: if the DB write failed there is no orphaned key.
     await this.#secrets.set(ROOT_SEED_KEY, b64(rootSeed));
+  }
+
+  /**
+   * Delegate a **device's own** keys to this VTA for one app context — the second
+   * device that cannot hold the root seed (a browser). The result is a stack
+   * `DelegationCredential` signed by the VTA's root key, naming the device's Ed25519
+   * signing key and X25519 agreement key. Anyone holding the VTA's rotation log can
+   * verify it offline with `verifyContextDelegation`, which is what makes a linked
+   * browser a *credential* rather than a row on a server that simply says "approved".
+   *
+   * The delegated keys are supplied by the caller because they belong to that device;
+   * this layer only signs for them.
+   */
+  async delegateDeviceKeys(input: {
+    contextId: string;
+    signingPublicKey: Uint8Array;
+    agreementPublicKey: Uint8Array;
+    validUntil: number;
+    purposes?: DelegationPurpose[];
+  }): Promise<DtgCredentialVc> {
+    const vta = await this.getVta();
+    if (!vta) throw new VtaLayerError('No VTA on this device.');
+    if (input.signingPublicKey.length !== 32) throw new VtaLayerError('A device signing key must be 32 bytes (Ed25519).');
+    if (input.agreementPublicKey.length !== 32) throw new VtaLayerError('A device agreement key must be 32 bytes (X25519).');
+    const root = rotationKeyPair(await this.#rootSeed(), vta.rootKeyVersion);
+    return buildContextDelegation({
+      vtaDid: vta.did,
+      rootSecretKey: root.secretKey,
+      rootKeyVersion: vta.rootKeyVersion,
+      contextId: input.contextId,
+      contextSigningPublicKey: input.signingPublicKey,
+      contextAgreementPublicKey: input.agreementPublicKey,
+      ...(input.purposes ? { purposes: input.purposes } : {}),
+      validUntil: input.validUntil,
+    });
   }
 
   /**
