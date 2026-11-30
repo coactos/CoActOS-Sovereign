@@ -4,6 +4,10 @@ import { View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Body, Button, Card, ErrorText, Field, Screen, SectionTitle } from '../ui';
 import { openAgent, request } from '../agent';
+import {
+  BiometricError, biometricSupport, enrolledAgent, enrollBiometric, forgetBiometric, unlockWithBiometric,
+  type BiometricSupport,
+} from '../biometric';
 import { shellClient, instances } from '../shell-client';
 import { orgParam } from '../session';
 import { QrScanner } from '../qr-scanner';
@@ -19,14 +23,32 @@ export default function Shell() {
   const [error, setError] = useState<string | null>(null);
   const [identity, setIdentity] = useState<{ did: string | null; name: string | null } | null>(null);
   const [checking, setChecking] = useState(true);
+  /** True while this launch still has to unseal the agent (D-25). */
+  const [locked, setLocked] = useState(false);
+  const [bio, setBio] = useState<BiometricSupport>({ available: false, label: 'biometrics' });
+  const [enrolled, setEnrolled] = useState<string | null>(null);
+  /** Set once unlocked, when we can offer one-touch unlock for next time. */
+  const [offerEnroll, setOfferEnroll] = useState<string | null>(null);
+  const [unlockedWith, setUnlockedWith] = useState<string | null>(null);
+
+  /** What the agent is called on this device: the name its VTA was created with. */
+  const rememberedName = (() => { try { return localStorage.getItem(NAME_KEY) ?? ''; } catch { return ''; } })();
+  const agentName = rememberedName || identity?.name || '';
 
   // The identity lives in the embedded agent and persists. On every launch, detect
-  // it and go straight in — never ask a returning person to create a VTA again.
+  // it — and note that its seed is still **sealed**: the agent is opened with the
+  // passphrase (or, once enrolled, by biometrics releasing it from the OS keystore).
   useEffect(() => {
     void (async () => {
       try {
+        const [support, enrolledName] = [await biometricSupport(), enrolledAgent()];
+        setBio(support);
+        setEnrolled(enrolledName);
         const me = await request<{ did?: string; name?: string } | null>('vta.get', {});
-        if (me?.did) setIdentity({ did: me.did, name: me.name ?? null });
+        if (me?.did) {
+          setIdentity({ did: me.did, name: me.name ?? null });
+          setLocked(true);
+        }
       } catch { /* no identity yet */ }
       finally { setChecking(false); }
     })();
@@ -52,7 +74,64 @@ export default function Shell() {
       // organizations you join from here are reached through the Space that uses them.
       if (!orgs.length) { router.replace('/spaces'); return; }
       setIdentity(who);
+      // The passphrase is in hand right now — the moment to offer one-touch unlock (D-25).
+      if (bio.available) { setUnlockedWith(passphrase); setOfferEnroll(who.name ?? name.trim()); }
     }
+    catch (e) { setError((e as Error).message); }
+    finally { setBusy(false); }
+  };
+
+  /** Open the agent with a passphrase, then either offer enrolment or go straight in. */
+  const openWith = async (who: string, secret: string) => {
+    const out = await openAgent(who, secret);
+    if (bio.available && !enrolledAgent()) {
+      setUnlockedWith(secret);
+      setOfferEnroll(who || out.name || agentName);
+      return;
+    }
+    setLocked(false);
+  };
+
+  /** Unlock this launch by typing the passphrase (always available — D-25's base). */
+  const unlock = async () => {
+    setBusy(true); setError(null);
+    try { await openWith(agentName, passphrase); }
+    catch (e) { setError((e as Error).message); }
+    finally { setBusy(false); }
+  };
+
+  /** Unlock this launch with the device's biometrics: the OS releases the passphrase to us. */
+  const unlockByBiometric = async () => {
+    setBusy(true); setError(null);
+    try {
+      const got = await unlockWithBiometric();
+      if (!got) return; // cancelled or not enrolled: they can type it instead
+      setPassphrase(got.passphrase);
+      await openWith(got.name || agentName, got.passphrase);
+    } catch (e) {
+      setError(e instanceof BiometricError ? e.message : (e as Error).message);
+    } finally { setBusy(false); }
+  };
+
+  /** Turn on one-touch unlock, now that we have both the passphrase and a proof of who this is. */
+  const enableBiometrics = async () => {
+    if (!unlockedWith) return;
+    setBusy(true); setError(null);
+    try {
+      const who = offerEnroll || agentName;
+      await enrollBiometric(who, unlockedWith);
+      setEnrolled(who);
+      setOfferEnroll(null);
+      setLocked(false);
+    } catch (e) {
+      setError(e instanceof BiometricError ? e.message : (e as Error).message);
+    } finally { setBusy(false); }
+  };
+
+  /** Give up on it. The passphrase remains the way in. */
+  const disableBiometrics = async () => {
+    setBusy(true); setError(null);
+    try { await forgetBiometric(); setEnrolled(null); }
     catch (e) { setError((e as Error).message); }
     finally { setBusy(false); }
   };
@@ -96,6 +175,60 @@ export default function Shell() {
     return <Screen title="CoActOS"><Body muted>Checking this device…</Body></Screen>;
   }
 
+  // The seed is sealed until this launch unseals it: type the passphrase, or let the OS
+  // release it behind the biometrics (D-25).
+  if (locked && identity) {
+    return (
+      <Screen title="Unlock CoActOS">
+        <Body muted>
+          Your identity is on this device, and its key is still sealed. Unlock it to sign, chat and open your
+          organizations.
+        </Body>
+        <ErrorText error={error} />
+        {bio.available && enrolled ? (
+          <Button label={`Unlock with ${bio.label}`} onPress={unlockByBiometric} busy={busy} />
+        ) : null}
+        <Field
+          label="Passphrase"
+          value={passphrase}
+          onChangeText={setPassphrase}
+          secureTextEntry
+          autoCapitalize="none"
+          autoCorrect={false}
+        />
+        <Button
+          label="Unlock"
+          kind={bio.available && enrolled ? 'secondary' : 'primary'}
+          onPress={unlock}
+          busy={busy}
+          disabled={!passphrase}
+        />
+        {bio.available && !enrolled ? (
+          <Body muted>You can turn on {bio.label} unlock after this, so later launches are one touch.</Body>
+        ) : null}
+      </Screen>
+    );
+  }
+
+  if (offerEnroll) {
+    return (
+      <Screen title={`Unlock with ${bio.label}?`}>
+        <Body>
+          You are unlocked. Turn on one-touch unlock so the next launch does not ask for your passphrase? It is kept in
+          this device’s secure storage (Keychain / Keystore) and released only by your biometrics — and typing it stays
+          available, so changing your biometrics can never lock you out of your identity.
+        </Body>
+        <ErrorText error={error} />
+        <Button label={`Turn on ${bio.label} unlock`} onPress={enableBiometrics} busy={busy} />
+        <Button
+          label="Not now"
+          kind="link"
+          onPress={() => { setOfferEnroll(null); setUnlockedWith(null); setLocked(false); }}
+        />
+      </Screen>
+    );
+  }
+
   if (!identity) {
     return (
       <Screen title="Set up your identity">
@@ -127,6 +260,24 @@ export default function Shell() {
         <Button label="Profile" kind="secondary" onPress={() => router.push('/profile')} />
         <Button label="Connections" kind="secondary" onPress={() => router.push('/connections')} />
       </View>
+
+      {bio.available ? (
+        <Card>
+          <Body>
+            {enrolled
+              ? `One-touch unlock is on, with ${bio.label}.`
+              : `This device can unlock CoActOS with ${bio.label}.`}
+          </Body>
+          {enrolled ? (
+            <Button label={`Turn off ${bio.label} unlock`} kind="link" onPress={disableBiometrics} busy={busy} />
+          ) : (
+            <Body muted style={{ fontSize: 12 }}>
+              It is offered the next time you unlock with your passphrase — that passphrase is what protects your
+              identity, and the biometrics only release it from this device’s secure storage.
+            </Body>
+          )}
+        </Card>
+      ) : null}
 
       <Body muted>Scan a QR code from an organization’s setup page or an invitation, or paste the link below.</Body>
       {scanning

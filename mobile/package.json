@@ -35,7 +35,8 @@
   },
   "scripts": {
     "start": "expo start",
-    "web": "expo start --web"
+    "web": "expo start --web",
+    "test": "node --experimental-strip-types --no-warnings --loader ../test-loader.mjs --test test/*.test.ts"
   },
   "private": true
 }
