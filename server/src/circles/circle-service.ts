@@ -13,7 +13,7 @@
 import { randomBytes } from 'node:crypto';
 import type pg from 'pg';
 import { signedStatement } from '@coactos/client-core/protocol';
-import type { Db } from '../db/pg.js';
+import type { Db, DbClient } from '../db/pg.js';
 import type { TrustDb } from '../trust/trust-db.js';
 import { createCommunity } from '../trust/create-community.js';
 import { admitWithCredential, identityByUuid, removeWithRevocation } from '../trust/membership-credentials.js';
@@ -385,7 +385,7 @@ function optionalDate(v: unknown, field: string): string | null {
   return v;
 }
 
-async function event(q: { query: pg.Pool['query'] } | pg.PoolClient, circleId: string, actor: string, kind: string, detail: object) {
+async function event(q: { query: Db['query'] } | DbClient, circleId: string, actor: string, kind: string, detail: object) {
   await q.query('INSERT INTO app.circle_events (circle_id, actor, kind, detail) VALUES ($1, $2, $3, $4)', [circleId, actor, kind, JSON.stringify(detail)]);
 }
 

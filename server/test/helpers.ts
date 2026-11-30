@@ -6,9 +6,7 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { randomBytes } from 'node:crypto';
-import pg from 'pg';
-import { createPool, migrate, type Db } from '../src/db/pg.ts';
+import { createSqliteDb, migrateSqlite, type Db } from '../src/db/sqlite.ts';
 import { openTrustDb, type TrustDb } from '../src/trust/trust-db.ts';
 import { createServer } from 'node:net';
 import type { FastifyInstance } from 'fastify';
@@ -25,16 +23,10 @@ export interface TestEnv {
 }
 
 export async function createTestEnv(): Promise<TestEnv> {
-  const dbName = `coactos_test_${randomBytes(6).toString('hex')}`;
-  const admin = new pg.Client({ connectionString: TEST_DATABASE_URL });
-  await admin.connect();
-  await admin.query(`CREATE DATABASE ${dbName}`);
-  await admin.end();
-
-  const url = new URL(TEST_DATABASE_URL);
-  url.pathname = `/${dbName}`;
-  const db = createPool(url.toString());
-  await migrate(db);
+  // The app DB is SQLite now (docs/plan.md §6): a fresh in-memory DB per env,
+  // so tests need no external database.
+  const db = createSqliteDb(':memory:');
+  migrateSqlite(db);
 
   const secretsDir = mkdtempSync(join(tmpdir(), 'coactos-secrets-'));
   initSecrets(secretsDir);
@@ -48,10 +40,6 @@ export async function createTestEnv(): Promise<TestEnv> {
       await db.end();
       await trust.close();
       rmSync(secretsDir, { recursive: true, force: true });
-      const a = new pg.Client({ connectionString: TEST_DATABASE_URL });
-      await a.connect();
-      await a.query(`DROP DATABASE IF EXISTS ${dbName} WITH (FORCE)`);
-      await a.end();
     },
   };
 }
@@ -83,7 +71,7 @@ export async function startInstance(domain = 'org.example.com', opts: { authRequ
   const port = await freePort();
   const url = `http://127.0.0.1:${port}`;
   // Tests make many calls quickly from one address; the per-IP and per-member limits have their own test.
-  const app = await buildApp({ db: env.db, trust: env.trust, secretsDir: env.secretsDir, domain, publicUrl: url, requestsPerMinute: 100_000, writesPerMinute: 100_000, ...opts });
+  const app = await buildApp({ db: env.db, trust: env.trust, secretsDir: env.secretsDir, domain, publicUrl: url, requestsPerMinute: 100_000, writesPerMinute: 100_000, ...opts, ...(process.env.COACTOS_TEST_LOG ? { logger: true as const } : {}) });
   await app.listen({ host: '127.0.0.1', port });
   return {
     env, app, url, domain,

@@ -126,8 +126,8 @@ export class AiService {
   async usage(m: AuthedMember) {
     admin(m);
     const byMonth = (await this.#db.query(
-      `SELECT to_char(date_trunc('month', created_at), 'YYYY-MM') AS month, provider_kind, model,
-              count(*)::int AS calls, count(*) FILTER (WHERE NOT ok)::int AS failed,
+      `SELECT strftime('%Y-%m', created_at, 'unixepoch') AS month, provider_kind, model,
+              count(*)::int AS calls, count(CASE WHEN NOT ok THEN 1 END)::int AS failed,
               sum(input_tokens)::int AS input_tokens, sum(output_tokens)::int AS output_tokens
          FROM app.ai_usage GROUP BY 1, 2, 3 ORDER BY 1 DESC, 2, 3 LIMIT 60`,
     )).rows;

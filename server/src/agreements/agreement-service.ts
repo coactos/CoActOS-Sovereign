@@ -20,7 +20,7 @@
 import { randomBytes } from 'node:crypto';
 import type pg from 'pg';
 import { isAgreementKind, type SignerScope } from '@coactos/client-core/agreements';
-import type { Db } from '../db/pg.js';
+import type { Db, DbClient } from '../db/pg.js';
 import { IdentityError } from '../identity/member-identity.js';
 import type { AuthedMember } from '../identity/member-service.js';
 import type { GovernanceService } from '../governance/governance-service.js';
@@ -382,7 +382,7 @@ export class AgreementService {
     } & Record<string, any>>;
   }
 
-  async #setNamed(c: pg.PoolClient, id: string, people: unknown) {
+  async #setNamed(c: DbClient, id: string, people: unknown) {
     if (!Array.isArray(people) || people.some((p) => typeof p !== 'string')) throw new IdentityError('people must be a list of member DIDs');
     const r = await c.query('SELECT identity_uuid FROM app.members WHERE did = ANY($1)', [people]);
     if (r.rowCount !== new Set(people).size) throw new IdentityError('Everyone who signs must be a member of this organization.', 404);
@@ -403,7 +403,7 @@ export class AgreementService {
     return a;
   }
 
-  async #tx(fn: (c: pg.PoolClient) => Promise<void>) {
+  async #tx(fn: (c: DbClient) => Promise<void>) {
     const c = await this.#db.connect();
     try {
       await c.query('BEGIN');

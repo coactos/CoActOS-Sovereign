@@ -55,11 +55,11 @@ CREATE TABLE app.chat_sender_keys (
 CREATE INDEX chat_sender_keys_device_idx ON app.chat_sender_keys (conversation_id, epoch, device_id, created_at DESC);
 
 CREATE TABLE app.chat_key_envelopes (
-  id                  bigserial NOT NULL UNIQUE,          -- delivery order: devices fetch after a cursor
+  id                  integer PRIMARY KEY AUTOINCREMENT,  -- delivery order: devices fetch after a cursor
   sender_key_id       text   NOT NULL REFERENCES app.chat_sender_keys (id) ON DELETE CASCADE,
   recipient_device_id text   NOT NULL REFERENCES app.chat_devices (id),
   envelope            text   NOT NULL,                -- HPKE-Auth sealed, base64 JSON
-  PRIMARY KEY (sender_key_id, recipient_device_id)
+  UNIQUE (sender_key_id, recipient_device_id)
 );
 CREATE INDEX chat_key_envelopes_recipient_idx ON app.chat_key_envelopes (recipient_device_id);
 

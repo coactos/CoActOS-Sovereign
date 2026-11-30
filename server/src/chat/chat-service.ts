@@ -13,7 +13,7 @@
 import { randomBytes } from 'node:crypto';
 import type pg from 'pg';
 import { encodeRotationLogEntry } from '@coactos/vta-core';
-import type { Db } from '../db/pg.js';
+import type { Db, DbClient } from '../db/pg.js';
 import type { TrustDb } from '../trust/trust-db.js';
 import { IdentityError, storedLog } from '../identity/member-identity.js';
 import type { AuthedMember } from '../identity/member-service.js';
@@ -44,7 +44,7 @@ export class ExpoPushSender implements PushSender {
   }
 }
 
-type Q = { query: pg.Pool['query'] } | pg.PoolClient;
+type Q = { query: Db['query'] } | DbClient;
 
 export class ChatService {
   readonly #db: Db;
@@ -113,8 +113,10 @@ export class ChatService {
     for (const c of circles) await this.syncGroup(c.id);
     const rows = (await this.#db.query(
       `SELECT v.*, c.name AS circle_name, mem.joined_epoch,
-              (SELECT string_agg(o.display_name, ', ' ORDER BY o.display_name) FROM app.conversation_members om JOIN app.members o USING (identity_uuid)
-                WHERE om.conversation_id = v.id AND om.left_epoch IS NULL AND om.identity_uuid <> $1) AS others,
+              (SELECT group_concat(x.display_name, ', ' ORDER BY x.display_name) FROM (
+                 SELECT om.conversation_id, o.display_name FROM app.conversation_members om JOIN app.members o USING (identity_uuid)
+                  WHERE om.left_epoch IS NULL AND om.identity_uuid <> $1) x
+                WHERE x.conversation_id = v.id) AS others,
               (SELECT count(*)::int FROM app.chat_messages msg WHERE msg.conversation_id = v.id AND msg.epoch >= mem.joined_epoch
                   AND msg.seq > coalesce((SELECT read_seq FROM app.chat_cursors cu WHERE cu.device_id = $2 AND cu.conversation_id = v.id), 0)
                   AND msg.identity_uuid <> $1) AS unread,
@@ -428,7 +430,7 @@ export class ChatService {
     await this.#push.send(devices.map((d) => ({ to: d.push_token, title: org, body: 'You have a new message', data: { conversationId } })));
   }
 
-  async #tx(fn: (c: pg.PoolClient) => Promise<void>) {
+  async #tx(fn: (c: DbClient) => Promise<void>) {
     const c = await this.#db.connect();
     try {
       await c.query('BEGIN');

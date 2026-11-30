@@ -57,8 +57,10 @@ export class DecisionAssistant {
   async latest(m: AuthedMember, decisionId: string) {
     const d = await this.#decisions.get(m, decisionId);
     const rows = (await this.#db.query(
-      `SELECT DISTINCT ON (a.kind) a.*, p.display_name FROM app.ai_analyses a JOIN app.members p ON p.identity_uuid = a.created_by
-        WHERE a.decision_id = $1 ORDER BY a.kind, a.created_at DESC`, [decisionId],
+      `SELECT a.*, p.display_name FROM app.ai_analyses a JOIN app.members p ON p.identity_uuid = a.created_by
+        WHERE a.decision_id = $1
+          AND a.created_at = (SELECT max(x.created_at) FROM app.ai_analyses x WHERE x.decision_id = a.decision_id AND x.kind = a.kind)
+        ORDER BY a.kind`, [decisionId],
     )).rows;
     const enabled = await this.#ai.enabled();
     return {

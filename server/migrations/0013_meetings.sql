@@ -45,7 +45,7 @@ CREATE TABLE app.meeting_sessions (
   status            text        NOT NULL DEFAULT 'scheduled' CHECK (status IN ('scheduled', 'in_progress', 'completed', 'cancelled')),
   notes             text        NOT NULL DEFAULT '',
   action_items      jsonb       NOT NULL DEFAULT '[]',
-  attendance        text[]      NOT NULL DEFAULT '{}',
+  attendance         jsonb       NOT NULL DEFAULT '[]',
   started_at        timestamptz,
   ended_at          timestamptz,
   minutes           jsonb,                             -- set when the meeting is closed

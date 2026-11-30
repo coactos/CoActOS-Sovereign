@@ -10,12 +10,13 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 import type { Config } from '../config.js';
+import type { Db } from './sqlite.js';
 import { readSecret } from '../secrets.js';
 
 const MIGRATIONS_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'migrations');
 const MIGRATION_LOCK_ID = 7_420_031; // arbitrary, stable
 
-export type Db = pg.Pool;
+export type { Db, DbClient } from './sqlite.js';
 
 export function databaseUrl(config: Config): string {
   if (config.databaseUrl) return config.databaseUrl;
@@ -25,7 +26,7 @@ export function databaseUrl(config: Config): string {
 }
 
 export function createPool(url: string): Db {
-  return new pg.Pool({ connectionString: url, max: 10 });
+  return new pg.Pool({ connectionString: url, max: 10 }) as unknown as Db;
 }
 
 /** Wait for Postgres to accept connections (it may still be starting in the compose stack). */

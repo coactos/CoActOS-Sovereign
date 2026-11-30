@@ -12,7 +12,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type pg from 'pg';
 import { buildCoactosLink, signedStatement } from '@coactos/client-core/protocol';
-import type { Db } from '../db/pg.js';
+import type { Db, DbClient } from '../db/pg.js';
 import type { TrustDb } from '../trust/trust-db.js';
 import * as identitiesRepo from '@p2p-trust-stack/core/db/repositories/identities-repo.js';
 import { admitWithCredential, isRevoked } from '../trust/membership-credentials.js';
@@ -92,7 +92,7 @@ export class MemberService {
   }
 
   /** Consume a challenge nonce: it must exist, belong to this DID, be unexpired and unused. */
-  async #consumeChallenge(client: pg.PoolClient | Db, did: string, nonce: unknown) {
+  async #consumeChallenge(client: DbClient | Db, did: string, nonce: unknown) {
     if (typeof nonce !== 'string') throw new IdentityError('nonce is required');
     const r = await client.query(
       `UPDATE app.auth_challenges SET used_at = now()
@@ -306,7 +306,7 @@ export class MemberService {
   }
 
   async members() {
-    const r = await this.deps.db.query('SELECT did, display_name, is_org_admin, joined_at FROM app.members ORDER BY joined_at, display_name');
+    const r = await this.deps.db.query('SELECT did, display_name, is_org_admin, joined_at FROM app.members ORDER BY joined_at, rowid');
     return { members: r.rows.map((m) => ({ did: m.did, displayName: m.display_name, isOrgAdmin: m.is_org_admin, joinedAt: m.joined_at })) };
   }
 }

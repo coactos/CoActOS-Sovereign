@@ -18,6 +18,7 @@ Dated decisions, newest first. Supersedes the "Decisions Confirmed" section of t
 | D-10 | GroupSpace requires a **CoActOS server + a utility server (VTN hub)**; PersonalSpace needs no server. | Trust hub is required for org trust. |
 | D-11 | Top-level UI = **Profile · Connections · Lobby**; the collaboration tooling moves inside a Space. | Simplification + the personal/social split. |
 | D-12 | Bespoke device↔instance **trust** plumbing is retired in favor of stack flows (TSP). | See `docs/s3-trust-flow-mapping.md`. |
+| D-13 | The **server app DB is SQLite** too — a pg-compatible shim over `node:sqlite`; Postgres is legacy (`COACTOS_DB=postgres`). | One engine everywhere (plan §6); the server suite no longer needs Docker. |
 
 ## Earlier (carried forward from `docs/updates-plan-2026-11-06.md`)
 

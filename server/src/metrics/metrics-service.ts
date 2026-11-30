@@ -85,21 +85,21 @@ export class MetricsService {
     const inScope = (alias: string) => `($3::text IS NULL OR ${alias}.circle_id = $3)`;
     const q = async (sql: string) => (await this.#db.query(sql, [start, end, circleId])).rows[0];
     const [d, o, v, t, mt, a, people] = await Promise.all([
-      q(`SELECT count(*) FILTER (WHERE d.started_at >= $1 AND d.started_at < $2)::int AS started,
-                count(*) FILTER (WHERE d.status = 'completed' AND d.completed_at >= $1 AND d.completed_at < $2)::int AS completed,
-                avg(extract(epoch FROM d.completed_at - d.started_at) / 3600)
-                  FILTER (WHERE d.status = 'completed' AND d.completed_at >= $1 AND d.completed_at < $2 AND d.started_at IS NOT NULL) AS hours
+      q(`SELECT count(CASE WHEN d.started_at >= $1 AND d.started_at < $2 THEN 1 END)::int AS started,
+                count(CASE WHEN d.status = 'completed' AND d.completed_at >= $1 AND d.completed_at < $2 THEN 1 END)::int AS completed,
+                avg(CASE WHEN d.status = 'completed' AND d.completed_at >= $1 AND d.completed_at < $2 AND d.started_at IS NOT NULL
+                         THEN extract(epoch FROM d.completed_at - d.started_at) / 3600 END) AS hours
            FROM app.decisions d WHERE ${inScope('d')}`),
-      q(`SELECT count(*) FILTER (WHERE o.created_at >= $1 AND o.created_at < $2)::int AS raised,
-                count(*) FILTER (WHERE o.status = 'resolved' AND o.resolved_at >= $1 AND o.resolved_at < $2)::int AS resolved
+      q(`SELECT count(CASE WHEN o.created_at >= $1 AND o.created_at < $2 THEN 1 END)::int AS raised,
+                count(CASE WHEN o.status = 'resolved' AND o.resolved_at >= $1 AND o.resolved_at < $2 THEN 1 END)::int AS resolved
            FROM app.decision_objections o JOIN app.decisions d ON d.id = o.decision_id WHERE ${inScope('d')}`),
-      q(`SELECT count(*) FILTER (WHERE v.created_at >= $1 AND v.created_at < $2 AND v.status <> 'cancelled')::int AS held,
-                avg((SELECT count(*) FROM app.vote_responses r WHERE r.vote_id = v.id)::float
-                    / nullif((SELECT count(*) FROM app.vote_voters x WHERE x.vote_id = v.id), 0))
-                  FILTER (WHERE v.status <> 'cancelled' AND v.status <> 'open' AND v.closed_at >= $1 AND v.closed_at < $2) AS turnout
+      q(`SELECT count(CASE WHEN v.created_at >= $1 AND v.created_at < $2 AND v.status <> 'cancelled' THEN 1 END)::int AS held,
+                avg(CASE WHEN v.status <> 'cancelled' AND v.status <> 'open' AND v.closed_at >= $1 AND v.closed_at < $2
+                         THEN (SELECT count(*) FROM app.vote_responses r WHERE r.vote_id = v.id)::float
+                              / nullif((SELECT count(*) FROM app.vote_voters x WHERE x.vote_id = v.id), 0) END) AS turnout
            FROM app.votes v WHERE ${inScope('v')}`),
-      q(`SELECT count(*) FILTER (WHERE t.created_at >= $1 AND t.created_at < $2)::int AS raised,
-                count(*) FILTER (WHERE t.status = 'resolved' AND t.resolved_at >= $1 AND t.resolved_at < $2)::int AS resolved
+      q(`SELECT count(CASE WHEN t.created_at >= $1 AND t.created_at < $2 THEN 1 END)::int AS raised,
+                count(CASE WHEN t.status = 'resolved' AND t.resolved_at >= $1 AND t.resolved_at < $2 THEN 1 END)::int AS resolved
            FROM app.tensions t WHERE t.visibility = 'group' AND ${inScope('t')}`),
       q(`SELECT count(*)::int AS held,
                 avg(cardinality(s.attendance)::float / nullif((SELECT count(*) FROM app.meeting_participants p WHERE p.meeting_id = s.meeting_id), 0)) AS attendance
@@ -116,7 +116,7 @@ export class MetricsService {
              WHERE o.created_at >= $1 AND o.created_at < $2 AND ${inScope('d')}
             UNION SELECT r.identity_uuid FROM app.vote_responses r JOIN app.votes v ON v.id = r.vote_id
              WHERE r.submitted_at >= $1 AND r.submitted_at < $2 AND ${inScope('v')}
-            UNION SELECT unnest(s.attendance) FROM app.meeting_sessions s JOIN app.meetings m ON m.id = s.meeting_id
+            UNION SELECT je.value FROM app.meeting_sessions s JOIN app.meetings m ON m.id = s.meeting_id, json_each(s.attendance) je
              WHERE s.status = 'completed' AND s.ended_at >= $1 AND s.ended_at < $2 AND ${inScope('m')}
           ) x`),
     ]);

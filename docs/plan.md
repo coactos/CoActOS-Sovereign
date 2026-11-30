@@ -89,7 +89,7 @@ Placement — **one app DB per Space**:
 | **PersonalSpace** | personal | device only (agent) | personal app data + **assets** + profile presentation prefs (pointers to stack-owned profiles/claims) |
 | **GroupSpace** | group | server-authoritative (CoActOS server); device replica of the user-relevant subset | group tooling data + **shared assets** |
 
-- **SQLite everywhere** for app data: `node:sqlite` on the device (inside the agent); a SQLite file per Space on the server. **Postgres is dropped.** The bundled Postgres was only ever the *app* DB, never the stack's; the stack/hub store is separate (upstream uses Yugabyte). Server migrations port from Postgres SQL to SQLite.
+- **SQLite everywhere** for app data, device *and* server: `node:sqlite` inside the device agent, and on the server behind a **pg-compatible shim** (`server/src/db/sqlite.ts`) — SQLite by default (docs/plan.md), Postgres only as a legacy opt-in (`COACTOS_DB=postgres`). The stack/hub store is separate (upstream uses Yugabyte).
 - Stack-owned facts are **never** duplicated into the app DB — only referenced.
 
 ## 7. Asset model
@@ -145,7 +145,7 @@ An **asset = content + an identity attestation + sharing/permission metadata.**
 | **P0 · Docs** | This plan + `docs/decisions.md`; supersede the stale docs. **(done)** |
 | **P1 · Stack alignment (A0)** | ✅ Done 2026-11-29 — vendored `src/` (schema 15) deleted; `vta-core`/`client-core`/server + all tests repointed to `@p2p-trust-stack` 0.2.0 (schema 24, device migrations regenerated); `check:portability` walks the package's shipped `src/`; root deps pruned. |
 | **P2 · Runtime** | ✅ Done 2026-11-29 — the Capacitor shell is the device app; the native Expo build is retired (no native scripts/EAS/native onboarding screens); `mobile/` is the UI source, built as a web export for the shell + browser. PersonalSpace → P3. |
-| **P3 · Data model** | **P3a ✅ Done 2026-11-29** — the device app data layer (`app-core`): the PersonalSpace SQLite app DB in the agent + the **asset registry** (content ref + attestation ref + revocable permissions), driven over `app.*` bridge ops. **P3b pending** — the server Postgres→SQLite port (see §13). |
+| **P3 · Data model** | ✅ Done 2026-11-29 — **P3a:** the device PersonalSpace app DB + asset registry (`app-core`). **P3b:** the server app DB is **SQLite** (a pg-compatible shim over `node:sqlite`); the whole server suite runs without Postgres. |
 | **P4 · Profile** | Identity, agent name(s), profile/RCard claims, default public profile; PersonalSpace assets. |
 | **P5 · Connections** | VRC create/manage (QR / OOBI); direct vs via-Space; retire the bespoke ceremony. |
 | **P6 · Lobby & Spaces** | Space = VTC (obscured); create / join / invite / public directory; relocate the group tooling; Personal↔Group asset sharing. |
@@ -164,7 +164,7 @@ An **asset = content + an identity attestation + sharing/permission metadata.**
 7. **Long-term UI tech** — Expo web export vs plain-web (React + Vite).
 8. **Verification of external assets** — dependence on the hub's DID resolver.
 9. **Personal asset attestation** — P3a stores the attestation *reference* on the asset; producing the VSC for a personal (non-org) asset — a self-issued signature credential — is still to design.
-10. **Server app DB (P3b)** — port the 17 Postgres migrations + ~24 services to SQLite, or revisit whether the hosted instance keeps Postgres (device stays SQLite either way).
+10. ~~Server app DB (P3b)~~ — **done (2026-11-29)**: the server app DB is SQLite; the pg path is legacy. Remaining follow-up: `deploy/` still ships a Postgres service — drop it in **P9**.
 
 ## 14. References
 

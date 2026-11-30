@@ -21,7 +21,7 @@ import {
   POSITIONS, TEMPLATE_BY_TYPE, isDecisionType,
   type DecisionType, type Position, type PositionKind,
 } from '@coactos/client-core/decisions';
-import type { Db } from '../db/pg.js';
+import type { Db, DbClient } from '../db/pg.js';
 import { IdentityError } from '../identity/member-identity.js';
 import type { AuthedMember } from '../identity/member-service.js';
 import type { GovernanceService } from '../governance/governance-service.js';
@@ -606,7 +606,7 @@ export class DecisionService {
     return r.rows.map((x) => x.identity_uuid);
   }
 
-  async #tx(fn: (c: pg.PoolClient) => Promise<void>) {
+  async #tx(fn: (c: DbClient) => Promise<void>) {
     const c = await this.#db.connect();
     try {
       await c.query('BEGIN');

@@ -366,7 +366,7 @@ test('governance metrics: this period live, earlier periods kept as snapshots', 
   // Closed periods were stored once and are read back as they were.
   const snaps = (await inst.env.db.query("SELECT count(*)::int AS n FROM app.metric_snapshots WHERE scope = $1 AND period = 'month'", [kitchen])).rows[0].n;
   assert.equal(snaps, 5);
-  await inst.env.db.query("UPDATE app.metric_snapshots SET data = jsonb_set(data, '{decisionsStarted}', '42') WHERE scope = $1 AND period = 'month'", [kitchen]);
+  await inst.env.db.query("UPDATE app.metric_snapshots SET data = json_set(data, '$.decisionsStarted', 42) WHERE scope = $1 AND period = 'month'", [kitchen]);
   assert.equal((await api().metrics(await tok(alan), { circleId: kitchen })).periods[1].metrics.decisionsStarted, 42);
   await rejectsWith(api().metrics(await tok(alan), { period: 'week' as never }), 400);
 });

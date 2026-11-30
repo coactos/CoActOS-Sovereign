@@ -38,7 +38,7 @@ CREATE TABLE app.agreement_versions (
   published_by   text        REFERENCES app.members (identity_uuid),
   published_at   timestamptz,
   -- Who had to ratify it: the signer set when it was published (leavers drop off).
-  ratifiers      text[]      NOT NULL DEFAULT '{}',
+  ratifiers          jsonb       NOT NULL DEFAULT '[]',
   ratified_at    timestamptz,
   created_at     timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (agreement_id, version)

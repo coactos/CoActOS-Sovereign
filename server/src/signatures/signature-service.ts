@@ -18,7 +18,7 @@ import {
   type DtgCredentialVc, type SignatureIntent,
 } from '@coactos/vta-core';
 import { CONTEXT_ID } from '@coactos/client-core/protocol';
-import type { Db } from '../db/pg.js';
+import type { Db, DbClient } from '../db/pg.js';
 import type { TrustDb } from '../trust/trust-db.js';
 import * as identitiesRepo from '@p2p-trust-stack/core/db/repositories/identities-repo.js';
 import * as membershipsRepo from '@p2p-trust-stack/core/db/repositories/memberships-repo.js';
@@ -79,7 +79,7 @@ export async function signingCommunity(db: Db, identityUuid: string, circleId: s
 
 type SignedHandler = (c: { id: string; subjectId: string; complete: boolean }, signer: { identityUuid: string; intent: SignatureIntent }) => Promise<void>;
 
-type Q = { query: pg.Pool['query'] } | pg.PoolClient;
+type Q = { query: Db['query'] } | DbClient;
 
 export class SignatureService {
   readonly #db: Db;

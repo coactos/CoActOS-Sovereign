@@ -19,7 +19,7 @@ CREATE INDEX link_sessions_expires_idx ON app.link_sessions (expires_at);
 CREATE TABLE app.linked_devices (
   id              text        PRIMARY KEY,
   identity_uuid   text        NOT NULL REFERENCES app.members (identity_uuid) ON DELETE CASCADE,
-  public_key      bytea       NOT NULL UNIQUE,
+  public_key      bytea       NOT NULL,
   label           text        NOT NULL,
   -- The phone's approval: the exact statement and its context-key signature.
   approval        jsonb       NOT NULL,

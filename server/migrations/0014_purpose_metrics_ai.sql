@@ -7,7 +7,7 @@ CREATE TABLE app.purpose_versions (
   mission        text        NOT NULL DEFAULT '',
   vision         text        NOT NULL DEFAULT '',
   purpose_values jsonb       NOT NULL DEFAULT '[]',  -- [{ name, description }]
-  keywords       text[]      NOT NULL DEFAULT '{}',
+  keywords           jsonb       NOT NULL DEFAULT '[]',
   changed_by     text        NOT NULL REFERENCES app.members (identity_uuid),
   change_reason  text        NOT NULL DEFAULT '',
   decision_id    text        REFERENCES app.decisions (id),

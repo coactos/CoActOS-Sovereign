@@ -11,7 +11,7 @@
 import { loadConfig, trustDbPath } from './config.js';
 import { destroySetupCode, initSecrets, readOptionalSecret, readSecret } from './secrets.js';
 import { backfillOrgCredentials } from './trust/membership-credentials.js';
-import { createPool, databaseUrl, migrate, waitForDatabase } from './db/pg.js';
+import { createDatabase, migrate, waitForDatabase } from './db/index.js';
 import { openTrustDb } from './trust/trust-db.js';
 import { buildApp } from './app.js';
 
@@ -35,9 +35,9 @@ async function main(command: string): Promise<void> {
   }
 
   const config = loadConfig();
-  const db = createPool(databaseUrl(config));
-  await waitForDatabase(db);
-  const applied = await migrate(db);
+  const db = createDatabase(config);
+  await waitForDatabase(db, config);
+  const applied = await migrate(db, config);
   if (applied.length) console.log(`[app-db] applied ${applied.join(', ')}`);
 
   const trust = await openTrustDb(trustDbPath(config));

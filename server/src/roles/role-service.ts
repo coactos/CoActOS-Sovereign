@@ -107,7 +107,7 @@ export class RoleService {
     const interests = await this.#db.query(
       `SELECT i.id, i.status, i.message, i.response, i.created_at, m.did, m.display_name
          FROM app.role_interests i JOIN app.members m USING (identity_uuid)
-        WHERE i.role_id = $1 ORDER BY i.created_at DESC`, [id],
+        WHERE i.role_id = $1 ORDER BY i.created_at DESC, i.rowid DESC`, [id],
     );
     const ceremonies = new Map(await Promise.all(assignments.rows.filter((a) => a.ceremony_id)
       .map(async (a) => [a.ceremony_id as string, await this.#sig.view(a.ceremony_id)] as const)));

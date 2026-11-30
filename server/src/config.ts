@@ -16,6 +16,10 @@ export interface Config {
   port: number;
   /** Instance data directory (the `appdata` volume): trust DB lives here. */
   dataDir: string;
+  /** App DB engine: `sqlite` (default) or `postgres` (legacy). */
+  dbKind: 'sqlite' | 'postgres';
+  /** The SQLite app DB file (when `dbKind` is sqlite). */
+  databaseFile: string;
   /** Generated secrets (the `secrets` volume). */
   secretsDir: string;
   /** Full Postgres URL; when unset it is built from PG* settings + the generated password. */
@@ -54,6 +58,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     host: env.HOST ?? '0.0.0.0',
     port: Number(env.PORT ?? 3000),
     dataDir,
+    dbKind: (env.COACTOS_DB?.trim().toLowerCase() === 'postgres' ? 'postgres' : 'sqlite'),
+    databaseFile: env.COACTOS_DB_FILE?.trim() || join(dataDir, 'app.sqlite'),
     secretsDir: resolve(env.COACTOS_SECRETS_DIR ?? '/secrets'),
     databaseUrl: env.DATABASE_URL?.trim() || undefined,
     webDir: resolve(env.COACTOS_WEB_DIR ?? '/app/web'),

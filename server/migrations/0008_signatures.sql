@@ -8,7 +8,7 @@
 CREATE TABLE app.signature_ceremonies (
   id              text        PRIMARY KEY,
   artifact_type   text        NOT NULL,              -- role-assignment | (agreement | decision-record, later)
-  artifact_id     text        NOT NULL UNIQUE,       -- urn:coactos:<org VTN>:<type>:<id>
+  artifact_id     text        NOT NULL,                -- urn:coactos:<org VTN>:<type>:<id>
   artifact        jsonb       NOT NULL,              -- exactly what signers see and sign
   artifact_digest text        NOT NULL,
   subject_id      text        NOT NULL,              -- the app record it belongs to (e.g. role_assignments.id)

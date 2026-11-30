@@ -21,7 +21,7 @@ import {
   AGENDA_KINDS, expandOccurrences, isAgendaKind, isMeetingKind, isTimeZone, validateRecurrence,
   type Occurrence, type Recurrence, type Rsvp,
 } from '@coactos/client-core/meetings';
-import type { Db } from '../db/pg.js';
+import type { Db, DbClient } from '../db/pg.js';
 import { IdentityError } from '../identity/member-identity.js';
 import type { AuthedMember } from '../identity/member-service.js';
 import type { GovernanceService } from '../governance/governance-service.js';
@@ -660,7 +660,7 @@ export class MeetingService {
       + (withTime ? ` (${tz})` : '');
   }
 
-  async #tx(fn: (c: pg.PoolClient) => Promise<void>) {
+  async #tx(fn: (c: DbClient) => Promise<void>) {
     const c = await this.#db.connect();
     try {
       await c.query('BEGIN');
