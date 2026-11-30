@@ -247,16 +247,21 @@ export class SpaceDirectoryService {
   /** A Space's petitions: its members see the open ones; a petitioner sees their own. */
   async petitions(m: AuthedMember, circleId: string) {
     await this.#space(circleId);
-    const youAreAMember = await this.#isMember(circleId, m.identityUuid);
+    const membership = await this.#membership(circleId, m.identityUuid);
     const rows = (await this.#db.query(
-      youAreAMember
+      membership
         ? `SELECT ${PETITION_COLUMNS} FROM app.space_petitions WHERE circle_id = $1 AND status = 'pending' ORDER BY created_at`
         : `SELECT ${PETITION_COLUMNS} FROM app.space_petitions WHERE circle_id = $1 AND requester_uuid = $2 ORDER BY created_at DESC`,
-      youAreAMember ? [circleId] : [circleId, m.identityUuid],
+      membership ? [circleId] : [circleId, m.identityUuid],
     )).rows as PetitionRow[];
     const petitions: PetitionView[] = [];
     for (const r of rows) petitions.push(await this.petitionView(r.id));
-    return { circleId, youAreAMember, petitions };
+    return {
+      circleId,
+      youAreAMember: Boolean(membership),
+      youAreAnAdmin: membership?.is_admin === 1,
+      petitions,
+    };
   }
 
   /**
@@ -357,6 +362,13 @@ export class SpaceDirectoryService {
     return Boolean((await this.#db.query(
       'SELECT 1 FROM app.circle_members WHERE circle_id = $1 AND identity_uuid = $2', [circleId, identityUuid],
     )).rowCount);
+  }
+
+  /** This member's row in that Space (undefined when they are not in it). */
+  async #membership(circleId: string, identityUuid: string): Promise<{ is_admin: number } | undefined> {
+    return (await this.#db.query(
+      'SELECT is_admin FROM app.circle_members WHERE circle_id = $1 AND identity_uuid = $2', [circleId, identityUuid],
+    )).rows[0] as { is_admin: number } | undefined;
   }
 
   async #displayName(identityUuid: string): Promise<string> {

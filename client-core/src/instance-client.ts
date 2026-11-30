@@ -662,7 +662,7 @@ export class InstanceClient {
 
   /** A Space's petitions: its members see the open ones; a petitioner sees their own. */
   spacePetitions(token: string, circleId: string) {
-    return this.#call<{ circleId: string; youAreAMember: boolean; petitions: Petition[] }>(
+    return this.#call<{ circleId: string; youAreAMember: boolean; youAreAnAdmin: boolean; petitions: Petition[] }>(
       'GET', `/api/v1/spaces/${encodeURIComponent(circleId)}/petitions`, { token });
   }
 

@@ -106,11 +106,12 @@ test('a Space that binds the join rule takes petitions: endorsements to the bar 
   assert.deepEqual([petition.status, petition.threshold, petition.requesterName], ['pending', 2, 'Bob']);
   assert.deepEqual(petition.endorsements, []);
   await assert.rejects(bob.client.petitionToJoin(inst.url, space.id), (e) => status(e) === 409, 'one open petition at a time');
-  assert.equal((await api().spacePetitions(await tok(bob), space.id)).youAreAMember, false, 'a petitioner is not a member');
+  const asPetitioner = await api().spacePetitions(await tok(bob), space.id);
+  assert.deepEqual([asPetitioner.youAreAMember, asPetitioner.youAreAnAdmin], [false, false], 'a petitioner is not a member');
 
   // Members see it; a petitioner cannot endorse their own; an unknown petition is a 404.
   const asMember = await api().spacePetitions(await tok(grace), space.id);
-  assert.deepEqual([asMember.youAreAMember, asMember.petitions.map((p) => p.id)], [true, [petition.id]]);
+  assert.deepEqual([asMember.youAreAMember, asMember.youAreAnAdmin, asMember.petitions.map((p) => p.id)], [true, false, [petition.id]]);
   await assert.rejects(bob.client.endorsePetition(inst.url, petition.id), (e) => status(e) === 403);
   await assert.rejects(mara.client.endorsePetition(inst.url, 'no-such-petition'), (e) => status(e) === 404);
 

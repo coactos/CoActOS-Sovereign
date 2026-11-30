@@ -6,7 +6,7 @@
 import { useCallback, useState } from 'react';
 import { Text, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
-import type { CircleSummary } from '@coactos/client-core';
+import type { CircleSummary, Petition } from '@coactos/client-core';
 import { Body, Button, Card, ErrorText, Field, Screen, SectionTitle, shortDid, useTheme } from '../ui';
 import { TopTabs } from '../tabs';
 import { spaces, petitions, type GovernanceProposal, type Invitation, type JoinRequest, type Space } from '../spaces';
@@ -26,6 +26,11 @@ export default function Lobby() {
   const [peers, setPeers] = useState<Relationship[]>([]);
   const [myDid, setMyDid] = useState<string | null>(null);
   const [requests, setRequests] = useState<Record<string, JoinRequest[]>>({});
+  /**
+   * The Spaces whose organization this device is signed into: for those, the instance is
+   * canonical for petitions (P10/D-30) — the bar comes from the Space's own governance.
+   */
+  const [hosted, setHosted] = useState<Record<string, { instance: string; mode: 'petition' | 'invitation'; minApprovals: number | null; petitions: Petition[] }>>({});
   const [proposals, setProposals] = useState<GovernanceProposal[]>([]);
   const [inviteTarget, setInviteTarget] = useState<Space | null>(null);
   const [inviteOobi, setInviteOobi] = useState<string | null>(null);
@@ -91,6 +96,33 @@ export default function Lobby() {
         for (const sp of list) req[sp.uuid] = await petitions.list(sp.uuid);
         setRequests(req);
         await loadOrgs();
+        // The server's view of the same Spaces: canonical petitions, and the Space's own bar.
+        const onServer: typeof hosted = {};
+        if (inDeviceShell()) {
+          const { shellClient, instances } = await import('../shell-client');
+          for (const o of instances.list()) {
+            try {
+              const c = shellClient();
+              const token = await c.accessToken(o.url);
+              const { circles } = await c.client(o.url).circles(token);
+              for (const circle of circles.filter((x) => x.formality === 'formal' && !x.archived)) {
+                const twin = list.find((s) => Boolean(s.did) && s.did === circle.vtcDid);
+                if (!twin) continue;
+                const [entry, view] = await Promise.all([
+                  c.client(o.url).spaceListing(circle.id).catch(() => null),
+                  c.client(o.url).spacePetitions(token, circle.id),
+                ]);
+                onServer[twin.uuid] = {
+                  instance: o.url,
+                  mode: entry?.join.mode ?? 'invitation',
+                  minApprovals: entry?.join.minApprovals ?? null,
+                  petitions: view.petitions.filter((p) => p.status === 'pending'),
+                };
+              }
+            } catch { /* an organization we cannot reach simply has no server view */ }
+          }
+        }
+        setHosted(onServer);
       } catch (e) { setError((e as Error).message); }
     })();
   }, [loadOrgs]);
@@ -141,22 +173,61 @@ export default function Lobby() {
   };
 
   /**
-   * Endorse a petition. How many endorsements are enough is the **Space's** rule,
-   * and the app cannot yet read it — so the endorsement is recorded and the Space
-   * decides (D-16).
+   * A petition row as the Lobby shows it: from the **Space's own server** when this
+   * device is signed into the organization hosting that Space (canonical, and its bar is
+   * the Space's rule), otherwise this device's mirror of it.
    */
-  const endorseJoin = async (r: JoinRequest) => {
-    if (!myDid) { setError('Your identity is not available yet.'); return; }
-    setBusy(true); setError(null);
+  const petitionRows = (s: Space) => {
+    const srv = hosted[s.uuid];
+    if (srv) {
+      return srv.petitions.map((p) => ({
+        id: p.id, name: p.requesterName || shortDid(p.requesterDid), message: p.message,
+        count: p.endorsements.length, threshold: p.threshold as number | null, onServer: true,
+      }));
+    }
+    return (requests[s.uuid] ?? []).map((r) => ({
+      id: r.uuid, name: r.requesterName ?? shortDid(r.requesterDid), message: r.message ?? '',
+      count: r.endorsements, threshold: null as number | null, onServer: false,
+    }));
+  };
+
+  /**
+   * Endorse a petition. On the Space's server the bar is the **Space's own rule**, read
+   * from its governance, and reaching it admits the person through their membership
+   * credential (D-30). A Space that exists only on this device keeps the app-only mirror,
+   * where the Space still decides (D-16).
+   */
+  const endorseJoin = async (s: Space, row: { id: string; name: string }) => {
+    setBusy(true); setError(null); setMessage(null);
     try {
-      const updated = await petitions.endorse(r.uuid, myDid);
-      setMessage(`${updated.endorsements} endorsement(s) recorded — whether that is enough is the Space's rule, not ours.`);
+      const srv = hosted[s.uuid];
+      if (srv) {
+        const { shellClient } = await import('../shell-client');
+        const out = await shellClient().engine().endorsePetition(srv.instance, row.id);
+        setMessage(out.admitted
+          ? `That was the last endorsement the Space needed, so it admitted ${row.name} — with its membership credential.`
+          : `${out.endorsements.length} of ${out.threshold} endorsements so far. The Space's own rule sets that number.`);
+        reload();
+        return;
+      }
+      if (!myDid) { setError('Your identity is not available yet.'); return; }
+      const updated = await petitions.endorse(row.id, myDid);
+      setMessage(`${updated.endorsements} endorsement(s) recorded on this device — the Space holds the canonical petition and decides it.`);
       reload();
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   };
-  const declineJoin = async (r: JoinRequest) => {
-    setBusy(true); setError(null);
-    try { await petitions.decline(r.uuid); reload(); } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
+  const declineJoin = async (s: Space, row: { id: string }) => {
+    setBusy(true); setError(null); setMessage(null);
+    try {
+      const srv = hosted[s.uuid];
+      if (srv) {
+        const { shellClient } = await import('../shell-client');
+        await shellClient().engine().declinePetition(srv.instance, row.id);
+      } else {
+        await petitions.decline(row.id);
+      }
+      reload();
+    } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   };
   /** Co-sign a pending change to a Space's rules (its governance). */
   const coSign = async (p: GovernanceProposal) => {
@@ -254,21 +325,22 @@ export default function Lobby() {
             </View>
           ) : null}
 
-          {(requests[s.uuid] ?? []).length > 0 ? (
+          {petitionRows(s).length > 0 ? (
             <View style={{ marginTop: 12 }}>
               <Body muted>
-                Petitions to join, with the endorsements so far. Whether this Space takes petitions, and how many
-                endorsements are enough, is set by the Space's own governance — not by your device.
+                {hosted[s.uuid]
+                  ? `Petitions to join, recorded on this Space's own server. How many endorsements are enough is the Space's own rule${hosted[s.uuid].minApprovals ? ` (${hosted[s.uuid].minApprovals})` : ''}, and reaching it admits the person.`
+                  : 'Petitions to join, mirrored on this device. The Space holds the canonical petition and decides it.'}
               </Body>
-              {(requests[s.uuid] ?? []).map((r) => (
-                <View key={r.uuid} style={{ marginTop: 8 }}>
-                  <Text style={{ color: t.fg }}>{r.requesterName ?? r.requesterDid}</Text>
+              {petitionRows(s).map((r) => (
+                <View key={r.id} style={{ marginTop: 8 }}>
+                  <Text style={{ color: t.fg }}>{r.name}</Text>
                   <Text style={{ color: t.muted, fontSize: 12 }}>
-                    {r.endorsements} endorsement(s){r.message ? ` · “${r.message}”` : ''}
+                    {r.count} endorsement(s){r.threshold ? ` of ${r.threshold}` : ''}{r.message ? ` · “${r.message}”` : ''}
                   </Text>
                   <View style={{ flexDirection: 'row', gap: 16, marginTop: 6 }}>
-                    <Button label="Endorse" kind="secondary" onPress={() => endorseJoin(r)} busy={busy} />
-                    <Button label="Decline" kind="link" onPress={() => declineJoin(r)} />
+                    <Button label="Endorse" kind="secondary" onPress={() => endorseJoin(s, r)} busy={busy} />
+                    <Button label="Decline" kind="link" onPress={() => declineJoin(s, r)} />
                   </View>
                 </View>
               ))}

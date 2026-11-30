@@ -10,7 +10,7 @@
 import { useCallback, useState } from 'react';
 import { Text, View } from 'react-native';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
-import type { CircleDetail, CommunityPolicy } from '@coactos/client-core';
+import type { CircleDetail, CommunityPolicy, Petition, SpaceListing } from '@coactos/client-core';
 import { Body, Button, Card, ErrorText, Field, Screen, SectionTitle, shortDid, useTheme } from '../../ui';
 import { spaces, type Space, type SpaceDetail } from '../../spaces';
 import { inDeviceShell } from '../../device-bridge';
@@ -41,6 +41,14 @@ export default function SpaceScreen() {
   const [circleDetail, setCircleDetail] = useState<CircleDetail | null>(null);
   const [policy, setPolicy] = useState<CommunityPolicy | null>(null);
   const [claimType, setClaimType] = useState('');
+  // The directory side of this Space (P10): its listing, the petitions, and what I may do about them.
+  const [listing, setListing] = useState<SpaceListing | null>(null);
+  const [access, setAccess] = useState<{ member: boolean; admin: boolean } | null>(null);
+  const [open, setOpen] = useState<Petition[]>([]);
+  const [title, setTitle] = useState('');
+  const [purpose, setPurpose] = useState('');
+  const [joinMessage, setJoinMessage] = useState('');
+  const [note, setNote] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -57,6 +65,12 @@ export default function SpaceScreen() {
           const detail = await c.client(org).circle(token, circle);
           setCircleDetail(detail);
           if (detail.circle.vtcDid) setPolicy(await c.client(org).communityPolicy(token, detail.circle.vtcDid));
+          // The directory half: the listing anyone can read, and the petitions I may act on.
+          const api = c.client(org);
+          setListing(await api.spaceListing(circle).catch(() => null));
+          const view = await api.spacePetitions(token, circle);
+          setAccess({ member: view.youAreAMember, admin: view.youAreAnAdmin });
+          setOpen(view.petitions.filter((p) => p.status === 'pending'));
         }
       } catch (e) { setError((e as Error).message); }
     })();
@@ -89,9 +103,74 @@ export default function SpaceScreen() {
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   };
 
+  // ── the directory side (P10): what this Space publishes, and who may act on it ──
+
+  type Shell = import('../../shell-client').ShellClient;
+
+  /** The Space's own server, when this device is signed in to the organization hosting it. */
+  const spaceHost = async (): Promise<{ c: Shell; org: string; circle: string } | null> => {
+    if (!org || !circle || !inDeviceShell()) return null;
+    const { shellClient } = await import('../../shell-client');
+    return { c: shellClient(), org, circle };
+  };
+
+  /** Run one directory action on that server, then reload what it changed. */
+  const act = async (fn: (h: { c: Shell; org: string; circle: string }) => Promise<string | void>) => {
+    setBusy(true); setError(null); setNote(null);
+    try {
+      const h = await spaceHost();
+      if (!h) { setError('This Space is not hosted by an organization this device is signed in to.'); return; }
+      const said = await fn(h);
+      if (said) setNote(said);
+      reload();
+    } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
+  };
+
+  /** Publish the listing. An admin act, signed on this device — the Space signs the listing itself. */
+  const publish = () => act(async ({ c, org: o, circle: id }) => {
+    setListing(await c.engine().listSpace(o, id, {
+      ...(title.trim() ? { title: title.trim() } : {}),
+      ...(purpose.trim() ? { purpose: purpose.trim() } : {}),
+    }));
+    return `Listed at ${o.replace(/\/+$/, '')}/s/${id}. Anyone can check it: the Space signed the listing itself.`;
+  });
+
+  const withdrawListing = () => act(async ({ c, org: o, circle: id }) => {
+    await c.engine().unlistSpace(o, id);
+    setListing(null);
+    return 'The listing is withdrawn — this Space is no longer discoverable.';
+  });
+
+  const askToJoin = () => act(async ({ c, org: o, circle: id }) => {
+    await c.engine().petitionToJoin(o, id, joinMessage.trim() || undefined);
+    setJoinMessage('');
+    return 'Your petition is with the Space. Its members decide; enough endorsements admit you.';
+  });
+
+  const withdrawPetition = (p: Petition) => act(async ({ c, org: o }) => {
+    await c.engine().withdrawPetition(o, p.id);
+    return 'Petition withdrawn.';
+  });
+
+  const endorsePetition = (p: Petition) => act(async ({ c, org: o }) => {
+    const out = await c.engine().endorsePetition(o, p.id);
+    return out.admitted
+      ? `That was the last endorsement this Space needed, so it admitted ${p.requesterName || 'the petitioner'}.`
+      : `${out.endorsements.length} of ${out.threshold} endorsements so far.`;
+  });
+
+  const declinePetition = (p: Petition) => act(async ({ c, org: o }) => {
+    await c.engine().declinePetition(o, p.id);
+    return 'Petition declined.';
+  });
+
+  /** When I am not in the Space, the only petition I can see is my own. */
+  const myPetition = access && !access.member ? (open[0] ?? null) : null;
+
   return (
     <Screen title={name} onBack={() => router.back()}>
       <ErrorText error={error} />
+      {note ? <Body>{note}</Body> : null}
 
       <Card>
         <Text style={{ color: t.fg, fontSize: 18, fontWeight: '600' }}>{name}</Text>
@@ -213,12 +292,103 @@ export default function SpaceScreen() {
         </Body>
       )}
 
-      <SectionTitle>Invitations &amp; joining</SectionTitle>
-      <Body muted>
-        Inviting people, and deciding the petitions of people who ask to join, happen in the Lobby — that is where your
-        Space list lives.
-      </Body>
-      <Button label="Back to the Lobby" kind="link" onPress={() => router.replace('/spaces')} />
+      <SectionTitle>Directory &amp; joining</SectionTitle>
+      {!access || !listing ? null : (
+        <Card>
+          <Text style={{ color: t.fg, fontWeight: '600' }}>{listing.title}</Text>
+          <Body muted style={{ fontSize: 13 }}>
+            {listing.join.mode === 'petition'
+              ? `Open to petitions: ${listing.join.minApprovals} member${listing.join.minApprovals === 1 ? '' : 's'} of this Space must endorse one. `
+              : 'Invitation only — a member of this Space has to invite you. '}
+            {listing.memberCount} member{listing.memberCount === 1 ? '' : 's'} listed.
+          </Body>
+          <Text selectable style={{ color: t.muted, fontSize: 12 }}>{`${String(org).replace(/\/+$/, '')}/s/${circle}`}</Text>
+          <Body muted style={{ fontSize: 12, marginTop: 6 }}>
+            The Space signed this listing itself, so anyone can check it. The directory is an index, never an authority:
+            it never decides who belongs here.
+          </Body>
+        </Card>
+      )}
+      {access && !listing ? (
+        <Body muted>This Space is not in the directory, so nobody finds it by browsing — only by invitation.</Body>
+      ) : null}
+      {!org || !circle ? (
+        <Body muted>
+          This Space is not hosted by an organization this device is signed in to, so its listing and its petitions
+          cannot be handled here. Inviting people still happens in the Lobby.
+        </Body>
+      ) : null}
+
+      {access?.admin && listing ? (
+        <Card>
+          <Body muted>Update what the directory says — an admin action you sign on this device.</Body>
+          <Field label="Title" value={title} onChangeText={setTitle} placeholder={name} />
+          <Field label="Purpose" value={purpose} onChangeText={setPurpose} multiline placeholder="What this Space is for, in a sentence or two." />
+          <Button label="Update listing" kind="secondary" onPress={publish} busy={busy} />
+          <Button label="Withdraw listing" kind="link" onPress={withdrawListing} busy={busy} />
+        </Card>
+      ) : null}
+      {access?.admin && !listing ? (
+        <Card>
+          <Body muted>
+            List this Space so people can find it. Making it public is your act (signed here); the listing itself is
+            signed by the Space, which is what makes it checkable.
+          </Body>
+          <Field label="Title" value={title} onChangeText={setTitle} placeholder={name} />
+          <Field label="Purpose" value={purpose} onChangeText={setPurpose} multiline placeholder="What this Space is for, in a sentence or two." />
+          <Button label="List this Space" onPress={publish} busy={busy} />
+        </Card>
+      ) : null}
+
+      {access?.member ? (
+        open.length ? (
+          <>
+            <Body muted>
+              People asking to join. Reaching this Space's own bar admits them — you are recording the decision its
+              governance already made, not making a new one.
+            </Body>
+            {open.map((p) => (
+              <Card key={p.id}>
+                <Text style={{ color: t.fg }}>{p.requesterName || shortDid(p.requesterDid)}</Text>
+                <Text style={{ color: t.muted, fontSize: 12 }}>
+                  {p.endorsements.length} of {p.threshold} endorsements{p.message ? ` · “${p.message}”` : ''}
+                </Text>
+                <View style={{ flexDirection: 'row', gap: 16, marginTop: 8 }}>
+                  <Button label="Endorse" kind="secondary" onPress={() => endorsePetition(p)} busy={busy} />
+                  <Button label="Decline" kind="link" onPress={() => declinePetition(p)} />
+                </View>
+              </Card>
+            ))}
+          </>
+        ) : (
+          <Body muted>No petitions are waiting for endorsements.</Body>
+        )
+      ) : null}
+
+      {access && !access.member ? (
+        myPetition ? (
+          <Card>
+            <Text style={{ color: t.fg }}>Your petition is with the Space</Text>
+            <Text style={{ color: t.muted, fontSize: 12 }}>
+              {myPetition.endorsements.length} of {myPetition.threshold} endorsements so far.
+            </Text>
+            <Button label="Withdraw it" kind="link" onPress={() => withdrawPetition(myPetition)} busy={busy} />
+          </Card>
+        ) : listing?.join.mode === 'petition' ? (
+          <Card>
+            <Body muted>
+              Ask to join. You are admitted when enough of the Space's members endorse you — the Space decides, not the
+              directory.
+            </Body>
+            <Field label="A line about you (optional)" value={joinMessage} onChangeText={setJoinMessage} multiline />
+            <Button label="Ask to join" onPress={askToJoin} busy={busy} />
+          </Card>
+        ) : (
+          <Body muted>This Space is invitation only, so there is no petition to file here. Ask a member for an invitation.</Body>
+        )
+      ) : null}
+
+      <Button label="Invitations &amp; the Lobby" kind="link" onPress={() => router.replace('/spaces')} />
     </Screen>
   );
 }
