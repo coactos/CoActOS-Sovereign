@@ -5,8 +5,9 @@
 #   3. docker compose up -d
 #   4. docker compose logs app | grep "Setup code"   →  open https://<domain>/setup
 #
-# Everything else (the database password, session and key secrets) is
-# generated on first start by the `init` service.
+# Everything else (the session and community-key secrets, and the one-time
+# setup code) is generated on first start by the `init` service. The app's own
+# data is SQLite, inside the `appdata` volume — no database service to run.
 
 name: coactos
 
@@ -24,33 +25,11 @@ services:
       - secrets:/secrets
     restart: "no"
 
-  postgres:
-    image: postgres:17
-    environment:
-      POSTGRES_USER: coactos
-      POSTGRES_DB: coactos
-      POSTGRES_PASSWORD_FILE: /secrets/postgres_password
-    volumes:
-      - pgdata:/var/lib/postgresql/data
-      - secrets:/secrets:ro
-    depends_on:
-      init:
-        condition: service_completed_successfully
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U coactos -d coactos"]
-      interval: 5s
-      timeout: 5s
-      retries: 20
-    restart: unless-stopped
-
   app:
     <<: *instance-image
     environment:
       COACTOS_DOMAIN: ${COACTOS_DOMAIN:?Set COACTOS_DOMAIN in .env}
       COACTOS_PUBLIC_URL: ${COACTOS_PUBLIC_URL:-}
-      PGHOST: postgres
-      PGUSER: coactos
-      PGDATABASE: coactos
       # Option A: the org's trust hub (utility server). Unset = standalone.
       # See docs/utility-server-integration.md + deploy/utility-hub/.
       COACTOS_TRUST_HUB_URL: ${COACTOS_TRUST_HUB_URL:-}
@@ -69,8 +48,6 @@ services:
     depends_on:
       init:
         condition: service_completed_successfully
-      postgres:
-        condition: service_healthy
     restart: unless-stopped
 
   caddy:
@@ -89,11 +66,11 @@ services:
       - app
     restart: unless-stopped
 
-# Back up pgdata, appdata and secrets. caddydata holds TLS certificates
-# (re-issued automatically if lost). Chat needs no queue service: the app
-# relays by long polling and keeps history (ciphertext only) in Postgres.
+# Back up appdata (the app SQLite DB and the trust DB) and secrets. caddydata
+# holds TLS certificates (re-issued automatically if lost). Chat needs no queue
+# service: the app relays by long polling and keeps history (ciphertext only) in
+# its own SQLite DB.
 volumes:
-  pgdata:
   appdata:
   secrets:
   caddydata:

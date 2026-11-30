@@ -118,7 +118,7 @@ exist in the authoritative zone" rather than "still propagating":
 **Then check the stack and the certificate:**
 
 ```bash
-docker compose ps                                     # app + postgres healthy, caddy running
+docker compose ps                                     # app healthy, caddy running
 docker compose logs app | grep "Setup code"
 docker compose logs caddy | grep -i -E 'certificate|acme|error'
 curl -sSI https://coactos.example.com/healthz         # expect: HTTP/... 200

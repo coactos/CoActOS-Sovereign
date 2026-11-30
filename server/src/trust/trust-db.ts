@@ -1,6 +1,7 @@
 /**
- * Instance trust DB: SQLite on the `appdata` volume (schema 15) until the
- * lp2ptoip sync moves it into the bundled Postgres (`trust` schema).
+ * Instance trust DB: the **stack's** database for this instance — SQLite on the
+ * `appdata` volume, opened through `@p2p-trust-stack/core`'s `SqliteDataSource`
+ * (the stack's trust schema, 24 as of the pinned 0.2.0).
  *
  * Holds the org VTN and formal-group VTCs (with their keys, encrypted), member
  * VTAs as custody='remote' (public keys + rotation logs only), memberships,

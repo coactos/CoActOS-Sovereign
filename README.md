@@ -139,19 +139,17 @@ To start over from nothing (deletes the development organization, its data
 and secrets; people's identities on simulators are not affected):
 
 ```bash
-docker rm -f coactos-dev-pg && docker volume rm coactos-dev-pg && rm -rf .dev
+rm -rf .dev        # the development instance: app DB, trust DB and secrets
 ```
 
 ## Tests
 
 ```bash
-npm run test:pg-up -w @coactos/server      # a disposable Postgres for the server tests (port 55432)
-npm test                                   # trust stack + vta-core + portability gate + client-core + server
-npm run test:pg-down -w @coactos/server    # stops it — it was started with --rm, so this also deletes it
-npm run typecheck:trust-stack
+npm test -w @coactos/server                 # the server suite runs on SQLite; no Docker needed
+npm test                                   # app-core + vta-core + portability gate + client-core + server
 ```
 
-Keep development data in `coactos-dev-pg` (above), not in the test container.
+Tests use their own temporary SQLite databases and never touch `.dev/`.
 
 The AI assistant also has an opt-in test against real models:
 

@@ -2,15 +2,13 @@
  * Generated instance secrets.
  *
  * The one-shot `init` service writes these to the `secrets` volume before any
- * other service starts, so operators never create or handle them. Postgres
- * reads its password from the same volume.
+ * other service starts, so operators never create or handle them.
  */
 import { randomBytes } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 export const SECRET_NAMES = [
-  'postgres_password',
   'session_secret',
   'community_key_secret',
   'setup_code',
@@ -41,8 +39,8 @@ export function initSecrets(secretsDir: string): SecretName[] {
     const file = join(secretsDir, name);
     if (existsSync(file)) continue;
     writeFileSync(file, generate(name), { mode: 0o644 });
-    // 0644: the Postgres container reads its password as a non-root user.
-    // The volume is mounted only into this stack's own containers.
+    // 0644: the volume is mounted only into this stack's own containers, which
+    // read the files as the unprivileged runtime user.
     chmodSync(file, 0o644);
     created.push(name);
   }

@@ -9,9 +9,9 @@ that owns trust (L1–L4) and composes app views (L5). CoActOS's app service run
         ┌───────────── host ─────────────────────────────────────────────┐
         │  utility-server (hub)            CoActOS instance              │
         │    :8787 REST API   ◄──────────  app :3000 ──► Caddy :443      │
-        │    :8788 DID resolver            (app-only data, Postgres)     │
+        │    :8788 DID resolver            (app-only data, SQLite)      │
         │    :4003 libp2p/TSP                                             │
-        │    YugabyteDB (trust)            Postgres (app data)           │
+        │    YugabyteDB (trust)            SQLite (app data)             │
         └────────────────────────────────────────────────────────────────┘
                         ▲ TSP/libp2p                ▲ TSP/libp2p
                     devices (device-shell)     members' devices
@@ -62,7 +62,7 @@ instead, use its service name — the URL is the only coupling.
 ## Data and licensing
 
 - **Trust** lives in the hub's **YugabyteDB** (serializable txns — name registry, VTC
-  governance, VRC issuance). **App-only** data lives in CoActOS's Postgres; the two
+  governance, VRC issuance). **App-only** data lives in CoActOS's SQLite DB; the two
   reference each other by UUID.
 - The hub is **AGPL-3.0-only**. Operating it is free; if you **modify** it and let
   users interact over a network, §13 requires offering the Corresponding Source

@@ -8,7 +8,7 @@ shell** alongside it. Every block says **where** to run it.
 >
 > | Component | Status |
 > |---|---|
-> | CoActOS instance (`deploy/`: app + Postgres + Caddy) | ✅ Ready |
+> | CoActOS instance (`deploy/`: app + Caddy; SQLite) | ✅ Ready |
 > | CoActOS web UI (browser, `/setup` + `/`) | ✅ Ready — baked into the Docker image |
 > | CoActOS **device app** (`device-shell/`, Capacitor + embedded-Node agent) | 🟡 `app-debug.apk` already built; run it on Android (Part 2) |
 > | Trust **hub** ("utility server", Option A) | 🟡 Runbook ready; **trust-flow wiring in progress** (`docs/s3-trust-flow-mapping.md`) |
@@ -23,7 +23,7 @@ shell** alongside it. Every block says **where** to run it.
 ┌──────────── org host ───────────────────────────────────────────┐
 │  utility-server (hub)            CoActOS instance               │
 │    :8787 REST (private)    ◄──   app :3000 ──► Caddy :443        │
-│    :8788 DID resolver (public)    (Postgres = app-only data)     │
+│    :8788 DID resolver (public)    (SQLite = app-only data)       │
 │    :4003 libp2p/TSP                                                │
 │    (YugabyteDB = trust)                                            │
 └───────────────────────────────────────────────────────────────────┘

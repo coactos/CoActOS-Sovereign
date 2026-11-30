@@ -7,6 +7,8 @@
  *   backup-trust <file>
  *                  write a consistent copy of the instance trust DB (safe while
  *                  the server runs; used by deploy/backup.sh)
+ *   backup-app <file>
+ *                  write a consistent copy of the app SQLite DB, likewise
  */
 import { loadConfig, trustDbPath } from './config.js';
 import { destroySetupCode, initSecrets, readOptionalSecret, readSecret } from './secrets.js';
@@ -31,6 +33,17 @@ async function main(command: string): Promise<void> {
     src.exec(`VACUUM INTO '${dest.replace(/'/g, "''")}'`);
     src.close();
     console.log(`[backup] trust DB copied to ${dest}`);
+    return;
+  }
+
+  if (command === 'backup-app') {
+    const dest = process.argv[3];
+    if (!dest) throw new Error('usage: backup-app <file>');
+    const { DatabaseSync } = await import('node:sqlite');
+    const src = new DatabaseSync(loadConfig().databaseFile, { readOnly: true });
+    src.exec(`VACUUM INTO '${dest.replace(/'/g, "''")}'`);
+    src.close();
+    console.log(`[backup] app DB copied to ${dest}`);
     return;
   }
 

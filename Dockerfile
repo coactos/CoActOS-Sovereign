@@ -4,6 +4,7 @@
 FROM node:24-slim AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
+COPY app-core/package.json app-core/
 COPY vta-core/package.json vta-core/
 COPY client-core/package.json client-core/
 COPY server/package.json server/
@@ -16,14 +17,13 @@ RUN npm ci --omit=dev --workspace=@coactos/server --include-workspace-root \
 FROM node:24-slim AS web
 WORKDIR /app
 COPY package.json package-lock.json ./
+COPY app-core/package.json app-core/
 COPY vta-core/package.json vta-core/
 COPY client-core/package.json client-core/
 COPY server/package.json server/
 COPY mobile/package.json mobile/
 RUN npm ci --workspace=@coactos/mobile --include-workspace-root && npm cache clean --force
 COPY tsconfig.json test-loader.mjs ./
-COPY src ./src
-COPY agent-app ./agent-app
 COPY vta-core ./vta-core
 COPY client-core ./client-core
 COPY mobile ./mobile
@@ -38,8 +38,6 @@ WORKDIR /app
 
 COPY --from=deps /app/node_modules ./node_modules
 COPY package.json tsconfig.json test-loader.mjs ./
-COPY src ./src
-COPY agent-app ./agent-app
 COPY vta-core/package.json ./vta-core/package.json
 COPY vta-core/src ./vta-core/src
 COPY client-core/package.json ./client-core/package.json

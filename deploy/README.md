@@ -30,17 +30,15 @@ per address.
 | Service | Purpose |
 |---|---|
 | `init` | Runs once per start: creates any missing generated secrets, then exits |
-| `app` | The instance server (setup, API, web app, encrypted chat relay) |
-| `postgres` | App database, including chat history as ciphertext (internal network only) |
+| `app` | The instance server (setup, API, web app, encrypted chat relay) — its data is SQLite in `appdata` |
 | `caddy` | HTTPS on 80/443 with automatic certificates; the only service with open ports |
 
 ## Data and backups
 
 | Volume | Holds | Back up? |
 |---|---|---|
-| `pgdata` | App database | Yes |
-| `appdata` | Instance trust DB (the organization's identity, members' public keys, credentials) | Yes |
-| `secrets` | Generated passwords, the session secret and the community-key secret | Yes: without it the organization's keys cannot be decrypted |
+| `appdata` | The app SQLite DB (including chat history as ciphertext) and the instance trust DB (the organization's identity, members' public keys, credentials) | Yes |
+| `secrets` | Generated keys: the session secret, the community-key secret and the one-time setup code | Yes: without it the organization's keys cannot be decrypted |
 | `caddydata`, `caddyconfig` | TLS certificates | Optional (re-issued automatically) |
 
 Back up while the instance runs:
@@ -49,8 +47,9 @@ Back up while the instance runs:
 ./backup.sh                     # → ./backups/<UTC timestamp>/
 ```
 
-It writes `postgres.dump`, `trust.db` (a consistent copy made while the
-server runs), `secrets.tar` and checksums, readable only by you. **The backup
+It writes `app.sqlite`, `trust.db` (both consistent snapshots taken with
+SQLite's `VACUUM INTO` while the server runs), `secrets.tar` and checksums,
+readable only by you. **The backup
 contains the secrets**: whoever holds it can act as the organization. Encrypt
 it and keep it off the server, for example
 `tar c backups/<stamp> | age -r <recipient> > coactos-<stamp>.tar.age`.
