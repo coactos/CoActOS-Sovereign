@@ -1,12 +1,13 @@
 /** The device's PersonalSpace: your own assets, kept on this device (P3a). */
 import { useCallback, useState } from 'react';
 import { Text, View } from 'react-native';
-import { useFocusEffect } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { Body, Button, Card, ErrorText, Field, Screen, SectionTitle, useTheme } from '../ui';
 import { personalSpace, type Asset, type AssetVersion } from '../personal-space';
 
 export default function Personal() {
   const t = useTheme();
+  const router = useRouter();
   const [assets, setAssets] = useState<Asset[]>([]);
   const [summary, setSummary] = useState<{ spaces: number; assets: number; shared: number } | null>(null);
   const [name, setName] = useState('');
@@ -105,7 +106,7 @@ export default function Personal() {
   };
 
   return (
-    <Screen title="PersonalSpace">
+    <Screen title="PersonalSpace" onBack={() => router.replace('/spaces')}>
       <Body muted>Your own space on this device: assets tagged with your identity, kept here — not on any server. You decide what to share.</Body>
       {summary ? <Body muted>{summary.assets} asset{summary.assets === 1 ? '' : 's'} · {summary.shared} shared</Body> : null}
 

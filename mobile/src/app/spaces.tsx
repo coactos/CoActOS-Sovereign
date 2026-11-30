@@ -4,12 +4,12 @@
  * is a VTC inside that organization's VTN.
  */
 import { useCallback, useState } from 'react';
-import { Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import type { CircleSummary, Petition } from '@coactos/client-core';
 import { Body, Button, Card, ErrorText, Field, SectionTitle, shortDid, useTheme } from '../ui';
 import { TabScreen } from '../tabs';
-import { spaces, petitions, type GovernanceProposal, type Invitation, type JoinRequest, type Space } from '../spaces';
+import { spaces, petitions, type Invitation, type JoinRequest, type Space } from '../spaces';
 import { connections, type Relationship } from '../connections';
 import { profile } from '../profile';
 import { inDeviceShell } from '../device-bridge';
@@ -31,7 +31,8 @@ export default function Lobby() {
    * canonical for petitions (P10/D-30) — the bar comes from the Space's own governance.
    */
   const [hosted, setHosted] = useState<Record<string, { instance: string; mode: 'petition' | 'invitation'; minApprovals: number | null; petitions: Petition[] }>>({});
-  const [proposals, setProposals] = useState<GovernanceProposal[]>([]);
+  const [showOrgs, setShowOrgs] = useState(false);
+  const [found, setFound] = useState(false);
   const [inviteTarget, setInviteTarget] = useState<Space | null>(null);
   const [inviteOobi, setInviteOobi] = useState<string | null>(null);
   const [inviteName, setInviteName] = useState('');
@@ -91,7 +92,6 @@ export default function Lobby() {
         setInvites(await spaces.invitations());
         setPeers(await connections.list());
         setMyDid((await profile.identity())?.did ?? null);
-        setProposals(await spaces.proposals());
         const req: Record<string, JoinRequest[]> = {};
         for (const sp of list) req[sp.uuid] = await petitions.list(sp.uuid);
         setRequests(req);
@@ -229,15 +229,6 @@ export default function Lobby() {
       reload();
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   };
-  /** Co-sign a pending change to a Space's rules (its governance). */
-  const coSign = async (p: GovernanceProposal) => {
-    setBusy(true); setError(null);
-    try {
-      const out = await spaces.approveProposal(p.proposalId);
-      setMessage(out?.success ? 'Recorded your co-signature on the rule change.' : (out?.error ?? 'Could not co-sign.'));
-      reload();
-    } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
-  };
   /**
    * Found a Space **through an organization**: create the group on the instance,
    * then make it formal. The instance parents the resulting VTC to **its own VTN**,
@@ -267,6 +258,43 @@ export default function Lobby() {
       <ErrorText error={error} />
       {message ? <Body>{message}</Body> : null}
 
+      <Button
+        label="New Space"
+        onPress={() => { setFound((f) => !f); setError(null); }}
+        disabled={orgs.length === 0}
+      />
+      {orgs.length === 0 ? (
+        <Body muted style={{ fontSize: 12 }}>
+          A Space is a VTC inside an organization (a VTN). Connect to a CoActOS server first (Profile → Connect to an
+          organization) to found one.
+        </Body>
+      ) : null}
+      {found ? (
+        <Card>
+          <Body muted>
+            Founding a Space creates the group on one of your organizations' servers and makes it a VTC inside that
+            organization's VTN.
+          </Body>
+          {orgs.map((o) => (
+            <View key={o.url} style={{ marginTop: 10 }}>
+              <Text style={{ color: t.fg, fontWeight: '600' }}>{o.orgName}</Text>
+              <Field
+                label="Space name"
+                value={newNames[o.url] ?? ''}
+                onChangeText={(v) => setNewNames((m) => ({ ...m, [o.url]: v }))}
+              />
+              <Button
+                label={`Found in ${o.orgName}`}
+                kind="secondary"
+                onPress={() => foundSpace(o)}
+                busy={busy}
+                disabled={!(newNames[o.url] ?? '').trim()}
+              />
+            </View>
+          ))}
+        </Card>
+      ) : null}
+
       <SectionTitle>Invitations</SectionTitle>
       {invites.length === 0 ? <Body muted>No invitations.</Body> : null}
       {invites.map((inv) => (
@@ -280,8 +308,22 @@ export default function Lobby() {
         </Card>
       ))}
 
-      <SectionTitle>Your Spaces</SectionTitle>
-      {mine.length === 0 ? <Body muted>You are not in any Space yet.</Body> : null}
+      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+        <SectionTitle>Your Spaces</SectionTitle>
+        <Pressable onPress={() => setShowOrgs((v) => !v)} hitSlop={12} accessibilityRole="button" accessibilityLabel="Where Spaces and their organizations come from">
+          <Text style={{ color: t.accent, fontSize: 18, fontWeight: '700' }}>?</Text>
+        </Pressable>
+      </View>
+      <Card>
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+          <View style={{ flexShrink: 1 }}>
+            <Text style={{ color: t.fg, fontSize: 16, fontWeight: '600' }}>Your PersonalSpace</Text>
+            <Text style={{ color: t.muted, fontSize: 12 }}>your own space on this device</Text>
+          </View>
+          <Button label="Open" kind="secondary" onPress={() => router.push('/personal')} />
+        </View>
+      </Card>
+      {mine.length === 0 ? <Body muted>You are not in any other Space yet.</Body> : null}
       {mine.map((s) => (
         <Card key={s.uuid}>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -354,68 +396,26 @@ export default function Lobby() {
         </Card>
       ) : null}
 
-      <SectionTitle>Rule changes</SectionTitle>
-      {proposals.length === 0 ? (
-        <Body muted>A Space's rules live on the Space. No changes are waiting for co-signatures right now.</Body>
-      ) : (
-        proposals.map((p) => (
-          <Card key={p.proposalId}>
-            <Text style={{ color: t.fg }}>A change to this Space's rules ({p.scope})</Text>
-            <Text style={{ color: t.muted, fontSize: 12 }}>
-              {p.verifiedApproverCount ?? p.approvalCount ?? 0}/{p.requiredApproverCount} co-signatures
-            </Text>
-            <View style={{ flexDirection: 'row', gap: 16, marginTop: 8 }}>
-              <Button label="Co-sign" kind="secondary" onPress={() => coSign(p)} busy={busy} />
+      {showOrgs ? (
+        <Card>
+          <Body muted style={{ fontSize: 13, marginBottom: 8 }}>
+            Spaces belong to organizations: a Space founded through an organization's server is a VTC inside that
+            organization's VTN. Below are the organizations this device is signed into, and the formal spaces (VTCs) each
+            holds — the spaces you belong to appear under "Your Spaces" above, and "New Space" founds another.
+          </Body>
+          {orgs.map((o) => (
+            <View key={o.url} style={{ marginTop: 10 }}>
+              <Text style={{ color: t.fg }}>{o.orgName}</Text>
+              <Text style={{ color: t.muted, fontSize: 11 }} selectable>{o.vtnDid ? `VTN ${shortDid(o.vtnDid)}` : 'organization'}</Text>
+              {(orgSpaces[o.url] ?? []).filter((c) => !twins.matched.has(c.id)).map((c) => (
+                <Text key={c.id} style={{ color: t.muted, fontSize: 12 }}>
+                  · {c.name}{c.vtcDid ? ` (${shortDid(c.vtcDid)})` : ''}
+                </Text>
+              ))}
             </View>
-          </Card>
-        ))
-      )}
-
-      <SectionTitle>Spaces on your organizations</SectionTitle>
-      {orgs.length === 0 ? (
-        <Body muted>
-          A Space is a VTC inside an organization (a VTN), so founding one needs a CoActOS server. Set up or join an
-          organization first — from your identity.
-        </Body>
-      ) : (
-        orgs.map((o) => (
-          <Card key={o.url}>
-            <Text style={{ color: t.fg, fontSize: 16, fontWeight: '600' }}>{o.orgName}</Text>
-            <Text selectable style={{ color: t.muted, fontSize: 11, marginTop: 2 }}>
-              {o.vtnDid ? `VTN ${shortDid(o.vtnDid)}` : 'organization'}
-            </Text>
-            {(orgSpaces[o.url] ?? []).filter((c) => !twins.matched.has(c.id)).length === 0
-              ? <Body muted>{orgSpaces[o.url]?.length ? 'Every Space here is listed above.' : 'No Spaces here yet.'}</Body>
-              : null}
-            {(orgSpaces[o.url] ?? []).filter((c) => !twins.matched.has(c.id)).map((c) => (
-              <View key={c.id} style={{ marginTop: 10 }}>
-                <Text style={{ color: t.fg }}>{c.name}</Text>
-                {c.vtcDid ? <Text selectable style={{ color: t.muted, fontSize: 11 }}>{shortDid(c.vtcDid)}</Text> : null}
-                <Button
-                  label="Open workspace"
-                  kind="link"
-                  onPress={() => router.push(`/space/${c.vtcDid ?? c.id}?org=${orgParam(o.url)}&circle=${encodeURIComponent(c.id)}` as never)}
-                />
-              </View>
-            ))}
-            <Field
-              label="Name a new Space here"
-              value={newNames[o.url] ?? ''}
-              onChangeText={(v) => setNewNames((m) => ({ ...m, [o.url]: v }))}
-            />
-            <Button
-              label="Found a Space"
-              kind="secondary"
-              onPress={() => foundSpace(o)}
-              busy={busy}
-              disabled={!(newNames[o.url] ?? '').trim()}
-            />
-            <Body muted style={{ fontSize: 12 }}>
-              Founded inside this organization: a VTC under its VTN, with your own membership credential.
-            </Body>
-          </Card>
-        ))
-      )}
+          ))}
+        </Card>
+      ) : null}
 
       <Body muted style={{ marginTop: 12, fontSize: 13 }}>
         A Space is a group with its own governance, and it always belongs to an organization: founded through an

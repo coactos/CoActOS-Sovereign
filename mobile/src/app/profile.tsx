@@ -1,10 +1,13 @@
 /** Profile (P4): your identity, agent names, profiles, claims and default profile. */
 import { useCallback, useState } from 'react';
-import { Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
+import * as Clipboard from 'expo-clipboard';
 import { Body, Button, Card, ErrorText, Field, SectionTitle, shortDid, useTheme } from '../ui';
 import { TabScreen } from '../tabs';
 import { profile, type ProfileClaim, type ProfileRow, type RegisteredName } from '../profile';
+import { biometricSupport, enrolledAgent, forgetBiometric, type BiometricSupport } from '../biometric';
+import { instances } from '../shell-client';
 
 export default function Profile() {
   const t = useTheme();
@@ -21,6 +24,12 @@ export default function Profile() {
   const [claimKey, setClaimKey] = useState('');
   const [claimValue, setClaimValue] = useState('');
   const [nameToRegister, setNameToRegister] = useState('');
+  const [expandDid, setExpandDid] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [bio, setBio] = useState<BiometricSupport>({ available: false, label: 'biometrics' });
+  const [enrolled, setEnrolled] = useState<string | null>(null);
+  /** True once this device is signed into an organization — the server a name would be held by. */
+  const [connected, setConnected] = useState(false);
 
   const reload = useCallback(() => {
     void (async () => {
@@ -29,6 +38,9 @@ export default function Profile() {
         setProfiles(await profile.listProfiles());
         setNames(await profile.listNames());
         setPending((await profile.syncStatus()).pending);
+        setBio(await biometricSupport());
+        setEnrolled(enrolledAgent());
+        setConnected(instances.list().length > 0);
       } catch (e) { setError((e as Error).message); }
     })();
   }, []);
@@ -80,14 +92,33 @@ export default function Profile() {
     try { await profile.revokeName({ name: n.name, namespace: n.namespace }); reload(); }
     catch (e) { setError((e as Error).message); }
   };
+  const disableBio = async () => {
+    setError(null);
+    try { await forgetBiometric(); setEnrolled(null); }
+    catch (e) { setError((e as Error).message); }
+  };
 
   return (
     <TabScreen active="profile" title="Profile">
       {me ? (
-        <Card>
-          <Text style={{ color: t.fg, fontSize: 18, fontWeight: '600' }}>{me.name ?? 'Your identity'}</Text>
-          {me.did ? <Text style={{ color: t.muted, fontSize: 12, marginTop: 4 }} selectable>{shortDid(me.did)}</Text> : null}
-        </Card>
+        <Pressable onPress={() => setExpandDid((v) => !v)} accessibilityRole="button" accessibilityLabel="Expand your identity DID">
+          <Card>
+            <Text style={{ color: t.fg, fontSize: 18, fontWeight: '600' }}>{me.name ?? 'Your identity'}</Text>
+            {me.did
+              ? expandDid
+                ? <Text style={{ color: t.muted, fontSize: 12, marginTop: 4 }} selectable>{me.did}</Text>
+                : <Text style={{ color: t.muted, fontSize: 12, marginTop: 4 }}>{shortDid(me.did)}</Text>
+              : null}
+            <Text style={{ color: t.accent, fontSize: 12, marginTop: 4 }}>{expandDid ? 'Tap to collapse' : 'Tap to show the full DID'}</Text>
+          </Card>
+        </Pressable>
+      ) : null}
+      {me?.did && expandDid ? (
+        <Button
+          label={copied ? 'Copied' : 'Copy DID'}
+          kind="secondary"
+          onPress={() => { void Clipboard.setStringAsync(me.did!); setCopied(true); }}
+        />
       ) : null}
       <ErrorText error={error} />
 
@@ -122,6 +153,11 @@ export default function Profile() {
       <Button label="Create profile" onPress={createProfile} disabled={!label.trim()} />
 
       <SectionTitle>Agent names</SectionTitle>
+      <Body muted style={{ fontSize: 13 }}>
+        An agent name is registered on your organization's utility server — it lets people find you at a name instead of
+        a DID, and you can revoke it at any time. Profiles and claims stay under your control and are only disclosed when
+        you choose.
+      </Body>
       {names.length === 0 ? <Body muted>No names registered.</Body> : null}
       {names.map((n) => (
         <Card key={`${n.namespace}:${n.name}`}>
@@ -134,15 +170,38 @@ export default function Profile() {
           </View>
         </Card>
       ))}
-      <Field label="Register a name" value={nameToRegister} onChangeText={setNameToRegister} autoCapitalize="none" autoCorrect={false} />
-      <Button label="Register (the coactos namespace)" kind="secondary" onPress={registerName} disabled={!nameToRegister.trim()} />
-      <Body muted style={{ marginTop: 12, fontSize: 13 }}>Names are registered on your organization's utility server; profiles and claims stay under your control and are only disclosed when you choose.</Body>
+      {connected ? (
+        <>
+          <Field label="Register a name" value={nameToRegister} onChangeText={setNameToRegister} autoCapitalize="none" autoCorrect={false} />
+          <Button label="Register (the coactos namespace)" kind="secondary" onPress={registerName} disabled={!nameToRegister.trim()} />
+        </>
+      ) : (
+        <Body muted style={{ fontSize: 13 }}>
+          Connect to an organization first — that is the server that would hold your name.
+        </Body>
+      )}
       {pending ? <Body muted>A profile change is still syncing to the server.</Body> : null}
 
       <SectionTitle>This device</SectionTitle>
-      <Button label="PersonalSpace" kind="secondary" onPress={() => router.push('/personal')} />
+      {bio.available ? (
+        <Card>
+          <Body>
+            {enrolled
+              ? `One-touch unlock is on, with ${bio.label}.`
+              : `This device can unlock CoActOS with ${bio.label}.`}
+          </Body>
+          {enrolled ? (
+            <Button label={`Turn off ${bio.label} unlock`} kind="secondary" onPress={disableBio} />
+          ) : (
+            <Body muted style={{ fontSize: 12 }}>
+              It is offered the next time you unlock with your passphrase — that passphrase is what protects your
+              identity, and the biometrics only release it from this device’s secure storage.
+            </Body>
+          )}
+        </Card>
+      ) : null}
       <Button label="Show my recovery phrase" kind="secondary" onPress={() => router.push('/phrase')} />
-      <Button label="Connect to an organization" kind="secondary" onPress={() => router.push('/shell')} />
+      <Button label="Connect to an organization" kind="secondary" onPress={() => router.push('/connect-org')} />
       <Button label="Diagnostics" kind="link" onPress={() => router.push('/diagnostics')} />
       <Body muted style={{ fontSize: 12, marginTop: 8 }}>
         Your keys live in the embedded agent on this device, never on a server.

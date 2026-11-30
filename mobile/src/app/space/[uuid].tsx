@@ -12,7 +12,7 @@ import { Text, View } from 'react-native';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import type { CircleDetail, CommunityPolicy, Petition, SpaceListing } from '@coactos/client-core';
 import { Body, Button, Card, ErrorText, Field, Screen, SectionTitle, shortDid, useTheme } from '../../ui';
-import { spaces, type Space, type SpaceDetail } from '../../spaces';
+import { spaces, type GovernanceProposal, type Space, type SpaceDetail } from '../../spaces';
 import { inDeviceShell } from '../../device-bridge';
 import { orgParam } from '../../session';
 
@@ -49,6 +49,7 @@ export default function SpaceScreen() {
   const [purpose, setPurpose] = useState('');
   const [joinMessage, setJoinMessage] = useState('');
   const [note, setNote] = useState<string | null>(null);
+  const [proposals, setProposals] = useState<GovernanceProposal[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -57,7 +58,13 @@ export default function SpaceScreen() {
       try {
         const found = (await spaces.list()).find((s) => s.uuid === uuid) ?? null;
         setSpace(found);
-        if (found?.did) setStackDetail(await spaces.detail(found.did));
+        if (found?.did) {
+          setStackDetail(await spaces.detail(found.did));
+          const all = await spaces.proposals();
+          setProposals(all.filter((p) => p.communityDid === found.did || p.communityUuid === uuid));
+        } else {
+          setProposals([]);
+        }
         if (circle && org && inDeviceShell()) {
           const { shellClient } = await import('../../shell-client');
           const c = shellClient();
@@ -100,6 +107,16 @@ export default function SpaceScreen() {
         circleId: circle ?? null,
       }));
       setClaimType('');
+    } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
+  };
+
+  /** Co-sign a pending change to this Space's rules (its governance, D-16). */
+  const coSign = async (p: GovernanceProposal) => {
+    setBusy(true); setError(null);
+    try {
+      const out = await spaces.approveProposal(p.proposalId);
+      setNote(out?.success ? 'Recorded your co-signature on the rule change.' : (out?.error ?? 'Could not co-sign.'));
+      reload();
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   };
 
@@ -190,6 +207,23 @@ export default function SpaceScreen() {
           </Card>
         </>
       ) : null}
+
+      <SectionTitle>Rule changes</SectionTitle>
+      {proposals.length === 0 ? (
+        <Body muted>No changes to this Space's rules are waiting for co-signatures.</Body>
+      ) : (
+        proposals.map((p) => (
+          <Card key={p.proposalId}>
+            <Text style={{ color: t.fg }}>A change to this Space's rules ({p.scope})</Text>
+            <Text style={{ color: t.muted, fontSize: 12 }}>
+              {p.verifiedApproverCount ?? p.approvalCount ?? 0}/{p.requiredApproverCount} co-signatures
+            </Text>
+            <View style={{ flexDirection: 'row', gap: 16, marginTop: 8 }}>
+              <Button label="Co-sign" kind="secondary" onPress={() => coSign(p)} busy={busy} />
+            </View>
+          </Card>
+        ))
+      )}
 
       {circleDetail?.members?.length ? (
         <>
