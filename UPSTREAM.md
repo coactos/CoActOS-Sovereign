@@ -1,3 +1,6 @@
+> **⚠️ SUPERSEDED (2026-11-29).** The vendored `src/` is being **retired**: CoActOS consumes the published `@p2p-trust-stack` **0.2.0** (schema 24) as a dependency instead (`docs/plan.md`, decision D-2). This file documents the vendored snapshot (schema 15) and its sync procedure, kept for history until `src/` is deleted.
+
+
 # Vendored P2P Trust Stack: provenance and sync
 
 `src/` is the P2P Trust Stack, copied **unmodified**. Application code never edits it.
