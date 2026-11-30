@@ -16,25 +16,31 @@ the Capacitor Node.js bridge. This mirrors [`TrustStackers/agent-app-mobile`](ht
 ## Biometric unlock (D-25)
 
 The passphrase is the base; biometrics only make a launch quicker. After a **passphrase**
-unlock the shell offers to keep that passphrase in the OS keystore (Keychain / Keystore)
-behind a biometric-gated access option, so a later launch can offer "Unlock with Face ID /
-fingerprint" — and typing the passphrase always remains available, so changing your
-biometrics can never lock you out of your identity.
+unlock the shell offers to keep that passphrase in the OS keystore, so a later launch can
+offer "Unlock with Face ID / fingerprint" — and typing the passphrase always remains
+available, so changing your biometrics can never lock you out of your identity.
 
-- The dependency is `capacitor-native-biometric@^4.2.2` (in this package's `package.json`).
-  `npx cap sync` copies its native code into `android/` / `ios/`.
-- The UI does **not** import it: `mobile/src/biometric.ts` reaches it through the Capacitor
-  global (`Capacitor.Plugins.NativeBiometric`) with a locally declared port — the same way
-  `mobile/src/device-bridge.ts` reaches the Node plugin. So if this plugin ever needs
-  replacing, exactly one file names it.
+- The dependencies are `@aparajita/capacitor-biometric-auth` (the prompt) and
+  `@aparajita/capacitor-secure-storage` (the keystore) — both **Swift, so Swift Package
+  Manager takes them**. `npx cap sync` wires them into `android/` and `ios/`.
+- The UI does **not** import them: `mobile/src/biometric.ts` reaches both through the
+  Capacitor global (`Capacitor.Plugins.BiometricAuth` / `.SecureStorage`) with a locally
+  declared port — the same way `mobile/src/device-bridge.ts` reaches the Node plugin. So the
+  plugins are named in exactly one file.
 - The policy (enrol after a proof, one keystore entry per identity, cancel vs failure,
   turning it off) is tested without a device: `npm test -w @coactos/mobile`.
+
+**What the gate actually is**, so nobody over-reads it: the item is stored
+`whenPasscodeSetThisDeviceOnly` — device-only, never iCloud, needs a device passcode — and
+the biometric check gates the *read* in our code. That is the strongest thing these plugins
+expose; it is not OS-enforced per-item protection, and the passphrase remains the real
+protection of the identity.
 
 ### Verifying on a device
 
 ```bash
-npm install                 # picks up capacitor-native-biometric
-npm run setup
+npm install                 # the two plugins
+npm run setup               # publishes the shell's deps, patches, and pins a JDK 17–21
 npm run build:web           # the UI that has the lock screen
 npm run android:build       # cap sync + gradle assembleDebug
 # or, on an iPad/Mac with Xcode:
@@ -46,14 +52,23 @@ kill and relaunch → the lock screen offers **"Unlock with ⟨Face ID / fingerp
 the passphrase instead and it works too; use **"Turn off … unlock"** on the identity screen
 and the next launch asks for the passphrase only.
 
-**One caveat, found while adding it:** this plugin's `android/build.gradle` is from the
-plugin's Capacitor ≤7 era (a `jcenter()` repository, its own `com.android.tools.build:gradle:3.6.1`
-buildscript classpath and a `lintOptions` block). It reads the app's `compileSdkVersion`
-et al. from `rootProject.ext`, so it usually builds under Capacitor 8 — but if Gradle
-rejects it, the fix is contained: patch the plugin the way `patches/argon2-shim/` already
-patches another dependency, or swap to a Capacitor-8-era pair (`@aparajita/capacitor-biometric-auth`
-for the prompt plus a secure-storage plugin for the keystore) — changing only
-`mobile/src/biometric.ts`, whose port mirrors the surface we use.
+Both platforms were built from this tree while adding it (Android `assembleDebug` →
+`app-debug.apk` with the plugin classes in `classes11/12.dex`; iOS `xcodebuild` → the plugin
+objects and `KeychainSwift` linked into `App.app/App.debug.dylib`). A device without biometry
+enrolled simply never offers the option.
+
+**Two things found the hard way, worth not rediscovering:**
+
+1. **A JDK 25 breaks the Android build** — with no `JAVA_HOME` set, Gradle takes the first
+   `java` on PATH, and a JDK 25 fails while *evaluating* `settings.gradle` with
+   `BUG! … Unsupported class file major version 69` (69 is Java's class-file version — the
+   message says nothing about Java). AGP 8.13 accepts **17–21**. `npm run setup` now resolves
+   a supported JDK and pins it as `org.gradle.java.home`, and `npm run android:build` runs
+   Gradle through `scripts/gradle.mjs`, which sets it. Override with `COACTOS_JAVA_HOME`.
+2. **`capacitor-native-biometric` cannot be used here** (it was the first candidate): it is
+   CocoaPods-only, so Capacitor's SPM path silently skipped it on iOS — and giving it a
+   `Package.swift` fails, because Swift Package Manager refuses a target with mixed
+   Swift **and** Objective-C sources, which its iOS side is. Hence the two Aparajita plugins.
 
 ## Two hard gotchas (handled here; see `www/nodejs/index.js`)
 
