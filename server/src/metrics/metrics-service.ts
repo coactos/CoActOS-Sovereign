@@ -6,7 +6,7 @@
  * stays as it was; the current period is always computed live. Periods use
  * UTC boundaries. Private tensions are never counted.
  */
-import type { Db } from '../db/pg.js';
+import type { Db } from '../db/sqlite.js';
 import { IdentityError } from '../identity/member-identity.js';
 import type { AuthedMember } from '../identity/member-service.js';
 

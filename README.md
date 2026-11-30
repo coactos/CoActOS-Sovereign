@@ -38,7 +38,7 @@ The P2P Trust Stack is consumed as the published **[`@p2p-trust-stack/core`](htt
 
 - **Node.js 24 LTS** (the server needs ≥ 22.6 for type stripping; the app's
   React Native toolchain wants 20.19+, 22.13+ or 24.3+).
-- **Docker** (for Postgres; and for the production stack).
+- **Docker** (for the production Compose stack).
 - For the phone app: **Xcode** with an iOS Simulator (macOS) and/or **Android
   Studio** with an emulator, plus the **Expo Go** app on the simulator or a phone.
 - Optional, for the AI assistant: [Ollama](https://ollama.com) with a model
@@ -52,29 +52,12 @@ npm install
 
 ## Run it locally (development)
 
-Four pieces: Postgres, the instance server (which also serves the web app),
-Metro (the phone app's development server) and, optionally, a local AI model.
-Run each in its own terminal from the repository root.
+Three pieces: the instance server (which also serves the web app and owns its
+SQLite app DB), the device app (the Capacitor shell in `device-shell/`), and,
+optionally, a local AI model. Run each in its own terminal from the repository
+root. No external database is needed — the server uses SQLite.
 
-### 1. Postgres (keeps its data between runs)
-
-First time only:
-
-```bash
-docker run -d --name coactos-dev-pg -e POSTGRES_PASSWORD=dev -p 127.0.0.1:55433:5432 -v coactos-dev-pg:/var/lib/postgresql/data postgres:17
-```
-
-```bash
-docker exec coactos-dev-pg sh -c 'until pg_isready -U postgres; do sleep 1; done; createdb -U postgres coactos_dev'
-```
-
-Later, after a stop or a reboot:
-
-```bash
-docker start coactos-dev-pg
-```
-
-### 2. The web app (build it for the instance to serve)
+### 1. The web app (build it for the instance to serve)
 
 ```bash
 cd mobile && CI=1 EXPO_OFFLINE=1 EXPO_NO_TELEMETRY=1 npx expo export --platform web && cd ..
@@ -83,7 +66,7 @@ cd mobile && CI=1 EXPO_OFFLINE=1 EXPO_NO_TELEMETRY=1 npx expo export --platform 
 Repeat after changing app code, then restart the server (it registers the
 built files when it starts).
 
-### 3. The instance server
+### 2. The instance server
 
 First time only, create the generated secrets (setup code, session and key secrets):
 
@@ -94,7 +77,7 @@ COACTOS_SECRETS_DIR=$PWD/.dev/secrets npm run init-secrets -w @coactos/server
 Start it (every time):
 
 ```bash
-COACTOS_DOMAIN=localhost COACTOS_PUBLIC_URL=http://localhost:3001 HOST=127.0.0.1 PORT=3001 COACTOS_DATA_DIR=$PWD/.dev/data COACTOS_SECRETS_DIR=$PWD/.dev/secrets COACTOS_WEB_DIR=$PWD/mobile/dist DATABASE_URL=postgres://postgres:dev@127.0.0.1:55433/coactos_dev npm start -w @coactos/server
+COACTOS_DOMAIN=localhost COACTOS_PUBLIC_URL=http://localhost:3001 HOST=127.0.0.1 PORT=3001 COACTOS_DATA_DIR=$PWD/.dev/data COACTOS_SECRETS_DIR=$PWD/.dev/secrets COACTOS_WEB_DIR=$PWD/mobile/dist npm start -w @coactos/server
 ```
 
 On first start it prints a **setup code**. Open <http://localhost:3001/setup>,
@@ -105,22 +88,20 @@ the phone.
 
 `.dev/` holds the instance trust DB and the secrets; it is ignored by git.
 
-### 4. The phone app (Metro + simulator)
+### 3. The device app (the Capacitor shell)
 
-```bash
-cd mobile && npx expo start
-```
-
-Press `i` for the iOS Simulator or `a` for the Android emulator (it opens in
-Expo Go). In the app: create your identity (write down the recovery phrase),
-then **Scan a code or paste a link** to set up or join the organization.
+The device app is `device-shell/` — the CoActOS UI (a web export of `mobile/`)
+in a WebView with the embedded agent. Build and install it as in
+[Part 2 of the runbook](docs/end-to-end-runbook.md) (`npm run build:web` then
+`npm run android:build`). For UI work alone, `cd mobile && npm run start` runs
+the Expo dev server (the browser target works without the shell).
 
 - The iOS Simulator reaches the instance at `http://localhost:3001` directly.
 - For the Android emulator, forward the port first: `adb reverse tcp:3001 tcp:3001`.
-- On a real phone, the instance must be reachable from the phone: run it with
+- On a real device, the instance must be reachable from it: run it with
   `COACTOS_PUBLIC_URL=http://<your computer's LAN address>:3001` and `HOST=0.0.0.0`.
 
-### 5. Optional: a local AI model
+### 4. Optional: a local AI model
 
 Start Ollama (the macOS app, or `ollama serve`) and pull a model once:
 
@@ -140,8 +121,7 @@ Stop in the reverse order.
 |---|---|---|
 | Metro (phone app) | `Ctrl+C` in its terminal | Nothing to keep; the app on the simulator keeps its identity and wallet |
 | Simulator / emulator | Quit Simulator (or `xcrun simctl shutdown all`); close the emulator | The app's data on the simulator |
-| Instance server | `Ctrl+C` in its terminal. It closes the database and trust DB cleanly | Everything (Postgres and `.dev/`) |
-| Postgres | `docker stop coactos-dev-pg` | Everything, in the `coactos-dev-pg` volume |
+| Instance server | `Ctrl+C` in its terminal. It closes the app DB and trust DB cleanly | Everything in `.dev/` |
 | Ollama | Quit the Ollama app (or stop `ollama serve` with `Ctrl+C`); `ollama stop qwen2.5:7b` only unloads the model | Downloaded models |
 
 If a server or Metro was started in the background, stop it by port (it

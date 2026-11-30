@@ -16,15 +16,10 @@ export interface Config {
   port: number;
   /** Instance data directory (the `appdata` volume): trust DB lives here. */
   dataDir: string;
-  /** App DB engine: `sqlite` (default) or `postgres` (legacy). */
-  dbKind: 'sqlite' | 'postgres';
-  /** The SQLite app DB file (when `dbKind` is sqlite). */
+  /** The SQLite app DB file (CoActOS app data — docs/plan.md §6). */
   databaseFile: string;
   /** Generated secrets (the `secrets` volume). */
   secretsDir: string;
-  /** Full Postgres URL; when unset it is built from PG* settings + the generated password. */
-  databaseUrl: string | undefined;
-  pg: { host: string; port: number; user: string; database: string };
   /** Built web app to serve (absent in development unless exported). */
   webDir: string;
   /** The org's attached trust hub (utility server) — Option A. Unset = standalone. */
@@ -58,17 +53,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     host: env.HOST ?? '0.0.0.0',
     port: Number(env.PORT ?? 3000),
     dataDir,
-    dbKind: (env.COACTOS_DB?.trim().toLowerCase() === 'postgres' ? 'postgres' : 'sqlite'),
     databaseFile: env.COACTOS_DB_FILE?.trim() || join(dataDir, 'app.sqlite'),
     secretsDir: resolve(env.COACTOS_SECRETS_DIR ?? '/secrets'),
-    databaseUrl: env.DATABASE_URL?.trim() || undefined,
     webDir: resolve(env.COACTOS_WEB_DIR ?? '/app/web'),
-    pg: {
-      host: env.PGHOST ?? 'postgres',
-      port: Number(env.PGPORT ?? 5432),
-      user: env.PGUSER ?? 'coactos',
-      database: env.PGDATABASE ?? 'coactos',
-    },
     trustHub: {
       url: env.COACTOS_TRUST_HUB_URL?.trim().replace(/\/+$/, '') || undefined,
       vtn: env.COACTOS_TRUST_HUB_VTN?.trim() || undefined,

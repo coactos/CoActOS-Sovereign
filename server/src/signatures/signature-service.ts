@@ -12,13 +12,12 @@
  * role offer becomes visible once the person offering it has signed).
  */
 import { randomBytes } from 'node:crypto';
-import type pg from 'pg';
 import {
   SIGNATURE_CREDENTIAL, SignatureCredentialError, artifactDigest, credentialDigest, verifySignatureCredential,
   type DtgCredentialVc, type SignatureIntent,
 } from '@coactos/vta-core';
 import { CONTEXT_ID } from '@coactos/client-core/protocol';
-import type { Db, DbClient } from '../db/pg.js';
+import type { Db, DbClient } from '../db/sqlite.js';
 import type { TrustDb } from '../trust/trust-db.js';
 import * as identitiesRepo from '@p2p-trust-stack/core/db/repositories/identities-repo.js';
 import * as membershipsRepo from '@p2p-trust-stack/core/db/repositories/memberships-repo.js';

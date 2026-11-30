@@ -5,7 +5,7 @@
  * private content); high-volume private traffic (sending chat messages and
  * keys, marking things read, AI conversation turns) is left out.
  */
-import type { Db } from '../db/pg.js';
+import type { Db } from '../db/sqlite.js';
 import { IdentityError } from '../identity/member-identity.js';
 import type { AuthedMember } from '../identity/member-service.js';
 

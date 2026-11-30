@@ -15,7 +15,7 @@
  * latest one without asking again; they are labeled as AI-generated.
  */
 import { createHash, randomBytes } from 'node:crypto';
-import type { Db } from '../db/pg.js';
+import type { Db } from '../db/sqlite.js';
 import { IdentityError } from '../identity/member-identity.js';
 import type { AuthedMember } from '../identity/member-service.js';
 import type { GovernanceService } from '../governance/governance-service.js';

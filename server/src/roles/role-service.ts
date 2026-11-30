@@ -15,7 +15,7 @@
  * withdrawing, ending and archiving revoke those signatures.
  */
 import { randomBytes } from 'node:crypto';
-import type { Db } from '../db/pg.js';
+import type { Db } from '../db/sqlite.js';
 import { IdentityError } from '../identity/member-identity.js';
 import type { AuthedMember } from '../identity/member-service.js';
 import type { GovernanceService } from '../governance/governance-service.js';

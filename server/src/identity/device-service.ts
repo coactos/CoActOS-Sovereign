@@ -13,7 +13,7 @@
 import { randomBytes } from 'node:crypto';
 import { keyFingerprint, buildCoactosLink, linkFingerprint, linkNonce as sharedLinkNonce, signedStatement } from '@coactos/client-core/protocol';
 import { primitives } from '@coactos/vta-core';
-import type { Db } from '../db/pg.js';
+import type { Db } from '../db/sqlite.js';
 import { IdentityError, verifyContextSignature } from './member-identity.js';
 import type { AuthedMember } from './member-service.js';
 

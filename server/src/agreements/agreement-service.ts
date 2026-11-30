@@ -18,9 +18,8 @@
  *   (agreement.manage); everyone in the organization can read agreements.
  */
 import { randomBytes } from 'node:crypto';
-import type pg from 'pg';
 import { isAgreementKind, type SignerScope } from '@coactos/client-core/agreements';
-import type { Db, DbClient } from '../db/pg.js';
+import type { Db, DbClient } from '../db/sqlite.js';
 import { IdentityError } from '../identity/member-identity.js';
 import type { AuthedMember } from '../identity/member-service.js';
 import type { GovernanceService } from '../governance/governance-service.js';

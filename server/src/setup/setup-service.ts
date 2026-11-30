@@ -13,7 +13,7 @@
  * nobody can claim a freshly deployed instance by reaching it first.
  */
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
-import type { Db } from '../db/pg.js';
+import type { Db } from '../db/sqlite.js';
 import type { TrustDb } from '../trust/trust-db.js';
 import { signedStatement } from '@coactos/client-core/protocol';
 import { didToUuid } from '@p2p-trust-stack/core/db/uuid-helpers.js';

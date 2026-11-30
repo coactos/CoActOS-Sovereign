@@ -8,12 +8,11 @@
  * and ad-hoc groups. Every change of members or of their devices starts a new
  * epoch; messages are only visible to members for the epochs they belonged in.
  * Delivery is by long-polling (no extra infrastructure; one process per
- * instance, plan §7.3 revised): Postgres is the history and the offline queue.
+ * instance, plan §7.3 revised): the app DB is the history and the offline queue.
  */
 import { randomBytes } from 'node:crypto';
-import type pg from 'pg';
 import { encodeRotationLogEntry } from '@coactos/vta-core';
-import type { Db, DbClient } from '../db/pg.js';
+import type { Db, DbClient } from '../db/sqlite.js';
 import type { TrustDb } from '../trust/trust-db.js';
 import { IdentityError, storedLog } from '../identity/member-identity.js';
 import type { AuthedMember } from '../identity/member-service.js';

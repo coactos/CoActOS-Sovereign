@@ -11,9 +11,8 @@
  * formal is signed on the phone and needs a formal (or no) parent.
  */
 import { randomBytes } from 'node:crypto';
-import type pg from 'pg';
 import { signedStatement } from '@coactos/client-core/protocol';
-import type { Db, DbClient } from '../db/pg.js';
+import type { Db, DbClient } from '../db/sqlite.js';
 import type { TrustDb } from '../trust/trust-db.js';
 import { createCommunity } from '../trust/create-community.js';
 import { admitWithCredential, identityByUuid, removeWithRevocation } from '../trust/membership-credentials.js';

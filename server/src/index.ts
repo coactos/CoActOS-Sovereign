@@ -36,8 +36,8 @@ async function main(command: string): Promise<void> {
 
   const config = loadConfig();
   const db = createDatabase(config);
-  await waitForDatabase(db, config);
-  const applied = await migrate(db, config);
+  await waitForDatabase(db);
+  const applied = await migrate(db);
   if (applied.length) console.log(`[app-db] applied ${applied.join(', ')}`);
 
   const trust = await openTrustDb(trustDbPath(config));

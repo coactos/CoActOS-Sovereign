@@ -13,7 +13,7 @@ import {
   ACTION_INFO, GOVERNED_ACTIONS, RuleValidationError, describeRule, evaluateRule, isGovernedAction, resolveRule, validateRule,
   type GovernedAction, type RuleCondition, type RuleFacts, type RuleScope, type RuleSource,
 } from '@coactos/client-core/governance';
-import type { Db } from '../db/pg.js';
+import type { Db } from '../db/sqlite.js';
 import { IdentityError } from '../identity/member-identity.js';
 import type { AuthedMember } from '../identity/member-service.js';
 

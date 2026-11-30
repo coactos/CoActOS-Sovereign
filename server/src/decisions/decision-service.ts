@@ -15,13 +15,12 @@
  *   afterwards without detection. The decision completes once it is signed.
  */
 import { randomBytes } from 'node:crypto';
-import type pg from 'pg';
 import { artifactDigest } from '@coactos/vta-core';
 import {
   POSITIONS, TEMPLATE_BY_TYPE, isDecisionType,
   type DecisionType, type Position, type PositionKind,
 } from '@coactos/client-core/decisions';
-import type { Db, DbClient } from '../db/pg.js';
+import type { Db, DbClient } from '../db/sqlite.js';
 import { IdentityError } from '../identity/member-identity.js';
 import type { AuthedMember } from '../identity/member-service.js';
 import type { GovernanceService } from '../governance/governance-service.js';

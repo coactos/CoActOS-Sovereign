@@ -16,12 +16,11 @@
  *   organizer, facilitator and group/org admins run a meeting.
  */
 import { createHash, randomBytes } from 'node:crypto';
-import type pg from 'pg';
 import {
   AGENDA_KINDS, expandOccurrences, isAgendaKind, isMeetingKind, isTimeZone, validateRecurrence,
   type Occurrence, type Recurrence, type Rsvp,
 } from '@coactos/client-core/meetings';
-import type { Db, DbClient } from '../db/pg.js';
+import type { Db, DbClient } from '../db/sqlite.js';
 import { IdentityError } from '../identity/member-identity.js';
 import type { AuthedMember } from '../identity/member-service.js';
 import type { GovernanceService } from '../governance/governance-service.js';

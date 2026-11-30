@@ -6,7 +6,7 @@
  * change it follows the governance rules (purpose.edit). A group's purpose is
  * its description (group.edit).
  */
-import type { Db } from '../db/pg.js';
+import type { Db } from '../db/sqlite.js';
 import { IdentityError } from '../identity/member-identity.js';
 import type { AuthedMember } from '../identity/member-service.js';
 import type { GovernanceService } from '../governance/governance-service.js';

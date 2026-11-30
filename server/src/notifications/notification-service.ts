@@ -5,7 +5,7 @@
  * happens; people see the feed in the app, updated live, and devices that are
  * not connected get a push that says only that something is waiting.
  */
-import type { Db } from '../db/pg.js';
+import type { Db } from '../db/sqlite.js';
 import { IdentityError } from '../identity/member-identity.js';
 import type { AuthedMember } from '../identity/member-service.js';
 import type { EventBus } from '../events/event-bus.js';

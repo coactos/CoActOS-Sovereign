@@ -1,9 +1,14 @@
 /**
  * App-context key derivation (one SCID, many apps).
  *
- * Byte-for-byte compatible with lp2ptoip's agent-app/src/context-manager.ts
+ * Byte-for-byte compatible with the stack's agent-app/src/context-manager.ts
  * (deriveContextSigningKey / deriveContextAgreementKey), re-implemented on
  * @noble so it runs on devices (a CoActOS device layer, not yet upstream).
+ *
+ * NOTE: the `fpts-context:<id>:<sign|agree>` HMAC label is a **stack-wide wire
+ * constant** — here "FPTS" is the stack's, not CoActOS's — so it must NOT be
+ * renamed to "P2PTS": doing so would derive different context keys and break
+ * interoperability with every other VTA app.
  *
  *   PRK   = SHA-256(rootSecretKey)
  *   seed  = HMAC-SHA256(PRK, UTF-8("fpts-context:<contextId>:<sign|agree>") ‖ 0x01)

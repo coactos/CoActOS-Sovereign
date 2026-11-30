@@ -12,7 +12,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { handshakeDigest, verifyHandshake, verifyPeerVrc, type SignedHandshake } from '@coactos/vta-core';
 import type { DataSource } from '@coactos/vta-core';
-import type { Db } from '../db/pg.js';
+import type { Db } from '../db/sqlite.js';
 import { IdentityError, storedLog } from '../identity/member-identity.js';
 import type { AuthedMember } from '../identity/member-service.js';
 import type { NotificationService } from '../notifications/notification-service.js';

@@ -10,9 +10,8 @@
  * records an active membership row in the trust DB.
  */
 import { createHash, randomBytes } from 'node:crypto';
-import type pg from 'pg';
 import { buildCoactosLink, signedStatement } from '@coactos/client-core/protocol';
-import type { Db, DbClient } from '../db/pg.js';
+import type { Db, DbClient } from '../db/sqlite.js';
 import type { TrustDb } from '../trust/trust-db.js';
 import * as identitiesRepo from '@p2p-trust-stack/core/db/repositories/identities-repo.js';
 import { admitWithCredential, isRevoked } from '../trust/membership-credentials.js';

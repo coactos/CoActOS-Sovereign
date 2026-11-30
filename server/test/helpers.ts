@@ -1,7 +1,6 @@
 /**
- * Test support. Tests that need Postgres get a fresh database per call from
- * TEST_DATABASE_URL (default: the disposable container started by
- * `npm run test:pg-up`), dropped again on cleanup.
+ * Test support. Tests get a fresh in-memory SQLite app DB per call (the app DB
+ * is SQLite — docs/plan.md §6), so no external database is needed.
  */
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -12,8 +11,6 @@ import { createServer } from 'node:net';
 import type { FastifyInstance } from 'fastify';
 import { initSecrets, readSecret } from '../src/secrets.ts';
 import { buildApp } from '../src/app.ts';
-
-export const TEST_DATABASE_URL = process.env.TEST_DATABASE_URL ?? 'postgres://postgres:test@127.0.0.1:55432/postgres';
 
 export interface TestEnv {
   db: Db;

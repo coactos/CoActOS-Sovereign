@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import Fastify, { type FastifyInstance } from 'fastify';
 import fastifyStatic from '@fastify/static';
 import QRCode from 'qrcode';
-import type { Db } from './db/pg.js';
+import type { Db } from './db/sqlite.js';
 import type { TrustDb } from './trust/trust-db.js';
 import { SetupError, SetupService } from './setup/setup-service.js';
 import { configuredPage, setupPage, SETUP_SCRIPT_HASH } from './setup/setup-page.js';
