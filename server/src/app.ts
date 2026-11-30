@@ -11,6 +11,8 @@ import { configuredPage, setupPage, SETUP_SCRIPT_HASH } from './setup/setup-page
 import { MemberService, type AuthedMember } from './identity/member-service.js';
 import { DeviceService } from './identity/device-service.js';
 import { CircleService } from './circles/circle-service.js';
+import { SpaceDirectoryService } from './directory/space-directory-service.js';
+import { renderLandingPage, renderNotListedPage } from './directory/landing-page.js';
 import { PolicyService } from './policy/policy-service.js';
 import { RoleService } from './roles/role-service.js';
 import { GovernanceService } from './governance/governance-service.js';
@@ -73,7 +75,7 @@ export interface AppDeps {
 
 export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   // The instance sits behind the stack's Caddy; only it (a private address) may set the client IP.
-  const app = Fastify({ logger: deps.logger ?? false, trustProxy: deps.trustProxy ?? 'loopback, linklocal, uniquelocal', bodyLimit: 256 * 1024 });
+  const app = Fastify({ logger: deps.logger ?? false, trustProxy: deps.trustProxy ?? 'loopback, linklocal, uniquelocal', bodyLimit: 256 * 1024, maxParamLength: 4096 });
   const setup = new SetupService(deps);
   const devices = new DeviceService({ db: deps.db, publicUrl: deps.publicUrl, trust: deps.trust });
   const governance = new GovernanceService({ db: deps.db });
@@ -135,6 +137,13 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const audit = new AuditLog({ db: deps.db });
   // A community's rules live on the stack (catalog + bindings); this reads and sets them.
   const policy = new PolicyService({ db: deps.db, trust: deps.trust, governance });
+  const spaceDirectory = new SpaceDirectoryService({
+    db: deps.db, trust: deps.trust, policy, gov: governance,
+    domain: deps.domain, instanceUrl: deps.publicUrl,
+    keySecret: readSecret(deps.secretsDir, 'community_key_secret'),
+  });
+  // An accepted petition admits the person exactly as an admin adding them would.
+  spaceDirectory.onMemberAdded = circles.onMemberAdded;
   const pruneTimer = setInterval(() => { void audit.prune().catch((err) => app.log.error(err)); }, 6 * 3_600_000);
   pruneTimer.unref();
   app.addHook('onClose', async () => { clearInterval(reminderTimer); clearInterval(pruneTimer); });
@@ -266,6 +275,16 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     return reply.type('text/html').send(configuredPage(info.orgName));
   });
 
+  // A listed Space's landing page: server-rendered, so the link works for anyone —
+  // someone who has never opened the app, a search engine, another directory (P10).
+  // `:space` is the Space's DID (what a directory elsewhere would know) or, on the
+  // instance that hosts it, its shorter id.
+  app.get<{ Params: { space: string } }>('/s/:space', async (req, reply) => {
+    const view = await spaceDirectory.landing(req.params.space).catch(() => null);
+    if (!view) return reply.status(404).type('text/html').header('cache-control', 'no-store').send(renderNotListedPage(deps.domain));
+    return reply.type('text/html').header('cache-control', 'public, max-age=60').send(renderLandingPage(view));
+  });
+
   // Client-side routes of the web app (e.g. /org/…, /link) get the app shell.
   app.setNotFoundHandler(async (req, reply) => {
     const wantsHtml = req.method === 'GET' && !req.url.startsWith('/api/') && (req.headers.accept ?? '').includes('text/html');
@@ -335,6 +354,30 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     circles.setAdmin(req.member!, req.params.id, String(req.body?.did ?? ''), req.body?.isAdmin === true));
   app.post<Id & { Body: Record<string, unknown> }>(`${API}/circles/:id/formalize`, { preHandler: requireMember }, async (req) =>
     circles.formalize(req.member!, req.params.id, req.body ?? {}));
+
+  // ── the directory and join petitions (P10) ───────────────────────────────
+  // A listing is signed BY the Space (its VTC key), so the directory is an index that
+  // anyone can check — never an authority (D-17). Petitions are filed on the Space's
+  // own server, because devices cannot relay one to each other (D-16); whether a Space
+  // takes them at all, and its bar, comes from its stack governance.
+  app.put<Id & { Body: Record<string, unknown> }>(`${API}/spaces/:id/listing`, { preHandler: requireMember }, async (req) =>
+    spaceDirectory.publish(req.member!, req.params.id, req.body ?? {}));
+  app.delete<Id>(`${API}/spaces/:id/listing`, { preHandler: requireMember }, async (req) =>
+    spaceDirectory.unlist(req.member!, req.params.id));
+  app.get(`${API}/directory`, { preHandler: limit(apiLimiter) }, async () => spaceDirectory.list());
+  // A `did:peer:4` is far too long for a URL path, so one listing is fetched by query.
+  app.get<{ Querystring: { did?: string } }>(`${API}/space`, { preHandler: limit(apiLimiter) }, async (req) =>
+    spaceDirectory.landing(String(req.query.did ?? '')));
+  app.post<Id & { Body: Record<string, unknown> }>(`${API}/spaces/:id/petitions`, { preHandler: requireMember }, async (req) =>
+    spaceDirectory.petition(req.member!, req.params.id, req.body ?? {}));
+  app.get<Id>(`${API}/spaces/:id/petitions`, { preHandler: requireMember }, async (req) =>
+    spaceDirectory.petitions(req.member!, req.params.id));
+  app.post<{ Params: { id: string }; Body: Record<string, unknown> }>(`${API}/petitions/:id/endorse`, { preHandler: requireMember }, async (req) =>
+    spaceDirectory.endorse(req.member!, req.params.id, req.body ?? {}));
+  app.post<{ Params: { id: string } }>(`${API}/petitions/:id/decline`, { preHandler: requireMember }, async (req) =>
+    spaceDirectory.decline(req.member!, req.params.id));
+  app.post<{ Params: { id: string } }>(`${API}/petitions/:id/withdraw`, { preHandler: requireMember }, async (req) =>
+    spaceDirectory.withdraw(req.member!, req.params.id));
 
   // ── a community's policy: its rules (the stack's), read and set ──────────
   // The rule DEFINITIONS come from the stack's catalog; a binding here applies one

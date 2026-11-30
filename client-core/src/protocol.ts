@@ -6,7 +6,7 @@
 /** The app context CoActOS provisions on a person's VTA. */
 export const CONTEXT_ID = 'coactos';
 
-export type SignedPurpose = 'setup' | 'join' | 'login' | 'link' | 'formalize';
+export type SignedPurpose = 'setup' | 'join' | 'login' | 'link' | 'formalize' | 'listing' | 'petition' | 'endorse';
 
 /**
  * The exact text a device signs with its CoActOS context key. Binding the
@@ -73,4 +73,28 @@ function joinKeys(authKey: Uint8Array, chatKey?: Uint8Array | null): Uint8Array 
 export function linkFingerprint(sha256: (b: Uint8Array) => Uint8Array, authKey: Uint8Array, chatKey?: Uint8Array | null): string {
   return keyFingerprint(sha256, joinKeys(authKey, chatKey));
 }
+
+// ── the directory and join petitions (P10) ─────────────────────────────────
+//
+// Each of these binds the server's nonce to the thing the act is about, exactly as
+// `formalize` binds a group: an admin listing a Space, someone petitioning to join
+// one, and a member endorsing a petition.
+
+/** What a Space's admin signs to publish or withdraw its public listing. */
+export function listingNonce(nonce: string, circleId: string): string {
+  return `${nonce}:${circleId}`;
+}
+
+/** What a petitioner signs: the act is about one Space, so the Space is in the nonce. */
+export function petitionNonce(nonce: string, circleId: string): string {
+  return `${nonce}:${circleId}`;
+}
+
+/** What a member signs to endorse a petition (the act is about one petition). */
+export function endorseNonce(nonce: string, petitionId: string): string {
+  return `${nonce}:${petitionId}`;
+}
+
+/** The version tag of the descriptor a Space signs for its public listing. */
+export const LISTING_DESCRIPTOR_VERSION = 'coactos-space-listing/v1';
 

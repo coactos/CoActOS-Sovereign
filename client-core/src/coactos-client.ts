@@ -159,6 +159,70 @@ export class CoactosClient {
     return api.formalizeCircle(await this.accessToken(instance), circleId, { nonce: ch.nonce, signature });
   }
 
+  // ── the directory and petitions (P10) ───────────────────────────────────
+
+  /** This instance's listed Spaces. Public. */
+  directory(instance: string) {
+    return this.client(instance).directory();
+  }
+
+  /** One Space as its landing page shows it. Public. */
+  spaceListing(instance: string, idOrDid: string) {
+    return this.client(instance).spaceListing(idOrDid);
+  }
+
+  /**
+   * Opt in: publish this Space's public listing. An admin act, signed on the phone —
+   * the listing itself is then signed by the Space (its VTC key). Phone only.
+   */
+  async listSpace(instance: string, circleId: string, opts: { title?: string; purpose?: string } = {}) {
+    const api = this.client(instance);
+    const bundle = await this.#context();
+    const ch = await api.challenge(bundle.vtaDid);
+    const signature = this.#sign(bundle, 'listing', ch.domain, `${ch.nonce}:${circleId}`);
+    return api.setSpaceListing(await this.accessToken(instance), circleId, { ...opts, nonce: ch.nonce, signature });
+  }
+
+  /** Opt out: withdraw the listing. Admin only. */
+  async unlistSpace(instance: string, circleId: string) {
+    return this.client(instance).unlistSpace(await this.accessToken(instance), circleId);
+  }
+
+  /**
+   * Ask to join a Space by petition. Anyone with an account here may ask; whether the
+   * Space takes petitions, and how many of its members must endorse one, is its own
+   * governance — the Space still decides, and an accepted petition admits through the
+   * ordinary credentialled path. Phone only.
+   */
+  async petitionToJoin(instance: string, circleId: string, message?: string) {
+    const api = this.client(instance);
+    const bundle = await this.#context();
+    const ch = await api.challenge(bundle.vtaDid);
+    const signature = this.#sign(bundle, 'petition', ch.domain, `${ch.nonce}:${circleId}`);
+    return api.filePetition(await this.accessToken(instance), circleId, {
+      ...(message ? { message } : {}), nonce: ch.nonce, signature,
+    });
+  }
+
+  /** Endorse someone's petition to join a Space you are in. Phone only. */
+  async endorsePetition(instance: string, petitionId: string) {
+    const api = this.client(instance);
+    const bundle = await this.#context();
+    const ch = await api.challenge(bundle.vtaDid);
+    const signature = this.#sign(bundle, 'endorse', ch.domain, `${ch.nonce}:${petitionId}`);
+    return api.endorsePetition(await this.accessToken(instance), petitionId, { nonce: ch.nonce, signature });
+  }
+
+  /** Decline a petition (a member of the Space) — it admits nobody, so it is not signed. */
+  async declinePetition(instance: string, petitionId: string) {
+    return this.client(instance).declinePetition(await this.accessToken(instance), petitionId);
+  }
+
+  /** Withdraw your own petition. */
+  async withdrawPetition(instance: string, petitionId: string) {
+    return this.client(instance).withdrawPetition(await this.accessToken(instance), petitionId);
+  }
+
   /**
    * Copy the membership credentials this organization issued to the person
    * into their own VTA-layer store (verified there), including revocations.

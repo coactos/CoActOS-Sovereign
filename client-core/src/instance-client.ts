@@ -450,6 +450,37 @@ export interface LinkSessionStatus {
   did?: string;
 }
 
+export interface SpaceListing {
+  circleId: string;
+  did: string;
+  title: string;
+  kind: string;
+  purpose: string;
+  memberCount: number;
+  instance: string;
+  join: { mode: 'petition' | 'invitation'; minApprovals: number | null; rule: string | null };
+  listedAt: string;
+  updatedAt: string;
+  /** The descriptor the Space signed, exactly as stored. */
+  listing: Record<string, unknown>;
+  signature: string;
+  signerDid: string;
+  signerKey: string;
+}
+
+export interface Petition {
+  id: string;
+  circleId: string;
+  requesterDid: string;
+  requesterName: string;
+  message: string;
+  status: 'pending' | 'accepted' | 'declined' | 'withdrawn';
+  threshold: number;
+  endorsements: string[];
+  createdAt: string;
+  decidedAt: string | null;
+}
+
 export interface LinkedDevice {
   id: string;
   label: string;
@@ -605,6 +636,52 @@ export class InstanceClient {
 
   formalizeCircle(token: string, id: string, body: { nonce: string; signature: string }) {
     return this.#call<CircleDetail>('POST', `/api/v1/circles/${encodeURIComponent(id)}/formalize`, { token, body });
+  }
+
+  // ── the directory and join petitions (P10) ─────────────────────────────
+
+  /** This instance's listed Spaces. Public — it is a directory. */
+  directory() {
+    return this.#call<{ spaces: SpaceListing[] }>('GET', '/api/v1/directory');
+  }
+
+  /** One listed Space, as its landing page shows it. Public. By DID or by Space id. */
+  spaceListing(idOrDid: string) {
+    return this.#call<SpaceListing>('GET', `/api/v1/space?did=${encodeURIComponent(idOrDid)}`);
+  }
+
+  /** Publish (or re-publish) a Space's listing: an admin act, signed on the phone. */
+  setSpaceListing(token: string, circleId: string, body: { title?: string; purpose?: string; nonce: string; signature: string }) {
+    return this.#call<SpaceListing>('PUT', `/api/v1/spaces/${encodeURIComponent(circleId)}/listing`, { token, body });
+  }
+
+  /** Withdraw a listing: the Space stops being discoverable. */
+  unlistSpace(token: string, circleId: string) {
+    return this.#call<{ listed: boolean; did: string }>('DELETE', `/api/v1/spaces/${encodeURIComponent(circleId)}/listing`, { token });
+  }
+
+  /** A Space's petitions: its members see the open ones; a petitioner sees their own. */
+  spacePetitions(token: string, circleId: string) {
+    return this.#call<{ circleId: string; youAreAMember: boolean; petitions: Petition[] }>(
+      'GET', `/api/v1/spaces/${encodeURIComponent(circleId)}/petitions`, { token });
+  }
+
+  /** Ask to join a Space by petition. */
+  filePetition(token: string, circleId: string, body: { message?: string; nonce: string; signature: string }) {
+    return this.#call<Petition>('POST', `/api/v1/spaces/${encodeURIComponent(circleId)}/petitions`, { token, body });
+  }
+
+  /** Endorse a petition (members of that Space only). */
+  endorsePetition(token: string, petitionId: string, body: { nonce: string; signature: string }) {
+    return this.#call<Petition & { admitted: boolean }>('POST', `/api/v1/petitions/${encodeURIComponent(petitionId)}/endorse`, { token, body });
+  }
+
+  declinePetition(token: string, petitionId: string) {
+    return this.#call<Petition>('POST', `/api/v1/petitions/${encodeURIComponent(petitionId)}/decline`, { token });
+  }
+
+  withdrawPetition(token: string, petitionId: string) {
+    return this.#call<Petition>('POST', `/api/v1/petitions/${encodeURIComponent(petitionId)}/withdraw`, { token });
   }
 
   // ── a community's policy (the stack's rules, applied to it) ─────────────

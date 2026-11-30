@@ -134,10 +134,10 @@ test('direct messages; devices the directory cannot prove are never given keys',
   // A device slipped into the directory without the member's proof is rejected on the device.
   const { members } = await api().chatDirectory(await tok(grace), [alan.did]);
   const forged = { ...members[0], devices: [...members[0].devices, { id: 'evil', kind: 'browser' as const, agreementKey: members[0].devices[0].agreementKey }] };
-  const v = verifyMemberDevices(forged, 'chat.example.com');
+  const v = verifyMemberDevices(forged);
   assert.deepEqual(v.rejected.map((r) => r.id), ['evil']);
   const swapped = { ...members[0], devices: [{ ...members[0].devices[0], agreementKey: Buffer.from(newAgreementKeyPair().publicKey).toString('base64') }] };
-  assert.equal(verifyMemberDevices(swapped, 'chat.example.com').devices.length, 0, 'a replaced phone key fails');
+  assert.equal(verifyMemberDevices(swapped).devices.length, 0, 'a replaced phone key fails');
 });
 
 test('long polling wakes a waiting device when a message arrives', async () => {
