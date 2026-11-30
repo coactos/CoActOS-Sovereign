@@ -11,21 +11,17 @@
  * last 30 days and can be revoked from any signed-in session of the member.
  */
 import { randomBytes } from 'node:crypto';
-import { keyFingerprint, buildCoactosLink, linkFingerprint, linkNonce as sharedLinkNonce, signedStatement } from '@coactos/client-core/protocol';
-import { primitives } from '@coactos/vta-core';
+import { CONTEXT_ID, keyFingerprint, buildCoactosLink, linkFingerprint } from '@coactos/client-core/protocol';
+import { delegationRootKeyVersion, extractEd25519PublicKey, primitives, verifyContextDelegation } from '@coactos/vta-core';
 import type { Db } from '../db/sqlite.js';
-import { IdentityError, verifyContextSignature } from './member-identity.js';
+import type { TrustDb } from '../trust/trust-db.js';
+import { IdentityError, storedLog } from './member-identity.js';
 import type { AuthedMember } from './member-service.js';
 
 const SESSION_TTL_S = 5 * 60;
 const LINK_DAYS = 30;
 
 export const fingerprintOf = (publicKey: Uint8Array) => keyFingerprint(primitives.sha256, publicKey);
-
-/** The exact nonce the phone signs into its `coactos-link/v1` statement (covers the chat key too). */
-export function linkNonce(sessionId: string, publicKey: Uint8Array, chatKey?: Uint8Array | null): string {
-  return sharedLinkNonce(primitives.sha256, sessionId, publicKey, chatKey);
-}
 
 /** Hooks for the chat service: a browser was linked or unlinked. */
 export interface DeviceEvents {
@@ -35,14 +31,14 @@ export interface DeviceEvents {
 
 export class DeviceService {
   readonly #db: Db;
-  readonly #domain: string;
   readonly #publicUrl: string;
+  readonly #trust: TrustDb;
   events: DeviceEvents = { linked: async () => {}, revoked: async () => {} };
 
-  constructor(deps: { db: Db; domain: string; publicUrl: string }) {
+  constructor(deps: { db: Db; publicUrl: string; trust: TrustDb }) {
     this.#db = deps.db;
-    this.#domain = deps.domain;
     this.#publicUrl = deps.publicUrl;
+    this.#trust = deps.trust;
   }
 
   async createSession(publicKeyB64: unknown, label: unknown, chatKeyB64?: unknown) {
@@ -91,8 +87,14 @@ export class DeviceService {
     };
   }
 
-  /** The phone approves a pending link with its CoActOS context key. */
-  async approve(member: AuthedMember, sessionId: string, signature: unknown) {
+  /**
+   * The phone approves a pending link by **delegating the browser's own keys** to the
+   * VTA: a stack `DelegationCredential`, signed by the VTA's root key (P7). We verify
+   * it against the member's rotation log and require it to name exactly the keys this
+   * browser asked to be linked with — so the browser no longer gets in on a server-side
+   * "approved" flag.
+   */
+  async approve(member: AuthedMember, sessionId: string, body: Record<string, unknown>) {
     if (member.deviceId) throw new IdentityError('Approve linked browsers from your phone.', 403);
     const client = await this.#db.connect();
     try {
@@ -104,30 +106,27 @@ export class DeviceService {
       if (s.approved_at) throw new IdentityError('This browser is already linked.', 409);
       if (s.expires_at.getTime() < Date.now()) throw new IdentityError('This link request expired. Reload the page on your computer.', 410);
 
-      const ctx = (await client.query(
-        'SELECT signing_public_key FROM app.member_contexts WHERE identity_uuid = $1 AND revoked_at IS NULL', [member.identityUuid],
-      )).rows[0];
-      if (!ctx) throw new IdentityError('Sign in again on your phone.', 401);
-      const publicKey = new Uint8Array(s.public_key);
-      const chatKey = s.chat_agreement_key ? new Uint8Array(s.chat_agreement_key) : null;
-      const statement = signedStatement('link', this.#domain, linkNonce(sessionId, publicKey, chatKey), member.did);
-      verifyContextSignature(new Uint8Array(ctx.signing_public_key), statement, signature);
+      const requestedKey = new Uint8Array(s.public_key);
+      const requestedChat = s.chat_agreement_key ? new Uint8Array(s.chat_agreement_key) : null;
+      const delegated = await this.#verifyDeviceDelegation(member, body.delegation, requestedKey, requestedChat);
 
       const deviceId = randomBytes(12).toString('base64url');
       const expiresAt = new Date(Date.now() + LINK_DAYS * 86_400_000);
       // An earlier, still-active link of this same browser key is replaced by the new one.
       const replaced = (await client.query(
-        'UPDATE app.linked_devices SET revoked_at = now() WHERE public_key = $1 AND revoked_at IS NULL RETURNING id, identity_uuid', [Buffer.from(publicKey)],
+        'UPDATE app.linked_devices SET revoked_at = now() WHERE public_key = $1 AND revoked_at IS NULL RETURNING id, identity_uuid',
+        [Buffer.from(delegated.signingPublicKey)],
       )).rows as Array<{ id: string; identity_uuid: string }>;
       await client.query(
-        `INSERT INTO app.linked_devices (id, identity_uuid, public_key, label, approval, expires_at, chat_agreement_key)
+        `INSERT INTO app.linked_devices (id, identity_uuid, public_key, label, delegation, expires_at, chat_agreement_key)
          VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-        [deviceId, member.identityUuid, Buffer.from(publicKey), s.label, JSON.stringify({ statement, signature }), expiresAt, s.chat_agreement_key],
+        [deviceId, member.identityUuid, Buffer.from(delegated.signingPublicKey), s.label, JSON.stringify(body.delegation),
+          expiresAt, Buffer.from(delegated.agreementPublicKey)],
       );
       await client.query('UPDATE app.link_sessions SET approved_at = now(), device_id = $2 WHERE id = $1', [sessionId, deviceId]);
       await client.query('COMMIT');
       for (const old of replaced) await this.events.revoked(old.identity_uuid, old.id);
-      if (chatKey) await this.events.linked(member.identityUuid, deviceId);
+      await this.events.linked(member.identityUuid, deviceId);
       return { deviceId, label: s.label as string, expiresAt };
     } catch (err) {
       await client.query('ROLLBACK').catch(() => {});
@@ -135,6 +134,42 @@ export class DeviceService {
     } finally {
       client.release();
     }
+  }
+
+  /**
+   * Verify the phone's delegation for a browser link: a `DelegationCredential` issued
+   * by the member's VTA (root key) that names exactly the keys this browser asked to
+   * be linked with. Returns the delegated keys — which are what the instance stores,
+   * so the browser's credentials come from the credential, not from its own request.
+   */
+  async #verifyDeviceDelegation(
+    member: AuthedMember, vc: unknown, expectedKey: Uint8Array, expectedChat: Uint8Array | null,
+  ): Promise<{ signingPublicKey: Uint8Array; agreementPublicKey: Uint8Array }> {
+    if (!vc || typeof vc !== 'object') throw new IdentityError('A delegation is required to approve a browser.', 400);
+    let version: number;
+    try { version = delegationRootKeyVersion(vc); } catch (err) { throw new IdentityError((err as Error).message, 400); }
+    const log = await storedLog(this.#trust.ds, member.did);
+    const logEntry = log.find((e) => e.version === version);
+    if (!logEntry) throw new IdentityError(`Your rotation log has no key version ${version}.`, 400);
+    let delegated: { signingPublicKey: Uint8Array; agreementPublicKey: Uint8Array };
+    try {
+      delegated = verifyContextDelegation(vc, {
+        vtaDid: member.did,
+        rootPublicKey: extractEd25519PublicKey(logEntry.didDocument),
+        contextId: CONTEXT_ID,
+        requirePurposes: ['keyAgreement'],
+      });
+    } catch (err) {
+      throw new IdentityError(`The delegation does not verify: ${(err as Error).message}`, 400);
+    }
+    const same = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((x, i) => x === b[i]);
+    if (!same(delegated.signingPublicKey, expectedKey)) {
+      throw new IdentityError('That delegation is for a different sign-in key than this browser asked for.', 400);
+    }
+    if (expectedChat && !same(delegated.agreementPublicKey, expectedChat)) {
+      throw new IdentityError('That delegation is for a different chat key than this browser asked for.', 400);
+    }
+    return delegated;
   }
 
   async list(member: AuthedMember) {

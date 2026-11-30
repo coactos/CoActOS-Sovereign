@@ -13,7 +13,11 @@ import {
   type AppContextBundle,
   type RotationLogEntry,
 } from '@coactos/vta-core';
-import { CONTEXT_ID, linkFingerprint, linkNonce, parseCoactosLink, signedStatement, type SignedPurpose } from './protocol.js';
+import { CONTEXT_ID, linkFingerprint, parseCoactosLink, signedStatement, type SignedPurpose } from './protocol.js';
+
+/** How long a browser's delegated keys stay valid (it can be linked again after). */
+const LINK_DELEGATION_DAYS = 90;
+
 import { InstanceClient, type CeremonyView, type ConnectionSession, type IdentityPresentation } from './instance-client.js';
 import { ChatEngine, type ChatStore } from './chat/chat-engine.js';
 
@@ -121,17 +125,26 @@ export class CoactosClient {
     return { ...session, fingerprint: linkFingerprint(primitives.sha256, keys.authKey, keys.chatKey) };
   }
 
+  /**
+   * Approve a browser by **delegating its own keys** to this VTA: a stack
+   * `DelegationCredential` signed by the VTA's root key, naming the browser's sign-in
+   * and chat keys. The instance verifies it like any other credential, so "this
+   * browser may act for me" is a verifiable credential rather than a server flag.
+   * Phone only.
+   */
   async approveLink(instance: string, sessionId: string): Promise<{ deviceId: string; label: string; expiresAt: string }> {
     const api = this.client(instance);
     const session = await api.linkSession(sessionId);
     if (session.status !== 'pending') throw new Error(session.status === 'expired' ? 'This link request expired.' : 'This browser is already linked.');
-    const bundle = await this.#context();
-    const info = await api.info();
     const keys = linkKeys(session);
-    // The approval covers the browser's sign-in key and chat key (full hash), computed here, not taken from the server.
-    const nonce = linkNonce(primitives.sha256, sessionId, keys.authKey, keys.chatKey);
-    const signature = this.#sign(bundle, 'link', info.domain, nonce);
-    return api.approveLink(await this.accessToken(instance), sessionId, signature);
+    if (!keys.chatKey) throw new Error('That browser did not offer a chat key, so it cannot be linked.');
+    const delegation = await this.#agent.delegateDeviceKeys({
+      contextId: CONTEXT_ID,
+      signingPublicKey: keys.authKey,
+      agreementPublicKey: keys.chatKey,
+      validUntil: Math.floor(Date.now() / 1000) + LINK_DELEGATION_DAYS * 86_400,
+    });
+    return api.approveLink(await this.accessToken(instance), sessionId, { delegation });
   }
 
   /**

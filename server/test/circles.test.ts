@@ -1,7 +1,7 @@
 /** Teams and projects: informal groups, formal groups (VTCs + VMCs), permissions and nesting. */
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { ed25519 } from '@noble/curves/ed25519.js';
+import { ed25519, x25519 } from '@noble/curves/ed25519.js';
 import { InstanceClient, LinkedBrowserClient } from '@coactos/client-core';
 import { verifyDtgProof } from '@p2p-trust-stack/core/services/dtg-credential.js';
 import { resolveDidPeer4 } from '@p2p-trust-stack/core/did/resolve.js';
@@ -116,7 +116,9 @@ test('formalizing requires an org admin, a real CoActOS signature, the phone, an
   let link: { deviceId: string; did: string } | null = null;
   const browser = new LinkedBrowserClient(inst.url, { publicKey: ed25519.getPublicKey(secret), sign: async (x) => ed25519.sign(x, secret) },
     { get: async () => link, set: async (v) => { link = v; }, clear: async () => { link = null; } });
-  const s = await browser.startLink('Laptop');
+  // A browser presents its chat (key-agreement) key: the VTA's delegation names it.
+  const chatKey = x25519.getPublicKey(x25519.utils.randomSecretKey());
+  const s = await browser.startLink('Laptop', chatKey);
   await ada.client.approveLink(inst.url, s.sessionId);
   await browser.waitForApproval(s.sessionId, { intervalMs: 10 });
   const ch2 = await api().challenge(ada.did);

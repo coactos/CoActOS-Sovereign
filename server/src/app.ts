@@ -75,7 +75,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   // The instance sits behind the stack's Caddy; only it (a private address) may set the client IP.
   const app = Fastify({ logger: deps.logger ?? false, trustProxy: deps.trustProxy ?? 'loopback, linklocal, uniquelocal', bodyLimit: 256 * 1024 });
   const setup = new SetupService(deps);
-  const devices = new DeviceService({ db: deps.db, domain: deps.domain, publicUrl: deps.publicUrl });
+  const devices = new DeviceService({ db: deps.db, publicUrl: deps.publicUrl, trust: deps.trust });
   const governance = new GovernanceService({ db: deps.db });
   const bus = new EventBus();
   const push = deps.push ?? new ExpoPushSender();
@@ -543,8 +543,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     devices.createSession(req.body?.publicKey, req.body?.label, req.body?.chatAgreementKey));
   app.get<{ Params: { id: string } }>(`${API}/link/sessions/:id`, { preHandler: limit(authLimiter) }, async (req) =>
     devices.sessionStatus(req.params.id));
-  app.post<{ Params: { id: string }; Body: { signature?: string } }>(`${API}/link/sessions/:id/approve`, { preHandler: requireMember }, async (req) =>
-    devices.approve(req.member!, req.params.id, req.body?.signature));
+  app.post<{ Params: { id: string }; Body: Record<string, unknown> }>(`${API}/link/sessions/:id/approve`, { preHandler: requireMember }, async (req) =>
+    devices.approve(req.member!, req.params.id, req.body ?? {}));
   app.get(`${API}/devices`, { preHandler: requireMember }, async (req) => devices.list(req.member!));
   app.post<{ Params: { id: string } }>(`${API}/devices/:id/revoke`, { preHandler: requireMember }, async (req) =>
     devices.revoke(req.member!, req.params.id));

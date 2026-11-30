@@ -84,7 +84,7 @@ export class ChatService {
     for (const x of members) {
       const log = await storedLog(this.#trust.ds, x.did);
       const browsers = (await this.#db.query(
-        `SELECT id, public_key, chat_agreement_key, approval FROM app.linked_devices
+        `SELECT id, public_key, chat_agreement_key, delegation FROM app.linked_devices
           WHERE identity_uuid = $1 AND revoked_at IS NULL AND expires_at > now() AND chat_agreement_key IS NOT NULL`, [x.identity_uuid],
       )).rows;
       out.push({
@@ -94,7 +94,7 @@ export class ChatService {
         devices: [
           { id: phoneId(x.identity_uuid), kind: 'phone', agreementKey: b64(x.agreement_public_key) },
           ...browsers.map((b) => ({
-            id: b.id, kind: 'browser', agreementKey: b64(b.chat_agreement_key), authKey: b64(b.public_key), approval: b.approval,
+            id: b.id, kind: 'browser', agreementKey: b64(b.chat_agreement_key), authKey: b64(b.public_key), delegation: b.delegation,
           })),
         ],
       });

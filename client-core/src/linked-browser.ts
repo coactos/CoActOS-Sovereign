@@ -48,7 +48,9 @@ export class LinkedBrowserClient {
 
   /**
    * Open a link request; show `linkUrl` as a QR code and `fingerprint` as text.
-   * `chatAgreementKey` is the browser's X25519 chat key, certified by the phone's approval.
+   * `chatAgreementKey` is the browser's X25519 chat key; the phone's VTA delegates
+   * exactly this key (and the sign-in key above) as its proof, and chat peers check
+   * that delegation before they will hand over a sender key.
    * The fingerprint is computed here from the browser's own keys, never taken from the server.
    */
   async startLink(label: string, chatAgreementKey?: Uint8Array) {

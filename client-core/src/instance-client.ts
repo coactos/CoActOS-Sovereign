@@ -695,9 +695,9 @@ export class InstanceClient {
     return this.#call<LinkSessionStatus>('GET', `/api/v1/link/sessions/${encodeURIComponent(sessionId)}`);
   }
 
-  approveLink(token: string, sessionId: string, signature: string) {
+  approveLink(token: string, sessionId: string, body: { delegation: unknown }) {
     return this.#call<{ deviceId: string; label: string; expiresAt: string }>(
-      'POST', `/api/v1/link/sessions/${encodeURIComponent(sessionId)}/approve`, { token, body: { signature } });
+      'POST', `/api/v1/link/sessions/${encodeURIComponent(sessionId)}/approve`, { token, body });
   }
 
   devices(token: string) {

@@ -176,7 +176,7 @@ export class ChatEngine {
       const stamp = JSON.stringify([entry.rotationLog.length, entry.delegation, entry.devices]);
       let v = this.#verified.get(entry.did);
       if (!v || v.stamp !== stamp) {
-        v = { devices: verifyMemberDevices(entry, this.#domain).devices, stamp };
+        v = { devices: verifyMemberDevices(entry).devices, stamp };
         this.#verified.set(entry.did, v);
       }
       out.push(...v.devices);

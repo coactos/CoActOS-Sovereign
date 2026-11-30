@@ -63,6 +63,21 @@ export interface VtaSummary {
   rootKeyVersion: number;
 }
 
+/**
+ * Delegating a **device's own** keys (a second device — a browser — whose keys the VTA
+ * does not derive). The keys belong to that device; this layer only signs for them.
+ */
+export interface DeviceDelegationRequest {
+  contextId: string;
+  /** The device's Ed25519 sign-in key. */
+  signingPublicKey: Uint8Array;
+  /** The device's X25519 key-agreement (chat) key. */
+  agreementPublicKey: Uint8Array;
+  /** Unix seconds. */
+  validUntil: number;
+  purposes?: DelegationPurpose[];
+}
+
 /** What an app receives: keys for its own context plus proof they speak for the VTA. */
 export interface AppContextBundle {
   contextId: string;
@@ -105,6 +120,12 @@ export interface AgentHost {
    * verifier sees `community === signerDid`).
    */
   attestArtifact(request: SelfAttestationRequest): Promise<DtgCredentialVc>;
+  /**
+   * Delegate a **device's own** keys to this VTA for one app context — a second
+   * device (a browser) that cannot hold the root seed. Returns a stack
+   * `DelegationCredential` signed by the VTA's root key.
+   */
+  delegateDeviceKeys(input: DeviceDelegationRequest): Promise<DtgCredentialVc>;
   /** Keep a copy of a signature (anyone's), verified against the signer's rotation log. */
   keepSignature(vc: DtgCredentialVc, signerRotationLog: string[]): Promise<VerifiedSignature>;
   listSignatures(artifactId?: string): Promise<Array<{ uuid: string; status: string; vc: DtgCredentialVc }>>;
@@ -313,13 +334,7 @@ export class EmbeddedVtaLayer implements AgentHost {
    * The delegated keys are supplied by the caller because they belong to that device;
    * this layer only signs for them.
    */
-  async delegateDeviceKeys(input: {
-    contextId: string;
-    signingPublicKey: Uint8Array;
-    agreementPublicKey: Uint8Array;
-    validUntil: number;
-    purposes?: DelegationPurpose[];
-  }): Promise<DtgCredentialVc> {
+  async delegateDeviceKeys(input: DeviceDelegationRequest): Promise<DtgCredentialVc> {
     const vta = await this.getVta();
     if (!vta) throw new VtaLayerError('No VTA on this device.');
     if (input.signingPublicKey.length !== 32) throw new VtaLayerError('A device signing key must be 32 bytes (Ed25519).');

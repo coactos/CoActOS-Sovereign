@@ -75,6 +75,14 @@ export function registerVtaOps(channel, run, send, getLayer) {
   von('vta.listCredentials', (l) => l.listCredentials());
   von('vta.signArtifact', (l, p) => l.signArtifact(String(p.contextId ?? ''), p.request));
   von('vta.attestArtifact', (l, p) => l.attestArtifact(p.request));
+  // A device's own keys (a browser) are delegated by the VTA: base64 in, credential out.
+  von('vta.delegateDevice', (l, p) => l.delegateDeviceKeys({
+    contextId: String(p.contextId ?? ''),
+    signingPublicKey: new Uint8Array(Buffer.from(String(p.signingPublicKey ?? ''), 'base64')),
+    agreementPublicKey: new Uint8Array(Buffer.from(String(p.agreementPublicKey ?? ''), 'base64')),
+    validUntil: Number(p.validUntil ?? 0),
+    ...(Array.isArray(p.purposes) ? { purposes: p.purposes } : {}),
+  }));
   von('vta.keepSignature', (l, p) => l.keepSignature(p.vc, p.signerRotationLog));
   von('vta.listSignatures', (l, p) => l.listSignatures(p.artifactId));
   von('vta.signRelationshipMessage', (l, p) => l.signRelationshipMessage(p.message));

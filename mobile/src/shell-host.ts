@@ -16,6 +16,7 @@ import type {
   AppContextBundle,
   CompleteRelationshipInput,
   DtgCredentialVc,
+  DeviceDelegationRequest,
   HandshakeMessage,
   HeldCredential,
   HeldRelationship,
@@ -32,6 +33,12 @@ import { request } from './agent';
 
 /** base64 → bytes (the bridge is JSON; key material crosses as base64). */
 const unb64 = (s: string): Uint8Array => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+/** bytes → base64, for the same reason. */
+const encodeKey = (u: Uint8Array): string => {
+  let s = '';
+  for (const b of u) s += String.fromCharCode(b);
+  return btoa(s);
+};
 
 /**
  * ngrok's free tier shows a browser interstitial to requests that look like a
@@ -88,6 +95,17 @@ export class ShellAgentHost implements AgentHost {
   /** Attest an artifact of the person's own (a personal asset): self-issued. */
   attestArtifact(request0: SelfAttestationRequest): Promise<DtgCredentialVc> {
     return request('vta.attestArtifact', { request: request0 });
+  }
+
+  /** Delegate a device's own keys (a browser) to this VTA for the app context. */
+  delegateDeviceKeys(input: DeviceDelegationRequest): Promise<DtgCredentialVc> {
+    return request('vta.delegateDevice', {
+      contextId: input.contextId,
+      signingPublicKey: encodeKey(input.signingPublicKey),
+      agreementPublicKey: encodeKey(input.agreementPublicKey),
+      validUntil: input.validUntil,
+      ...(input.purposes ? { purposes: input.purposes } : {}),
+    });
   }
 
   keepSignature(vc: DtgCredentialVc, signerRotationLog: string[]): Promise<VerifiedSignature> {

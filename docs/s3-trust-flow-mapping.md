@@ -43,8 +43,8 @@ Legend: **Retires** = server/device code that goes away once the stack path land
 | | |
 |---|---|
 | **Current** | `createLinkSession` → `coactos://link?...`; phone `approveLink(sessionId, signature)`; browser holds its own keys certified by the phone. |
-| **Stack** | `contexts.provision` (a second device gets an app context on the same VTA) + `delegations`; the stack's `Host`/keystore holds the browser/device keys. |
-| **Retires** | the bespoke link-session table + approval signature; the `coactos://link` link (or keep it as a thin wrapper carrying an OOBI/context request). |
+| **Stack** | `contexts.provision` (a second device gets an app context on the same VTA) + `delegations`; the stack's `Host`/keystore holds the browser/device keys. **Landed (P7, D-29):** the phone's VTA signs a `DelegationCredential` over the **browser's own** keys (`vta-core.delegateDeviceKeys`), the instance verifies it against the member's rotation log and requires it to name exactly the keys the browser requested, and chat peers verify the same credential per device. |
+| **Retires** | the bespoke `coactos-link/v1` **statement** + its `linkNonce` + the phone's context-key approval signature (✅ done). The link **session** remains as the transport — a thin wrapper carrying the context request, which this mapping allowed. |
 
 ## 5. In-person connection + peer VRC (currently the relayed ceremony, D17)
 

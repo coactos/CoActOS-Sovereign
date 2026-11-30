@@ -74,12 +74,3 @@ export function linkFingerprint(sha256: (b: Uint8Array) => Uint8Array, authKey: 
   return keyFingerprint(sha256, joinKeys(authKey, chatKey));
 }
 
-/**
- * The nonce the phone signs into its `coactos-link/v1` statement: the session
- * plus the full SHA-256 of the browser's keys. The signed statement is then the
- * browser's certificate: chat peers check it to trust the browser's chat key.
- */
-export function linkNonce(sha256: (b: Uint8Array) => Uint8Array, sessionId: string, authKey: Uint8Array, chatKey?: Uint8Array | null): string {
-  const hex = Array.from(sha256(joinKeys(authKey, chatKey)), (b) => b.toString(16).padStart(2, '0')).join('');
-  return `${sessionId}:${hex}`;
-}

@@ -1,8 +1,9 @@
 /** Linked browsers: a laptop browser signs in on the web by scanning with the phone. */
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { ed25519 } from '@noble/curves/ed25519.js';
+import { ed25519, x25519 } from '@noble/curves/ed25519.js';
 import { LinkedBrowserClient, InstanceClient, parseCoactosLink, type BrowserSigner, type LinkStore } from '@coactos/client-core';
+import { buildContextDelegation } from '@coactos/vta-core';
 import { deviceWithVta } from '../scripts/device-sim.ts';
 import { startInstance, type RunningInstance } from './helpers.ts';
 
@@ -20,16 +21,18 @@ after(async () => { await inst.close(); });
 function browser() {
   const secret = ed25519.utils.randomSecretKey();
   const signer: BrowserSigner = { publicKey: ed25519.getPublicKey(secret), sign: async (d) => ed25519.sign(d, secret) };
+  // Its chat (key-agreement) key: the VTA's delegation names it, so a browser without one cannot link.
+  const chatKey = x25519.getPublicKey(x25519.utils.randomSecretKey());
   let link: { deviceId: string; did: string } | null = null;
   const store: LinkStore = { get: async () => link, set: async (v) => { link = v; }, clear: async () => { link = null; } };
-  return { client: new LinkedBrowserClient(inst.url, signer, store), store: () => link };
+  return { client: new LinkedBrowserClient(inst.url, signer, store), store: () => link, chatKey };
 }
 
 const status = (e: { status?: number }) => e.status;
 
 test('a browser is linked by the phone and then signs in on its own', async () => {
   const b = browser();
-  const start = await b.client.startLink('Chrome on MacBook');
+  const start = await b.client.startLink('Chrome on MacBook', b.chatKey);
   const link = parseCoactosLink(start.linkUrl);
   assert.equal(link.kind, 'link');
 
@@ -46,33 +49,44 @@ test('a browser is linked by the phone and then signs in on its own', async () =
 
 test('only the phone can approve links; a linked browser cannot link another browser', async () => {
   const first = browser();
-  const s1 = await first.client.startLink('Firefox');
+  const s1 = await first.client.startLink('Firefox', first.chatKey);
   await phone.client.approveLink(inst.url, s1.sessionId);
   await first.client.waitForApproval(s1.sessionId, { intervalMs: 10 });
 
   const second = browser();
-  const s2 = await second.client.startLink('Safari');
-  await assert.rejects(first.client.api.approveLink(await first.client.accessToken(), s2.sessionId, 'x'), (e) => status(e as never) === 403);
+  const s2 = await second.client.startLink('Safari', second.chatKey);
+  await assert.rejects(first.client.api.approveLink(await first.client.accessToken(), s2.sessionId, { delegation: {} }), (e) => status(e as never) === 403);
 });
 
-test('an approval must be signed by the member’s CoActOS key', async () => {
+test('an approval must be a delegation signed by the member’s VTA root key', async () => {
   const b = browser();
-  const s = await b.client.startLink('Edge');
-  const forged = Buffer.from(ed25519.sign(new Uint8Array(32), ed25519.utils.randomSecretKey())).toString('base64');
-  await assert.rejects(new InstanceClient(inst.url).approveLink(await phone.client.accessToken(inst.url), s.sessionId, forged),
-    (e) => status(e as never) === 401);
+  const s = await b.client.startLink('Edge', b.chatKey);
+  // A well-formed DelegationCredential whose proof is NOT the member's root key.
+  const forged = buildContextDelegation({
+    vtaDid: phone.did,
+    rootSecretKey: ed25519.utils.randomSecretKey(),
+    rootKeyVersion: 0,
+    contextId: 'coactos',
+    contextSigningPublicKey: ed25519.getPublicKey(ed25519.utils.randomSecretKey()),
+    contextAgreementPublicKey: b.chatKey,
+    validUntil: Math.floor(Date.now() / 1000) + 3600,
+  });
+  await assert.rejects(
+    new InstanceClient(inst.url).approveLink(await phone.client.accessToken(inst.url), s.sessionId, { delegation: forged }),
+    (e) => status(e as never) === 400,
+  );
 });
 
 test('expired link requests cannot be approved', async () => {
   const b = browser();
-  const s = await b.client.startLink('Old tab');
+  const s = await b.client.startLink('Old tab', b.chatKey);
   await inst.env.db.query("UPDATE app.link_sessions SET expires_at = now() - interval '1 minute' WHERE id = $1", [s.sessionId]);
   await assert.rejects(phone.client.approveLink(inst.url, s.sessionId), /expired/);
 });
 
 test('the phone lists linked browsers and revoking one ends its access at once', async () => {
   const b = browser();
-  const s = await b.client.startLink('Work laptop');
+  const s = await b.client.startLink('Work laptop', b.chatKey);
   await phone.client.approveLink(inst.url, s.sessionId);
   await b.client.waitForApproval(s.sessionId, { intervalMs: 10 });
   const liveToken = await b.client.accessToken();
@@ -95,7 +109,7 @@ test('revoking the phone’s CoActOS access also cuts off its linked browsers', 
   const inv = await phone.client.client(inst.url).createInvite(await phone.client.accessToken(inst.url));
   await bob.client.useLink(inv.joinUrl, 'Bob');
   const b = browser();
-  const s = await b.client.startLink('Bob’s laptop');
+  const s = await b.client.startLink('Bob’s laptop', b.chatKey);
   await bob.client.approveLink(inst.url, s.sessionId);
   await b.client.waitForApproval(s.sessionId, { intervalMs: 10 });
   await b.client.accessToken();
@@ -118,12 +132,12 @@ test('members can edit their display name and view each other’s profiles', asy
 
 test('a browser can be linked again after being signed out', async () => {
   const b = browser();
-  const s1 = await b.client.startLink('Home laptop');
+  const s1 = await b.client.startLink('Home laptop', b.chatKey);
   await phone.client.approveLink(inst.url, s1.sessionId);
   await b.client.waitForApproval(s1.sessionId, { intervalMs: 10 });
   await b.client.unlink();
 
-  const s2 = await b.client.startLink('Home laptop');
+  const s2 = await b.client.startLink('Home laptop', b.chatKey);
   assert.equal(s2.fingerprint, s1.fingerprint, 'same browser key');
   await phone.client.approveLink(inst.url, s2.sessionId);
   await b.client.waitForApproval(s2.sessionId, { intervalMs: 10 });
