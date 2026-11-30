@@ -20,6 +20,7 @@ const SENDERS = [
   { label: 'agent', file: path.join(REPO, 'mobile', 'src', 'agent.ts') },
   { label: 'shell-host', file: path.join(REPO, 'mobile', 'src', 'shell-host.ts') },
   { label: 'personal-space', file: path.join(REPO, 'mobile', 'src', 'personal-space.ts') },
+  { label: 'profile', file: path.join(REPO, 'mobile', 'src', 'profile.ts') },
 ];
 const HANDLERS = [
   { label: 'agent-node', file: path.join(ROOT, 'www', 'nodejs', 'index.js') },

@@ -146,7 +146,7 @@ An **asset = content + an identity attestation + sharing/permission metadata.**
 | **P1 · Stack alignment (A0)** | ✅ Done 2026-11-29 — vendored `src/` (schema 15) deleted; `vta-core`/`client-core`/server + all tests repointed to `@p2p-trust-stack` 0.2.0 (schema 24, device migrations regenerated); `check:portability` walks the package's shipped `src/`; root deps pruned. |
 | **P2 · Runtime** | ✅ Done 2026-11-29 — the Capacitor shell is the device app; the native Expo build is retired (no native scripts/EAS/native onboarding screens); `mobile/` is the UI source, built as a web export for the shell + browser. PersonalSpace → P3. |
 | **P3 · Data model** | ✅ Done 2026-11-29 — **P3a:** the device PersonalSpace app DB + asset registry (`app-core`). **P3b:** the server app DB is **SQLite** (a pg-compatible shim over `node:sqlite`); the whole server suite runs without Postgres. |
-| **P4 · Profile** | Identity, agent name(s), profile/RCard claims, default public profile; PersonalSpace assets. |
+| **P4 · Profile** | ✅ Done 2026-11-29 — the **Profile screen** (`mobile/src/app/profile.tsx`) over the agent's `names.*`/`profiles.*` ops: your identity, profiles + claims, the default public profile, and registered agent names. (Top-level navigation → P8.) |
 | **P5 · Connections** | VRC create/manage (QR / OOBI); direct vs via-Space; retire the bespoke ceremony. |
 | **P6 · Lobby & Spaces** | Space = VTC (obscured); create / join / invite / public directory; relocate the group tooling; Personal↔Group asset sharing. |
 | **P7 · Web login via device** | Browser authorized by the phone on stack `contexts` + `delegations`; retire the `coactos://link` session. |
