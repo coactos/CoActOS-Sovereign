@@ -70,6 +70,9 @@ export function registerVtaOps(channel, run, send, getLayer) {
     const { encodeRotationLogEntry } = await import('./vta.bundle.mjs');
     return (await l.rotationLog()).map((e) => Buffer.from(encodeRotationLogEntry(e)).toString('base64'));
   });
+  // The 24 words behind this identity's seed — the same layer a phone runs, so the same
+  // words a phone shows. Read on demand; the app asks for them on the recovery screen.
+  von('vta.exportSeedPhrase', (l) => l.exportSeedPhrase());
   von('vta.provisionContext', (l, p) => l.provisionContext(String(p.contextId ?? '')).then(encodeBundle));
   von('vta.saveCredential', (l, p) => l.saveMembershipCredential(p.vc, p.status));
   von('vta.listCredentials', (l) => l.listCredentials());

@@ -63,6 +63,15 @@ export class ShellAgentHost implements AgentHost {
     return entries.map((b) => decodeRotationLogEntry(unb64(b)));
   }
 
+  /**
+   * The 24-word recovery phrase. The agent runs the same `vta-core` layer a phone runs, so
+   * this returns the same words a phone would — it was simply never wired to the bridge
+   * (the recovery screen threw `exportSeedPhrase is not a function` for want of one line).
+   */
+  exportSeedPhrase(): Promise<string> {
+    return request('vta.exportSeedPhrase', {});
+  }
+
   async provisionContext(contextId: string): Promise<AppContextBundle> {
     const b = await request<{
       contextId: string;

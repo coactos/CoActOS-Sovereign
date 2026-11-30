@@ -1,4 +1,4 @@
-import { Stack } from 'expo-router';
+import { Stack, router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useTheme } from '../ui';
@@ -37,6 +37,11 @@ export function ErrorBoundary({ error, retry }: { error: Error; retry: () => Pro
         </View>
         <Pressable onPress={() => void retry()} accessibilityRole="button" style={{ marginTop: 20 }}>
           <Text style={{ color: t.accent, fontWeight: '600' }}>Try again</Text>
+        </Pressable>
+        {/* A screen that errors while loading its own data fails again on every retry, which
+            leaves quitting the app as the only way out. This is the way back instead. */}
+        <Pressable onPress={() => router.replace('/')} accessibilityRole="button" style={{ marginTop: 14 }}>
+          <Text style={{ color: t.muted, fontWeight: '600' }}>Back to the app</Text>
         </Pressable>
       </ScrollView>
     </View>

@@ -163,6 +163,13 @@ both are needed for any Node ≥ 22 runtime. `cap sync ios` needs a working Coco
 (`webDir`); **run it before building the native app.** The app uses `mobile/src/device-bridge.ts` to
 drive the embedded agent, and falls back to the instance REST client in a plain browser.
 
+The screens reach the agent through `mobile/src/shell-host.ts`, which `device.web.ts` hands them
+**as if** it were the phone's VTA layer — so a method it does not implement throws on the device,
+not at build time (`d.vta.exportSeedPhrase is not a function` left the app on its error screen
+once). `npm test -w @coactos/mobile` now checks that statically: every `.vta.<method>` a screen
+calls must exist on `ShellAgentHost`, and every op the host sends must be registered in
+`www/nodejs/` (the `von('…')`/`on('…')` handlers).
+
 ## Still to port from `agent-app-mobile` (license-compatible)
 
 - Confirm the exact **`Nodejs.channel`/`addListener` API** and any further **Gradle runtime
