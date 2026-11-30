@@ -1,3 +1,6 @@
+> **⚠️ LARGELY SUPERSEDED (2026-11-29).** These divergences came from deviating from the *vendored* stack `src/` (schema 15). CoActOS is moving onto the **published** `@p2p-trust-stack` **0.2.0** (schema 24), which dissolves most of them (`docs/plan.md`). Kept for history; revisit each entry as `src/` is deleted.
+
+
 # Divergences from lp2ptoip (to square up later)
 
 Deviating from lp2ptoip to reach MVP is acceptable, as long as every deviation is

@@ -1,0 +1,172 @@
+# CoActOS Sovereign — Plan (current)
+
+**Status:** Current and authoritative for new work · **Updated:** 2026-11-29
+**Built on:** `@p2p-trust-stack/core` + `@p2p-trust-stack/app-api` **0.2.0** (stack schema 24), pinned exactly · dual-licensed **AGPL-3.0-only OR commercial**.
+
+> **Supersedes** `docs/coactos-sovereign-plan.md` (the vendored-`src/` era) and folds in `docs/updates-plan-2026-11-06.md`. The old plan is kept for history with a SUPERSEDED banner. Dated decisions live in `docs/decisions.md`.
+
+## 1. North star
+
+CoActOS Sovereign is a **trust app on the published P2P Trust Stack**, consumed as the app context `contextId: "coactos"`. It has two halves:
+
+- **Personal.** A private space — the **PersonalSpace** — where a person manages their own identity (their VTA, agent name(s), profile/RCard claims, default public profile) and keeps **assets** they choose to share or not.
+- **Social.** Group **Spaces** where people collaborate. Each Space carries the tooling CoActOS already offers: members, teams & projects, chat, meetings, votes, metrics, purpose, tensions, roles, decisions, agreements, rules, AI assistant and audit log.
+
+Principles:
+
+- A person's identity is a standard stack **VTA**, not a CoActOS account; CoActOS is one context on it and works with any stack-issued VTA.
+- The stack vocabulary is **obscured** by the app UI — a Space *is* a VTC, but the user only ever sees "Space".
+- **Private keys stay on the person's device**, in the embedded agent.
+
+## 2. Product model
+
+Three top-level functions:
+
+- **Profile** — set up and manage your identity: your VTA (surfaced as "your identity"), agent name(s), profile/RCard claims, and your default public profile. Backed by the stack's `identity` / `names` / `profiles` domains, obscured behind simple UI.
+- **Connections** — create and manage **VRCs** with other people (scan each other's QR codes, exchange OOBIs over Signal, etc.) and track each connection, including whether it is direct or through a Space.
+- **Lobby** — a panel for each Space you belong to; create your own Space (if you are associated with a CoActOS server); see invitations to join; browse a public directory of Spaces that have opted in, and send/receive join requests.
+
+Everything else lives **inside a Space** — the old Home/Productivity/Governance/Admin navigation becomes the inside of a GroupSpace.
+
+## 3. Obscuring layer
+
+The app never shows stack vocabulary. Mapping:
+
+| The user sees | The stack is doing |
+|---|---|
+| Space | a **VTC** (community) with its own governance rules |
+| Organization / CoActOS Server | a **VTN** (served by the utility server / hub) |
+| Your identity | a **VTA** (`did:scid:vh`) |
+| Connection | a **VRC** (relationship credential) |
+| Membership / Membership Level | a **VMC** (membership credential) |
+| Invitation | a **VIC** |
+| Assent / signature | a **VSC** (verified signature credential) |
+| Delegation | a **VDC** |
+| Profile / claims | `profiles` / `profile_claims` |
+
+## 4. Runtime & targets
+
+- **Device (mobile)** — the **Capacitor shell** in `device-shell/`, with an **embedded Node agent** running the published stack. This is required: the stack needs a real Node runtime (`node:sqlite`, libp2p/TSP) and Expo cannot host one. The shell also hosts the device's app databases.
+- **UI inside the shell** — the **Expo web export** (`mobile/` → `device-shell/www/`), shipped as-is. The **native Expo build is retired** as the device app. Moving to a plain-web UI (React + Vite) shared by shell and browser is a **later, separately-justified option**, not part of the first phases (see §13).
+- **Desktop browser** — the same web app, served by the CoActOS instance. A browser holds no identity: it is a **linked client**, authorized by the phone (stack `contexts` + `delegations` on the same VTA).
+- **Keys** — held by the embedded agent on the device, unlocked by passphrase. A biometric gate is an app-level addition (Capacitor plugin), not a change to where keys live.
+
+## 5. Architecture
+
+```
+Device (mobile)                          Desktop browser
++-------------------------------+        +-------------------------------+
+| Capacitor shell               |        | Web app (same code, served    |
+|  WebView UI (Expo web export) |        |  by the CoActOS instance)     |
+|  --- bridge (local only) ---  |        |  holds NO identity of its own |
+|  Embedded Node agent          |        +--------------+----------------+
+|   stack trust DB + keys       |                       | authorized by the
+|   PersonalSpace app DB        |                       | phone (contexts +
+|   GroupSpace replica(s)       |                       | delegations)
++---------------+---------------+                       |
+                | TSP / libp2p (trust)                  | HTTPS (app-only)
+                v                                       v
+        +-------------------- CoActOS server (L5, app-only) ----------------+
+        |  GroupSpace app DBs (SQLite) - app-only routes - serves web app  |
+        +------------------------------+----------------------------------+
+                                       | alongside
+                       +---------------v---------------+
+                       | Utility server (VTN hub, L5)  |  stack trust, TSP
+                       +-------------------------------+
+```
+
+## 6. Data model
+
+Two databases, associated by UUID/DID only — **no cross-database foreign keys**:
+
+- **Stack trust DB** (owned by the stack; in the agent on device, on the hub for the org): identity, DID docs, keys, rotation log, relationships, credentials (VMC/VIC/VRC/VSC/VDC), governance, profiles, claims.
+- **CoActOS app DB** (owned by CoActOS): everything app-only — decisions, votes, tensions, agreements' text & signer sets, meetings, metrics, purpose, notifications, audit, chat content, **assets**. References stack entities by UUID/DID.
+
+Placement — **one app DB per Space**:
+
+| DB | Type | Lives | Holds |
+|---|---|---|---|
+| **PersonalSpace** | personal | device only (agent) | personal app data + **assets** + profile presentation prefs (pointers to stack-owned profiles/claims) |
+| **GroupSpace** | group | server-authoritative (CoActOS server); device replica of the user-relevant subset | group tooling data + **shared assets** |
+
+- **SQLite everywhere** for app data: `node:sqlite` on the device (inside the agent); a SQLite file per Space on the server. **Postgres is dropped.** The bundled Postgres was only ever the *app* DB, never the stack's; the stack/hub store is separate (upstream uses Yugabyte). Server migrations port from Postgres SQL to SQLite.
+- Stack-owned facts are **never** duplicated into the app DB — only referenced.
+
+## 7. Asset model
+
+An **asset = content + an identity attestation + sharing/permission metadata.**
+
+- **Content** — one of: a **local file** (document, image) stored on device; an **external resource** (e.g. a Google Doc) the owner wants to make verifiable; or an **app-native object** (an agreement, a decision proposal, a document created in CoActOS).
+- **Attestation** — a stack **signature credential (VSC)** binding the content to a verified DID, for **provenance, ownership and sharing**. Reuses the existing signature flow (`signArtifact` / `keepSignature`).
+- **Permissions** — app-data rules in the owning Space's DB, **revocable**, granting access to a **connection** (VRC) or a **Space**. A shared asset is normally a reference, not a copy.
+
+**GroupSpaces hold shared assets**: PersonalSpace assets their owner shares *into* the Space, plus assets created *by* the group (agreements, decisions, shared documents).
+
+- **Open questions** (tracked in §13): hash-pinned vs URL-referenced external content and version handling; verifying external assets may need the hub's DID resolver.
+> Note: "PersonalSpace is device-only" describes the *metadata and locally stored files*; externally-hosted content lives wherever it lives.
+
+## 8. Deployment
+
+- **A PersonalSpace needs no server.** It lives entirely on the device.
+- **A GroupSpace requires a CoActOS server and a utility server** (the org's **VTN hub**). A person either deploys their own CoActOS server, or joins someone else's and is granted permission to create a group.
+- **Shape A (adopted):** the CoActOS app service runs **alongside** the utility server. All **trust** goes through the stack over TSP/libp2p against the hub; CoActOS owns only its **app-only** data and routes (see `docs/utility-server-integration.md`).
+
+## 9. UI / IA
+
+- Top level: **Profile · Connections · Lobby**.
+- A **Space** contains the collaboration tooling (the old Home/Productivity/Governance/Admin navigation, reorganised), including VRC badges on member panels.
+- The detailed UI notes in `docs/Notes for CoActOS Sovereign.md` are folded here and annotated as partly superseded.
+
+## 10. Stack alignment
+
+- Consume `@p2p-trust-stack/core` + `app-api` **0.2.0** (stack schema **24**) as a **dependency**. **Delete the vendored `src/` (schema 15)** and repoint `vta-core` / `client-core` onto the packages.
+- `vta-core` remains the documented **device bridge** to stack formats until a native `Host` ships upstream.
+- Retire the bespoke device↔instance **trust** plumbing per `docs/s3-trust-flow-mapping.md`: the `coactos://setup|join|connect|link` trust links, the relayed VRC ceremony (D17), the auth challenge/response for trust, and credential-sync polling — replaced by stack flows over TSP.
+- Remove `src/platform/fpts-home.ts`; adopt the stack's `P2PTS` home (`P2PTS_HOME`).
+
+## 11. Repository layout (target)
+
+| Path | What |
+|---|---|
+| `device-shell/` | **The device app**: Capacitor 8 + embedded Node agent (stack) + the UI web export. |
+| `mobile/` | The UI source (Expo). Built to a web export for the shell and the browser; **not** shipped as a native app. |
+| `server/` | The CoActOS instance: **app-only (L5)** service + per-Space app DBs (SQLite) + serves the web app. |
+| `vta-core/` | Device bridge to the stack formats (until a native host ships). |
+| `client-core/` | CoActOS on the device: instance app-client, chat, links. |
+| `deploy/` | Docker Compose: the CoActOS server + utility-server hub. |
+| ~~`src/`~~ | **Removed** (vendored stack, schema 15). |
+| `docs/` | This plan; integration notes; S3 retirement list; security review. |
+
+## 12. Roadmap
+
+| Phase | Deliverable |
+|---|---|
+| **P0 · Docs** | This plan + `docs/decisions.md`; supersede the stale docs. **(done)** |
+| **P1 · Stack alignment (A0)** | Delete vendored `src/`; repoint `vta-core`/`client-core` to `@p2p-trust-stack` 0.2.0 (schema 24); keep `check:portability` green; remove `fpts-home.ts`. |
+| **P2 · Runtime** | Make the Capacitor shell the device app (retire the native Expo build); the shell hosts the agent + PersonalSpace. |
+| **P3 · Data model** | Per-Space SQLite app DBs (PersonalSpace/GroupSpace); the **asset registry** (content ref + attestation UUID + permissions); port migrations off Postgres and drop it. |
+| **P4 · Profile** | Identity, agent name(s), profile/RCard claims, default public profile; PersonalSpace assets. |
+| **P5 · Connections** | VRC create/manage (QR / OOBI); direct vs via-Space; retire the bespoke ceremony. |
+| **P6 · Lobby & Spaces** | Space = VTC (obscured); create / join / invite / public directory; relocate the group tooling; Personal↔Group asset sharing. |
+| **P7 · Web login via device** | Browser authorized by the phone on stack `contexts` + `delegations`; retire the `coactos://link` session. |
+| **P8 · UI / IA** | Restructure to Profile/Connections/Lobby; tooling inside a Space. |
+| **P9 · Deployment** | CoActOS app as L5 on the hub; SQLite app data; compose the two services. |
+
+## 13. Open items
+
+1. **External content binding** — hash-pin (strong integrity, breaks on edit) vs URL-reference + signed statement (survives edits, weaker integrity); how versions/supersession are represented.
+2. **GroupSpace replication** — offline behaviour, conflict handling, exactly which subset replicates to the device.
+3. **Server app-DB shape** — one SQLite file per GroupSpace vs one file with per-Space schemas.
+4. **"Associated with a server" + "permission to create a group"** — how this maps to roles/permissions (RCard claims / roles / a stack grant).
+5. **Public Space directory** — opt-in flag, discovery, and the join-request flow.
+6. **Biometric gate** — which Capacitor plugin; passphrase remains the base.
+7. **Long-term UI tech** — Expo web export vs plain-web (React + Vite).
+8. **Verification of external assets** — dependence on the hub's DID resolver.
+
+## 14. References
+
+- `docs/decisions.md` — the decision record (dated).
+- `docs/utility-server-integration.md` — CoActOS as L5 on the utility server.
+- `docs/s3-trust-flow-mapping.md` — the trust-flow → stack-domain retirement list.
+- `docs/security-review.md` — security findings.
+- **Superseded / historical:** `docs/coactos-sovereign-plan.md`, `docs/updates-plan-2026-11-06.md`, `UPSTREAM.md`, `docs/lp2ptoip-divergences.md`, `docs/Notes for CoActOS Sovereign.md`.

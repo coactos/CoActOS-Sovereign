@@ -1,3 +1,6 @@
+> **ℹ️ FOLDED IN (2026-11-29).** This document's direction has been carried forward into **[docs/plan.md](plan.md)** and its decision record `docs/decisions.md`. Kept as the history of the S0–S6 reasoning and the §2x sections that led to the current architecture.
+
+
 # CoActOS-Sovereign — Application Updates Plan
 
 **Date:** 2026-11-06 · **Status:** Draft for review

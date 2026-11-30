@@ -3,8 +3,13 @@
 Self-hostable decision-making, governance, teams & projects, agreements,
 meetings and encrypted chat, built on the P2P Trust Stack. People bring their
 own app-neutral identity (VTA) on their phone; CoActOS is one app context on it.
-Each organization runs its own instance. See
-[docs/coactos-sovereign-plan.md](docs/coactos-sovereign-plan.md).
+
+> **Direction (2026-11-29).** CoActOS is moving to a **Trust App on the published
+> P2P Trust Stack** (`@p2p-trust-stack` 0.2.0, stack schema 24), organised around a
+> personal **PersonalSpace** and shared group **Spaces**, running in a **Capacitor
+> shell** with an embedded Node agent. See **[docs/plan.md](docs/plan.md)** — it
+> supersedes `docs/coactos-sovereign-plan.md`. The sections below describe the build
+> **as it exists today**.
 
 - [Layout](#layout)
 - [Prerequisites](#prerequisites)
