@@ -186,7 +186,7 @@ An open item's cost depends on **which layer** it touches — three of them:
 
 | Open item | Touches | What that means |
 |---|---|---|
-| 2 · GroupSpace replication | stack package + hub | `exchange`/CRE is the stack's subsystem; we wire device ⇄ hub |
+| 2 · GroupSpace replication | **hub** (sets ship in the package) | the CRE RecordSets exist (`exchange:governance`, `:vtc-membership`, `:credential`, `:governance-proposal`); the server owns their materializers |
 | 3 · Server app-DB shape | **ours** | the instance's own SQLite layout |
 | 4 · "Associated with a server" + creating a group | **ours** | `group.create` is already a governed action; a stack grant only if we want it verifiable |
 | 5 · Directory + landing pages (P10) | **ours** | a new service we run; entries are Space-signed |
@@ -196,7 +196,7 @@ An open item's cost depends on **which layer** it touches — three of them:
 | 11 · Reading a Space's policy | **ours** | The stack's `0020_community_policy_bindings.sql` runs in the **device trust DB too** (vta-core's generated migrations include it), and `core` exports `resolveCommunityRules(db, communityUuid)` — so the app can read a Space's rule itself, from a DB it already opens. No upstream change. (`app-api` still has no read, but we don't need it.) |
 | 12 · App Rules vs stack policy | **ours** (either way) | A rule is **a row**, not code: `trust_task_templates` (family `'rule'`) holds the rule body as JSON (`when`/`require`/`decision`/`params`), read at decision time by `resolveCommunityRules`, and `core` ships `trust-task-catalog-repo`. `POLICY_ACTIONS` already has `request_membership` and `POLICY_FACTS` already has `min_approvals`, so a join-request rule is an **insert**, not a package change. The one caveat is *consistency*, below. |
 | 13(b) · a Space's own app DB | **ours** | server layout |
-| 13(c) · VTC replication into the agent | stack package + hub | the community must reach the device through `exchange`/CRE — the one item where re-implementing means forking a stack subsystem. (App-level *state* can be synced over our own API; we already do that for invitations.) |
+| 13(c) · VTC replication into the agent | **hub** (sets ship in the package) | `exchange:governance` / `:vtc-membership` / `:credential` are `target: 'peer'` with `recordedBy: 'server'` — the design is server→agent on connect. The *materializers* are the server's (`registerMaterializer`), so the work is the hub's wiring, not ours. (App-level *state* can still sync over our own API; we already do that for invitations.) |
 | 13(a) · org-wide data attribution | **ours** | a server decision (keep org-level, or attribute to a Space) |
 
 ### Does a new governance rule need a package change?
@@ -205,13 +205,25 @@ An open item's cost depends on **which layer** it touches — three of them:
 
 Two caveats worth knowing (both about *consistency*, not capability):
 
-- The catalog carries `recorded_by_node` / `replicated_at`: it is meant to be **replicated** across nodes. A node whose catalog lacks our rule type silently contributes nothing for that binding (fail-closed), so the same community could decide differently on two nodes.
-- Upstream's own convention, stated in the migration that creates the table: *"every seed for these two tables lives in THIS file… Do not add insert-only migrations."*
+**How it travels — the CRE (Computed Record Exchange) is *shipped*, not just designed.** `core/exchange` defines it, and the sets that matter here are:
 
-So: **ours to add** while we run the nodes that matter; **worth upstreaming** (a catalog row in the package) when we want other nodes — or upstream's own agent app — to honour the rule.
+| RecordSet | target | resync | recorded by | what it carries |
+|---|---|---|---|---|
+| `governance` | `peer` | `on-connect` | `server` | thresholds **and `bindings`** (its ACL lists `include: ['thresholds','bindings']`) |
+| `governance-proposal` | `peer` | `on-demand` | `server` | the immutable proposal (how a **change** travels) |
+| `governance-events` | `utilities` | `on-demand` | `server` | server ↔ server policy broadcast (pubsub, `REPLICATION_TOPIC`) |
+
+So the picture you described is the design: a community's governance — **including its policy bindings, i.e. params like `min_approvals`** — is **recorded at the server** and reaches members' devices on connect (with a fan-out that reaches offline members too).
+
+**The one exception: the catalog itself is not in any RecordSet.** No materializer covers `trust_task_templates`; upstream's convention is that catalog rows are seeded by the package migration, i.e. the catalog is a **shared, globally-identical vocabulary**, while *bindings* are per-community state that replicates. That splits the work cleanly:
+
+- **Bindings (per Space, with params) — ours to write; they replicate** by design.
+- **Rule definitions — upstream** (a catalog row in the package), which is the correct ask for a rule that *every* node — and every other app — should read the same way.
+
+One caveat on the hub: in the package the `governance` materializer is registered by the server (`registerMaterializer`; `notWired` by default), so **governance replication from our instance depends on the hub's wiring** — the "trust-flow wiring in progress" our runbook already notes.
 
 
-**Rule of thumb (already followed):** extend **our** layers using the stack's existing primitives, and never fork its wire formats or constants. §13.9 is the model — a self-issued Signature Credential reusing the stack's credential builder and verifier, so **no upstream change and no version bump**. Policy is the same story: rules are **data** (catalog rows), so adding one is an insert in our layer, not a patch to the package. The one item that genuinely resists this is **`exchange`/CRE replication** (§13.2, §13.13c): re-implementing it would mean forking a stack subsystem.
+**Rule of thumb (already followed):** extend **our** layers using the stack's existing primitives, and never fork its wire formats or constants. §13.9 is the model — a self-issued Signature Credential reusing the stack's credential builder and verifier, so **no upstream change and no version bump**. Policy is the same story: rules are **data** (catalog rows), so adding one is an insert in our layer, not a patch to the package. Where we must *not* improvise is **`exchange`/CRE replication** (§13.2, §13.13c): it already ships as declared RecordSets, and the hub owns their materializers — so the work there is the hub's wiring plus our consumption, never a parallel implementation.
 
 
 
