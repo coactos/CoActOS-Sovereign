@@ -12,7 +12,7 @@
 import { request } from './agent';
 
 /** A Space the person belongs to (their membership role included). */
-export interface Space { uuid: string; did?: string; name: string; kind?: string; role?: string | null }
+export interface Space { uuid: string; name: string; role?: string; did?: string; myRole?: string | null }
 
 /** A pending invitation (a VIC addressed to me, not yet consumed). */
 export interface Invitation {
@@ -27,6 +27,12 @@ export interface ParentVtn { uuid: string; did?: string; name: string }
 /** A founding-admin candidate (this agent first, then VRC-connected peers). */
 export interface AdminCandidate { identityUuid: string; did?: string; name?: string | null }
 
+/**
+ * The result of inviting someone: the VIC's uuid and the shareable **OOBI** the
+ * invitee redeems (the invitation credential's transport form).
+ */
+export interface InviteResult { invitationUuid?: string; oobi?: string; error?: string }
+
 export const spaces = {
   list: () => request<Space[]>('communitiesList', {}),
   invitations: () => request<Invitation[]>('credentialInvitations', {}),
@@ -37,7 +43,7 @@ export const spaces = {
   adminCandidates: () => request<AdminCandidate[]>('communitiesAdminCandidates', {}),
   create: (input: { name: string; kind?: 'vtc' | 'vtn'; adminUuids: string[]; parentCommunityUuid?: string }) =>
     request<unknown>('communitiesCreate', input),
-  /** Invite a person (by DID) to a Space — mints a VIC for them. */
+  /** Invite someone you are **already connected to** (a VRC) — mints a VIC for them. */
   invite: (communityDid: string, body: { subjectDid?: string; subjectName?: string }) =>
-    request<unknown>('communitiesInvite', { did: communityDid, ...body }),
+    request<InviteResult>('communitiesInvite', { did: communityDid, ...body }),
 };

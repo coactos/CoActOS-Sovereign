@@ -24,7 +24,7 @@ Three top-level functions:
 
 - **Profile** — set up and manage your identity: your VTA (surfaced as "your identity"), agent name(s), profile/RCard claims, and your default public profile. Backed by the stack's `identity` / `names` / `profiles` domains, obscured behind simple UI.
 - **Connections** — create and manage **VRCs** with other people (scan each other's QR codes, exchange OOBIs over Signal, etc.) and track each connection, including whether it is direct or through a Space.
-- **Lobby** — a panel for each Space you belong to; create your own Space (if you are associated with a CoActOS server); see invitations to join; browse a public directory of Spaces that have opted in, and send/receive join requests.
+- **Lobby** — a panel for each Space you belong to; found your own Space (if you are associated with a CoActOS server); see and accept invitations to join. Joining is **always by invitation** from a member you are connected to (a **VIC** that becomes a **VMC**) — there is no public directory and no self-join.
 
 Everything else lives **inside a Space** — the old Home/Productivity/Governance/Admin navigation becomes the inside of a GroupSpace.
 
@@ -148,7 +148,7 @@ An **asset = content + an identity attestation + sharing/permission metadata.**
 | **P3 · Data model** | ✅ Done 2026-11-29 — **P3a:** the device PersonalSpace app DB + asset registry (`app-core`). **P3b:** the server app DB is **SQLite** (a pg-compatible shim over `node:sqlite`); the whole server suite runs without Postgres. |
 | **P4 · Profile** | ✅ Done 2026-11-29 — the **Profile screen** (`mobile/src/app/profile.tsx`) over the agent's `names.*`/`profiles.*` ops: your identity, profiles + claims, the default public profile, and registered agent names. (Top-level navigation → P8.) |
 | **P5 · Connections** | 🟡 In progress — ✅ the **Connections screen** (`mobile/src/app/connections.tsx`) over the agent's stack-native `relationships.*`/`oobi` ops: your OOBI, connect by OOBI, the relationship list, disconnect. ⏳ Retiring the bespoke relayed ceremony (`org/[instance]/connect.tsx`, D17) is pending — it's wired into the org flows, so it lands with the org-UI restructure (P6/P8). |
-| **P6 · Lobby & Spaces** | 🟡 In progress — ✅ the **Lobby screen** (`mobile/src/app/spaces.tsx`) over the agent's `communities.*`/`credentials.*` ops: your Spaces, invitations (a **VIC** → accepting issues the membership **VMC**), invite by DID (mints a VIC), and founding a Space (a VTC under an org VTN). ⏳ A public Space directory + relocating the group tooling inside a Space → P6b/P8. |
+| **P6 · Lobby & Spaces** | ✅ **P6a** — the Lobby screen (`mobile/src/app/spaces.tsx`) over the agent's `communities.*`/`credentials.*` ops: your Spaces, invitations (a **VIC** → accepting issues the membership **VMC**), founding a Space (a VTC under an org VTN). ✅ **P6b** — invitations are **connection-based** (you invite people you hold a VRC with, and hand over the VIC's **OOBI**); the **public directory + self-join is dropped** as inconsistent with the trust model. ⏳ Relocating the group tooling inside a Space → P8. |
 | **P7 · Web login via device** | Browser authorized by the phone on stack `contexts` + `delegations`; retire the `coactos://link` session. |
 | **P8 · UI / IA** | Restructure to Profile/Connections/Lobby; tooling inside a Space. |
 | **P9 · Deployment** | CoActOS app as L5 on the hub; SQLite app data; compose the two services. |
