@@ -3,7 +3,7 @@
  *
  * Byte-for-byte compatible with lp2ptoip's agent-app/src/context-manager.ts
  * (deriveContextSigningKey / deriveContextAgreementKey), re-implemented on
- * @noble so it runs on devices. Divergence D4 in docs/lp2ptoip-divergences.md.
+ * @noble so it runs on devices (a CoActOS device layer, not yet upstream).
  *
  *   PRK   = SHA-256(rootSecretKey)
  *   seed  = HMAC-SHA256(PRK, UTF-8("fpts-context:<contextId>:<sign|agree>") ‖ 0x01)

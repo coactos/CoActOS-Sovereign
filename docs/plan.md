@@ -169,4 +169,4 @@ An **asset = content + an identity attestation + sharing/permission metadata.**
 - `docs/utility-server-integration.md` — CoActOS as L5 on the utility server.
 - `docs/s3-trust-flow-mapping.md` — the trust-flow → stack-domain retirement list.
 - `docs/security-review.md` — security findings.
-- **Superseded / historical:** `docs/coactos-sovereign-plan.md`, `docs/updates-plan-2026-11-06.md`, `UPSTREAM.md`, `docs/lp2ptoip-divergences.md`, `docs/Notes for CoActOS Sovereign.md`.
+- **Superseded / historical:** `docs/coactos-sovereign-plan.md`, `docs/updates-plan-2026-11-06.md`, `docs/Notes for CoActOS Sovereign.md`.

@@ -13,8 +13,7 @@
  * - App-neutral: the claim fields are generic; the subject id only names the
  *   artifact.
  *
- * Portable (devices and instances). Not yet an upstream CredentialFactory
- * kind: divergence D16 and upstream request R3 (docs/lp2ptoip-divergences.md).
+ * Portable (devices and instances). Not yet an upstream CredentialFactory kind.
  */
 import {
   buildDtgCredential,

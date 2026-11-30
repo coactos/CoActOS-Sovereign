@@ -1,7 +1,7 @@
 /**
  * Seed-derived rotation keys: one 24-word phrase restores any rotation state.
  *
- * Divergence D3 (docs/lp2ptoip-divergences.md), scheme `p2pts-seed-rotation/v1`:
+ * Scheme `p2pts-seed-rotation/v1` (a CoActOS device layer):
  *
  *   index 0            → the root seed itself (exactly what exportSeedPhrase encodes,
  *                        so an unrotated VTA restores in any current agent)

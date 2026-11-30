@@ -1,9 +1,13 @@
 #!/usr/bin/env node
 /**
- * Static check: every op the WebView sends (mobile/src/agent.ts `request('op')`)
- * has a Node handler in www/nodejs/index.js. Replies are id-correlated and
- * handled generically by the bridge, so there is no per-event `case` list left
- * to verify — the old fallback `www/main.js` is replaced by the Expo bundle.
+ * Static check: every op the WebView sends has a Node handler.
+ *
+ * There are two request/response surfaces over the Capacitor bridge:
+ *   1. Agent surface      — mobile/src/agent.ts        → www/nodejs/index.js
+ *   2. Path-A VTA surface — mobile/src/shell-host.ts   → www/nodejs/vta.js
+ *
+ * Replies are id-correlated and handled generically by the bridge, so there is no
+ * per-event `case` list to verify — only that every op the UI sends is registered.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -11,18 +15,40 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const REPO = path.resolve(ROOT, '..');
-const agent = path.join(REPO, 'mobile', 'src', 'agent.ts');
-const main = fs.existsSync(agent) ? fs.readFileSync(agent, 'utf8') : '';
-const node = fs.readFileSync(path.join(ROOT, 'www', 'nodejs', 'index.js'), 'utf8');
 
+const SENDERS = [
+  { label: 'agent', file: path.join(REPO, 'mobile', 'src', 'agent.ts') },
+  { label: 'shell-host', file: path.join(REPO, 'mobile', 'src', 'shell-host.ts') },
+];
+const HANDLERS = [
+  { label: 'agent-node', file: path.join(ROOT, 'www', 'nodejs', 'index.js') },
+  { label: 'vta-layer', file: path.join(ROOT, 'www', 'nodejs', 'vta.js') },
+];
+
+const read = (f) => (fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : '');
 const uniq = (arr) => [...new Set(arr)];
-const sent = uniq([...main.matchAll(/request(?:<[^>]*>)?\(\s*'([^']+)'/g)].map((m) => m[1]));
-const handled = uniq([...node.matchAll(/(?:channel\.)?on\(\s*'([^']+)'/g)].map((m) => m[1]));
+
+// The UI sends ops via `request('op', …)` (generics allowed): `request<…>('op'`.
+const sentBy = {};
+for (const { label, file } of SENDERS) {
+  sentBy[label] = uniq([...read(file).matchAll(/request(?:<[^>]*>)?\(\s*'([^']+)'/g)].map((m) => m[1]));
+}
+// Node registers ops via `channel.on('op')`, the local `on('op')` helper, or vta.js's `von('op')`.
+const handled = uniq(HANDLERS.flatMap(({ file }) =>
+  [...read(file).matchAll(/(?:\bvon|(?:channel\.)?on)\(\s*'([^']+)'/g)].map((m) => m[1])));
+
+const sent = uniq(Object.values(sentBy).flat());
 
 let failed = false;
-for (const e of sent) {
-  if (!handled.includes(e)) { console.error(`✖ WebView sends '${e}' but Node has no channel.on('${e}')`); failed = true; }
+for (const op of sent) {
+  if (!handled.includes(op)) {
+    const who = Object.entries(sentBy).filter(([, ops]) => ops.includes(op)).map(([l]) => l).join('+');
+    console.error(`✖ WebView (${who}) sends '${op}' but no Node handler registers it`);
+    failed = true;
+  }
 }
 
 if (failed) process.exit(1);
-console.log(`bridge OK — sent=[${sent.join(', ')}] handled=[${handled.join(', ')}]`);
+const summary = Object.entries(sentBy).map(([l, ops]) => `${l}=[${ops.join(', ')}]`).join(' · ');
+console.log(`bridge OK — sent: ${summary} · handlers: ${handled.length}`);
+
