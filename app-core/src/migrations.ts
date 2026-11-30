@@ -8,7 +8,7 @@
  * The SQL is stored inline (not read from disk) because the agent bundles it and
  * the device has no filesystem access to migration files at runtime.
  */
-export const APP_SCHEMA_VERSION = 3;
+export const APP_SCHEMA_VERSION = 4;
 
 export const APP_MIGRATIONS: ReadonlyArray<{ filename: string; sql: string }> = [
   {
@@ -142,6 +142,37 @@ CREATE TABLE join_request_endorsement (
   endorsed_at  INTEGER NOT NULL
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_join_endorsement_unique ON join_request_endorsement(request_uuid, member_did);
+`,
+  },
+  {
+    filename: '0004_asset_binding_and_versions.sql',
+    sql: `
+-- Open item 1 (D-21): how an asset's **content** is bound, and its version chain.
+--
+--   reference — the content lives at content_ref and may change under it. The
+--               attestation binds the *descriptor* (name, ref, digest if known):
+--               weak integrity, survives edits.
+--   pinned    — the asset is bound to a content digest. The bytes must hash to it;
+--               a changed file is a *new version*, which supersedes the old one.
+ALTER TABLE asset ADD COLUMN binding TEXT NOT NULL DEFAULT 'reference' CHECK (binding IN ('reference','pinned'));
+ALTER TABLE asset ADD COLUMN version INTEGER NOT NULL DEFAULT 1;
+
+-- One row per version. The asset's own columns always describe its CURRENT version;
+-- this table keeps the chain, so a superseded version is still auditable (and any
+-- attestation made against it stays meaningful).
+CREATE TABLE IF NOT EXISTS asset_version (
+  uuid             TEXT PRIMARY KEY,
+  asset_uuid       TEXT NOT NULL REFERENCES asset(uuid) ON DELETE CASCADE,
+  version          INTEGER NOT NULL,
+  content_ref      TEXT NOT NULL,
+  content_digest   TEXT,
+  binding          TEXT NOT NULL CHECK (binding IN ('reference','pinned')),
+  attestation_uuid TEXT,
+  note             TEXT,
+  created_at       INTEGER NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_asset_version_unique ON asset_version(asset_uuid, version);
+CREATE INDEX IF NOT EXISTS idx_asset_version_asset ON asset_version(asset_uuid);
 `,
   },
 ];

@@ -3,7 +3,7 @@ import { useCallback, useState } from 'react';
 import { Text, View } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import { Body, Button, Card, ErrorText, Field, Screen, SectionTitle, useTheme } from '../ui';
-import { personalSpace, type Asset } from '../personal-space';
+import { personalSpace, type Asset, type AssetVersion } from '../personal-space';
 
 export default function Personal() {
   const t = useTheme();
@@ -11,6 +11,11 @@ export default function Personal() {
   const [summary, setSummary] = useState<{ spaces: number; assets: number; shared: number } | null>(null);
   const [name, setName] = useState('');
   const [ref, setRef] = useState('');
+  const [digest, setDigest] = useState('');
+  const [vDigest, setVDigest] = useState('');
+  const [vRef, setVRef] = useState('');
+  const [chain, setChain] = useState<Record<string, AssetVersion[]>>({});
+  const [openChain, setOpenChain] = useState<string | null>(null);
   const [shareTo, setShareTo] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -25,12 +30,48 @@ export default function Personal() {
   useFocusEffect(reload);
 
   const add = async () => {
-    setBusy(true); setError(null);
+    setBusy(true); setError(null); setMessage(null);
     try {
       // A link is 'external'; anything else is treated as a local file path.
       const kind = /^https?:/i.test(ref.trim()) ? ('external' as const) : ('file' as const);
-      await personalSpace.createAsset({ kind, name: name.trim(), contentRef: ref.trim() });
-      setName(''); setRef(''); reload();
+      // Giving a digest pins the content: the asset is bound to those bytes (D-21).
+      const d = digest.trim();
+      await personalSpace.createAsset({
+        kind, name: name.trim(), contentRef: ref.trim(),
+        ...(d ? { contentDigest: d, binding: 'pinned' as const } : {}),
+      });
+      setName(''); setRef(''); setDigest(''); reload();
+    } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
+  };
+
+  /** Show an asset's version chain (loaded on demand). */
+  const showVersions = async (asset: Asset) => {
+    setError(null);
+    if (openChain === asset.uuid) { setOpenChain(null); return; }
+    setOpenChain(asset.uuid);
+    try {
+      const versions = await personalSpace.versions(asset.uuid);
+      setChain((m) => ({ ...m, [asset.uuid]: versions }));
+    } catch (e) { setError((e as Error).message); }
+  };
+
+  /**
+   * Record a new version: the content changed, so this link supersedes the current
+   * one. The old version keeps its own attestation (D-21).
+   */
+  const newVersion = async (asset: Asset) => {
+    setBusy(true); setError(null); setMessage(null);
+    try {
+      const d = vDigest.trim();
+      const r = vRef.trim();
+      const v = await personalSpace.addVersion(asset.uuid, {
+        ...(r ? { contentRef: r } : {}),
+        ...(d ? { contentDigest: d, binding: 'pinned' as const } : {}),
+      });
+      setVRef(''); setVDigest('');
+      setChain((m) => ({ ...m, [asset.uuid]: [...(m[asset.uuid] ?? []), v] }));
+      setMessage(`Version ${v.version} recorded.`);
+      reload();
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   };
 
@@ -71,6 +112,7 @@ export default function Personal() {
       <SectionTitle>Add an asset</SectionTitle>
       <Field label="Name" value={name} onChangeText={setName} />
       <Field label="Where it lives (a file path or a link)" value={ref} onChangeText={setRef} autoCapitalize="none" autoCorrect={false} />
+      <Field label="Content digest (optional — pins the content)" value={digest} onChangeText={setDigest} autoCapitalize="none" autoCorrect={false} placeholder="sha256:…" />
       <ErrorText error={error} />
       {message ? <Body muted>{message}</Body> : null}
       <Button label="Add to my PersonalSpace" onPress={add} busy={busy} disabled={!name.trim() || !ref.trim()} />
@@ -84,14 +126,35 @@ export default function Personal() {
         <Card key={a.uuid}>
           <Text style={{ color: t.fg, fontSize: 16, fontWeight: '600' }}>{a.name}</Text>
           <Text style={{ color: t.muted, fontSize: 12 }} selectable>{a.kind} · {a.contentRef}</Text>
+          <Text style={{ color: t.muted, fontSize: 12 }}>
+            version {a.version} · {a.binding === 'pinned' ? 'pinned to a digest' : 'a live reference'}
+          </Text>
           {a.attestationUuid
             ? <Text style={{ color: t.muted, fontSize: 12 }}>attested{a.contentDigest ? ` · ${a.contentDigest.slice(0, 24)}…` : ''}</Text>
             : null}
-          <View style={{ flexDirection: 'row', gap: 16, marginTop: 8 }}>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 16, marginTop: 8 }}>
             <Button label={a.attestationUuid ? 'Attest again' : 'Attest'} kind="link" onPress={() => attest(a)} busy={busy} />
             <Button label="Share" kind="link" onPress={() => share(a)} />
             <Button label="Stop sharing" kind="link" onPress={() => unshare(a)} />
+            <Button label="Versions" kind="link" onPress={() => showVersions(a)} />
           </View>
+          {openChain === a.uuid ? (
+            <View style={{ marginTop: 8 }}>
+              {(chain[a.uuid] ?? []).map((v) => (
+                <Text key={v.uuid} style={{ color: t.muted, fontSize: 12 }}>
+                  v{v.version} · {v.binding === 'pinned' ? 'pinned' : 'reference'}
+                  {v.contentDigest ? ` · ${v.contentDigest.slice(0, 20)}…` : ''}
+                  {v.attestationUuid ? ' · attested' : ''}{v.note ? ` · ${v.note}` : ''}
+                </Text>
+              ))}
+              <Field label="New version: content digest" value={vDigest} onChangeText={setVDigest} autoCapitalize="none" autoCorrect={false} placeholder="sha256:…" />
+              <Field label="…or a new location" value={vRef} onChangeText={setVRef} autoCapitalize="none" autoCorrect={false} />
+              <Button label="Record a new version" kind="secondary" onPress={() => newVersion(a)} busy={busy} disabled={!vDigest.trim() && !vRef.trim()} />
+              <Body muted style={{ fontSize: 12 }}>
+                A new version supersedes the current one; the old version keeps the attestation made against it.
+              </Body>
+            </View>
+          ) : null}
         </Card>
       ))}
     </Screen>

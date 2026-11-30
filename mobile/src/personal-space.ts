@@ -14,7 +14,17 @@ export interface Space {
 export interface Asset {
   uuid: string; spaceUuid: string; kind: 'file' | 'external' | 'native'; name: string;
   contentRef: string; contentDigest: string | null; mime: string | null; size: number | null;
-  attestationUuid: string | null; status: 'active' | 'archived' | 'deleted'; createdAt: number; updatedAt: number;
+  attestationUuid: string | null; status: 'active' | 'archived' | 'deleted';
+  /** How the content is bound: `reference` (may change) or `pinned` (bound to a digest). */
+  binding: 'reference' | 'pinned';
+  /** The current version (1 at creation; each change is a new version). */
+  version: number;
+  createdAt: number; updatedAt: number;
+}
+/** One version in an asset's chain (D-21). */
+export interface AssetVersion {
+  uuid: string; assetUuid: string; version: number; contentRef: string; contentDigest: string | null;
+  binding: 'reference' | 'pinned'; attestationUuid: string | null; note: string | null; createdAt: number;
 }
 export interface AssetPermission {
   uuid: string; assetUuid: string; subjectKind: 'connection' | 'space'; subjectRef: string;
@@ -26,8 +36,16 @@ export const personalSpace = {
   summary: () => request<Summary>('app.summary', {}),
   space: () => request<Space | null>('app.personalSpace', {}),
   listAssets: () => request<Asset[]>('app.asset.list', {}),
-  createAsset: (input: { kind: Asset['kind']; name: string; contentRef: string; mime?: string | null }) =>
+  createAsset: (input: { kind: Asset['kind']; name: string; contentRef: string; mime?: string | null; contentDigest?: string | null; binding?: Asset['binding'] }) =>
     request<Asset>('app.asset.create', input),
+  /** The asset's version chain (oldest first). */
+  versions: (uuid: string) => request<AssetVersion[]>('app.asset.versions', { uuid }),
+  /**
+   * Record a new version: the content changed, so a new link in the chain
+   * supersedes the old one (D-21). Omitted fields keep their previous value.
+   */
+  addVersion: (uuid: string, input: { contentRef?: string; contentDigest?: string | null; binding?: Asset['binding']; note?: string | null }) =>
+    request<AssetVersion>('app.asset.addVersion', { uuid, ...input }),
   setStatus: (uuid: string, status: Asset['status']) =>
     request<void>('app.asset.setStatus', { uuid, status }),
   grant: (uuid: string, subjectKind: AssetPermission['subjectKind'], subjectRef: string) =>

@@ -97,7 +97,7 @@ Placement — **one app DB per Space**:
 
 ## 7. Asset model
 
-An **asset = content + an identity attestation + sharing/permission metadata.** A personal asset is attested with a **self-issued signature credential** (D-20).
+An **asset = content + an identity attestation + sharing/permission metadata.** A personal asset is attested with a **self-issued signature credential** (D-20), its content is bound either as a **live reference** or **pinned to a digest**, and it has a **version chain** where a change supersedes the previous version (D-21).
 
 - **Content** — one of: a **local file** (document, image) stored on device; an **external resource** (e.g. a Google Doc) the owner wants to make verifiable; or an **app-native object** (an agreement, a decision proposal, a document created in CoActOS).
 - **Attestation** — a stack **signature credential (VSC)** binding the content to a verified DID, for **provenance, ownership and sharing**. Reuses the existing signature flow (`signArtifact` / `keepSignature`).
@@ -160,7 +160,7 @@ An **asset = content + an identity attestation + sharing/permission metadata.** 
 
 ## 13. Open items
 
-1. **External content binding** — hash-pin (strong integrity, breaks on edit) vs URL-reference + signed statement (survives edits, weaker integrity); how versions/supersession are represented.
+1. ~~External content binding~~ — **done 2026-11-29 (D-21)**: an asset declares how its content is bound (`reference` = a path/link that may change, the attestation binding the descriptor; `pinned` = bound to a `contentDigest`), and versions are a **chain** (`asset_version`): changed content is a new version that supersedes the old, while an attestation stays stamped on the version it covered. In the UI: pin on create, **Versions** per asset, and "Record a new version".
 2. **GroupSpace replication** — offline behaviour, conflict handling, exactly which subset replicates to the device.
 3. **Server app-DB shape** — one SQLite file per GroupSpace vs one file with per-Space schemas.
 4. **"Associated with a server" + "permission to create a group"** — how this maps to roles/permissions (RCard claims / roles / a stack grant).

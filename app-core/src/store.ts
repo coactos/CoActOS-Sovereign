@@ -25,6 +25,13 @@ export interface Space {
 
 export type AssetKind = 'file' | 'external' | 'native';
 export type AssetStatus = 'active' | 'archived' | 'deleted';
+/**
+ * How an asset's **content** is bound (open item 1 / D-21):
+ * `reference` — the content lives at `contentRef` and may change under it (the
+ * attestation binds the descriptor); `pinned` — the asset is bound to a digest.
+ */
+export type AssetBinding = 'reference' | 'pinned';
+
 export interface Asset {
   uuid: string;
   spaceUuid: string;
@@ -37,8 +44,28 @@ export interface Asset {
   /** The stack Signature Credential (VSC) that attests this asset, if any. */
   attestationUuid: string | null;
   status: AssetStatus;
+  binding: AssetBinding;
+  /** The asset's current version (1 at creation; each change is a new version). */
+  version: number;
   createdAt: number;
   updatedAt: number;
+}
+
+/**
+ * One version of an asset. The asset's own columns always describe its **current**
+ * version; this is the chain, so a superseded version is still auditable and any
+ * attestation made against it stays meaningful.
+ */
+export interface AssetVersion {
+  uuid: string;
+  assetUuid: string;
+  version: number;
+  contentRef: string;
+  contentDigest: string | null;
+  binding: AssetBinding;
+  attestationUuid: string | null;
+  note: string | null;
+  createdAt: number;
 }
 
 export type PermissionSubject = 'connection' | 'space';
@@ -59,6 +86,8 @@ export interface NewAsset {
   contentDigest?: string | null;
   mime?: string | null;
   size?: number | null;
+  /** Defaults to `reference` (D-21). */
+  binding?: AssetBinding;
 }
 
 /**
@@ -89,7 +118,12 @@ export type JoinRequestStatus = 'pending' | 'endorsed' | 'declined' | 'withdrawn
 interface SpaceRow { uuid: string; kind: SpaceKind; name: string; instance: string | null; vtc_did: string | null; created_at: number; updated_at: number }
 interface AssetRow {
   uuid: string; space_uuid: string; kind: AssetKind; name: string; content_ref: string; content_digest: string | null;
-  mime: string | null; size: number | null; attestation_uuid: string | null; status: AssetStatus; created_at: number; updated_at: number;
+  mime: string | null; size: number | null; attestation_uuid: string | null; status: AssetStatus;
+  binding: AssetBinding; version: number; created_at: number; updated_at: number;
+}
+interface AssetVersionRow {
+  uuid: string; asset_uuid: string; version: number; content_ref: string; content_digest: string | null;
+  binding: AssetBinding; attestation_uuid: string | null; note: string | null; created_at: number;
 }
 interface PermissionRow { uuid: string; asset_uuid: string; subject_kind: PermissionSubject; subject_ref: string; granted_at: number; revoked_at: number | null }
 
@@ -98,7 +132,12 @@ const toSpace = (r: SpaceRow): Space => ({
 });
 const toAsset = (r: AssetRow): Asset => ({
   uuid: r.uuid, spaceUuid: r.space_uuid, kind: r.kind, name: r.name, contentRef: r.content_ref, contentDigest: r.content_digest,
-  mime: r.mime, size: r.size, attestationUuid: r.attestation_uuid, status: r.status, createdAt: r.created_at, updatedAt: r.updated_at,
+  mime: r.mime, size: r.size, attestationUuid: r.attestation_uuid, status: r.status,
+  binding: r.binding ?? 'reference', version: r.version ?? 1, createdAt: r.created_at, updatedAt: r.updated_at,
+});
+const toAssetVersion = (r: AssetVersionRow): AssetVersion => ({
+  uuid: r.uuid, assetUuid: r.asset_uuid, version: r.version, contentRef: r.content_ref, contentDigest: r.content_digest,
+  binding: r.binding, attestationUuid: r.attestation_uuid, note: r.note, createdAt: r.created_at,
 });
 const toPermission = (r: PermissionRow): AssetPermission => ({
   uuid: r.uuid, assetUuid: r.asset_uuid, subjectKind: r.subject_kind, subjectRef: r.subject_ref, grantedAt: r.granted_at, revokedAt: r.revoked_at,
@@ -192,13 +231,54 @@ export class AppStore {
     const spaceUuid = input.spaceUuid ?? (await this.ensurePersonalSpace()).uuid;
     const uuid = generateUuid();
     const t = now();
+    const binding: AssetBinding = input.binding ?? 'reference';
     await this.#db.run(
-      `INSERT INTO asset (uuid, space_uuid, kind, name, content_ref, content_digest, mime, size, status, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?)`,
+      `INSERT INTO asset (uuid, space_uuid, kind, name, content_ref, content_digest, mime, size, status, binding, version, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, 1, ?, ?)`,
       uuid, spaceUuid, input.kind, input.name, input.contentRef, input.contentDigest ?? null,
-      input.mime ?? null, input.size ?? null, t, t,
+      input.mime ?? null, input.size ?? null, binding, t, t,
     );
+    // Version 1 is recorded too, so every version of an asset has a row.
+    await this.#recordVersion(uuid, {
+      version: 1, contentRef: input.contentRef, contentDigest: input.contentDigest ?? null, binding, note: null, at: t,
+    });
     return (await this.getAsset(uuid))!;
+  }
+
+  /**
+   * Record a **new version** of an asset (open item 1 / D-21): the content changed
+   * (its reference and/or digest) and, with it, what the asset is bound to. The
+   * asset's own columns are moved to the new version; the old one stays in the chain.
+   */
+  async addAssetVersion(uuid: string, input: { contentRef?: string; contentDigest?: string | null; binding?: AssetBinding; note?: string | null }): Promise<AssetVersion> {
+    const asset = await this.getAsset(uuid);
+    if (!asset) throw new Error(`no such asset: ${uuid}`);
+    const t = now();
+    const version = asset.version + 1;
+    const contentRef = input.contentRef ?? asset.contentRef;
+    const contentDigest = input.contentDigest === undefined ? asset.contentDigest : input.contentDigest;
+    const binding: AssetBinding = input.binding ?? asset.binding;
+    await this.#db.run(
+      `UPDATE asset SET content_ref = ?, content_digest = ?, binding = ?, version = ?, attestation_uuid = NULL, updated_at = ? WHERE uuid = ?`,
+      contentRef, contentDigest ?? null, binding, version, t, uuid,
+    );
+    await this.#recordVersion(uuid, { version, contentRef, contentDigest: contentDigest ?? null, binding, note: input.note ?? null, at: t });
+    return (await this.listAssetVersions(uuid)).at(-1)!;
+  }
+
+  /** An asset's version chain, oldest first. */
+  async listAssetVersions(uuid: string): Promise<AssetVersion[]> {
+    return (await this.#db.all<AssetVersionRow>(
+      'SELECT * FROM asset_version WHERE asset_uuid = ? ORDER BY version ASC', uuid,
+    )).map(toAssetVersion);
+  }
+
+  async #recordVersion(assetUuid: string, v: { version: number; contentRef: string; contentDigest: string | null; binding: AssetBinding; note: string | null; at: number }): Promise<void> {
+    await this.#db.run(
+      `INSERT INTO asset_version (uuid, asset_uuid, version, content_ref, content_digest, binding, note, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      generateUuid(), assetUuid, v.version, v.contentRef, v.contentDigest, v.binding, v.note, v.at,
+    );
   }
 
   /** Assets in a Space (default: the PersonalSpace), excluding deleted ones. */
@@ -214,12 +294,22 @@ export class AppStore {
     return r ? toAsset(r) : null;
   }
 
-  /** Record the stack Signature Credential that attests this asset (and its digest). */
+  /**
+   * Record the stack Signature Credential that attests this asset (and its digest).
+   * Stamped on the asset **and on its current version**, so an attestation stays
+   * attached to the exact version it was made against (D-21).
+   */
   async setAssetAttestation(uuid: string, attestationUuid: string, contentDigest?: string | null): Promise<void> {
-    await this.#db.run(
-      'UPDATE asset SET attestation_uuid = ?, content_digest = COALESCE(?, content_digest), updated_at = ? WHERE uuid = ?',
-      attestationUuid, contentDigest ?? null, now(), uuid,
-    );
+    await this.#db.transaction(async (tx) => {
+      await tx.run(
+        'UPDATE asset SET attestation_uuid = ?, content_digest = COALESCE(?, content_digest), updated_at = ? WHERE uuid = ?',
+        attestationUuid, contentDigest ?? null, now(), uuid,
+      );
+      await tx.run(
+        'UPDATE asset_version SET attestation_uuid = ? WHERE asset_uuid = ? AND version = (SELECT version FROM asset WHERE uuid = ?)',
+        attestationUuid, uuid, uuid,
+      );
+    });
   }
 
   async setAssetStatus(uuid: string, status: AssetStatus): Promise<void> {

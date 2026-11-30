@@ -42,7 +42,7 @@ export function registerAppOps(channel, run, send, getStore, getLayer) {
   aon('app.asset.list', (s, p) => s.listAssets(p.spaceUuid));
   aon('app.asset.create', (s, p) => s.createAsset({
     spaceUuid: p.spaceUuid, kind: p.kind, name: String(p.name ?? ''), contentRef: String(p.contentRef ?? ''),
-    contentDigest: p.contentDigest ?? null, mime: p.mime ?? null, size: p.size ?? null,
+    contentDigest: p.contentDigest ?? null, mime: p.mime ?? null, size: p.size ?? null, binding: p.binding,
   }));
   aon('app.asset.setStatus', (s, p) => s.setAssetStatus(String(p.uuid ?? ''), p.status));
   aon('app.asset.setAttestation', (s, p) => s.setAssetAttestation(String(p.uuid ?? ''), String(p.attestationUuid ?? ''), p.contentDigest ?? null));
@@ -50,6 +50,18 @@ export function registerAppOps(channel, run, send, getStore, getLayer) {
   aon('app.asset.revoke', (s, p) => s.revoke(String(p.uuid ?? ''), p.subjectKind, String(p.subjectRef ?? '')));
   aon('app.asset.permissions', (s, p) => s.listPermissions(String(p.uuid ?? '')));
   aon('app.asset.shared', (s) => s.sharedAssets());
+
+  // How the content is bound, and the version chain (D-21). Absent fields are left
+  // alone, so `contentDigest: null` clears a digest while omitting it keeps it.
+  aon('app.asset.versions', (s, p) => s.listAssetVersions(String(p.uuid ?? '')));
+  aon('app.asset.addVersion', (s, p) => {
+    const input = {};
+    if (p.contentRef !== undefined) input.contentRef = String(p.contentRef);
+    if (p.contentDigest !== undefined) input.contentDigest = p.contentDigest === null ? null : String(p.contentDigest);
+    if (p.binding !== undefined) input.binding = String(p.binding);
+    if (p.note !== undefined) input.note = p.note === null ? null : String(p.note);
+    return s.addAssetVersion(String(p.uuid ?? ''), input);
+  });
 
   /**
    * Attest an asset: a **self-issued** Signature Credential (VSC) over the asset's
