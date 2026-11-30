@@ -224,6 +224,15 @@ One caveat on the hub: in the package the `governance` materializer is registere
 
 **Implemented (D-22):** `server/src/policy/policy-service.ts` does exactly this — it reads a community's rules through the stack's own resolver (`GET /api/v1/community-policy`), applies one as a binding for a rule type the catalog defines (`POST /api/v1/community-policy/bindings`), and **refuses any rule the catalog lacks** rather than writing a binding the stack would silently ignore.
 
+**Implementing rule definitions on our node (D-23):** `applyCoactosRuleCatalog` (`server/src/trust/coactos-rule-catalog.ts`) seeds our rules into this node's catalog when the trust DB opens.
+
+### Writing a rule — what the engine actually requires
+
+Found while building D-23, and worth knowing before writing another rule:
+
+- **`valueFact` must name a fact declared in the platform's catalogue** (`POLICY_FACTS`). The engine *refuses* an unknown one, so a configurable rule's knob has to be one of the declared names — a CoActOS-invented param name does not work. `min_approvals` is the catalogue's slot for exactly this ("binding-supplied minimum approvals for a configurable rule").
+- **All bound rules share ONE flat fact bag per community** (`resolveCommunityRules` merges their params), and it is **last-writer-wins** in `(priority IS NULL), priority, rule_type` order. The platform's own `vic-issue` template declares `min_approvals` with default **1**, so binding it next to a rule that wants 3 silently wins (it sorts after `task:coactos:*`). Rows with a non-null `priority` sort *first* — i.e. they lose the merge — so `priority` is **not** a precedence knob here.
+
 
 **Rule of thumb (already followed):** extend **our** layers using the stack's existing primitives, and never fork its wire formats or constants. §13.9 is the model — a self-issued Signature Credential reusing the stack's credential builder and verifier, so **no upstream change and no version bump**. Policy is the same story: rules are **data** (catalog rows), so adding one is an insert in our layer, not a patch to the package. Where we must *not* improvise is **`exchange`/CRE replication** (§13.2, §13.13c): it already ships as declared RecordSets, and the hub owns their materializers — so the work there is the hub's wiring plus our consumption, never a parallel implementation.
 

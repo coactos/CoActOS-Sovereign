@@ -14,6 +14,7 @@ import { IdentityResolver } from '@p2p-trust-stack/core/services/identity-resolv
 import { RotationLogStore } from '@p2p-trust-stack/core/did/rotation-log-store.js';
 import { runMigrations } from '@p2p-trust-stack/core/db/migrate.js';
 import { getMigrationsDir } from '@p2p-trust-stack/core/db/migrations-dir.js';
+import { applyCoactosRuleCatalog } from './coactos-rule-catalog.js';
 
 export interface TrustDb {
   ds: SqliteDataSource;
@@ -29,6 +30,8 @@ export async function openTrustDb(path: string): Promise<TrustDb> {
   raw.exec('PRAGMA journal_mode = WAL');
   // The stack's own migrations (schema 24): the instance trust layer runs on it.
   runMigrations(raw, getMigrationsDir());
+  // …and CoActOS's own rule definitions, on this node's policy catalog (D-23).
+  applyCoactosRuleCatalog(raw);
   const rotationLogs = new RotationLogStore(raw, new IdentityResolver(raw));
   return { ds, rotationLogs, close: () => ds.close() };
 }
