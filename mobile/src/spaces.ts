@@ -20,6 +20,35 @@ import { request } from './agent';
 /** A Space the person belongs to (their membership role included). */
 export interface Space { uuid: string; name: string; role?: string; did?: string; myRole?: string | null }
 
+/** A Space's governance, as the stack projects it. */
+export interface SpaceGovernance {
+  adminThresholdM: number | null;
+  adminThresholdN: number | null;
+  /** Claim types the Space permits. */
+  allowedClaimTypes: string[];
+  parentCommunityUuid: string | null;
+}
+
+/** A member as the Space's detail view renders them. */
+export interface SpaceMember {
+  name: string;
+  did: string | null;
+  role: string;
+  status: string;
+  /** True once the mutual-acknowledgment ceremony completed for this member. */
+  personhoodAsserted: boolean;
+}
+
+/** One Space's roster and governance (`communities.detail`). */
+export interface SpaceDetail {
+  name: string;
+  did: string | null;
+  role: string;
+  uuid: string;
+  governance: SpaceGovernance;
+  members: SpaceMember[];
+}
+
 /** A pending invitation (a VIC addressed to me, not yet consumed). */
 export interface Invitation {
   uuid: string;
@@ -82,6 +111,8 @@ export interface GovernanceChangeResult { success: boolean; proposalId?: string;
 
 export const spaces = {
   list: () => request<Space[]>('communitiesList', {}),
+  /** One Space's roster and governance (the Space's own facts, from the stack). */
+  detail: (did: string) => request<SpaceDetail>('communitiesDetail', { did }),
   invitations: () => request<Invitation[]>('credentialInvitations', {}),
   /** Accepting a VIC creates the membership (a VMC) on the utility server. */
   accept: (uuid: string) => request<unknown>('credentialAcceptInvitation', { uuid }),

@@ -1,5 +1,6 @@
 /** Device-shell onboarding: create (or unlock) the identity and connect to an org. */
 import { useEffect, useState } from 'react';
+import { View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Body, Button, Card, ErrorText, Field, Screen, SectionTitle } from '../ui';
 import { openAgent, request } from '../agent';
@@ -47,7 +48,9 @@ export default function Shell() {
       const who = await openAgent(name.trim(), passphrase);
       try { localStorage.setItem(NAME_KEY, name.trim()); } catch { /* storage unavailable */ }
       const orgs = instances.list();
-      if (orgs.length) { router.replace(`/org/${orgParam(orgs[0].url)}`); return; }
+      // A new identity starts in the Lobby (Profile · Connections · Lobby — D-11);
+      // organizations you join from here are reached through the Space that uses them.
+      if (!orgs.length) { router.replace('/spaces'); return; }
       setIdentity(who);
     }
     catch (e) { setError((e as Error).message); }
@@ -118,6 +121,12 @@ export default function Shell() {
           ))}
         </>
       ) : null}
+
+      <View style={{ marginTop: 16 }}>
+        <Button label="Lobby" onPress={() => router.push('/spaces')} />
+        <Button label="Profile" kind="secondary" onPress={() => router.push('/profile')} />
+        <Button label="Connections" kind="secondary" onPress={() => router.push('/connections')} />
+      </View>
 
       <Body muted>Scan a QR code from an organization’s setup page or an invitation, or paste the link below.</Body>
       {scanning

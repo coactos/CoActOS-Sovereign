@@ -3,6 +3,7 @@ import { useCallback, useState } from 'react';
 import { Text, View } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import { Body, Button, Card, ErrorText, Field, Screen, SectionTitle, shortDid, useTheme } from '../ui';
+import { TopTabs } from '../tabs';
 import { connections, type Relationship } from '../connections';
 
 export default function Connections() {
@@ -40,6 +41,7 @@ export default function Connections() {
 
   return (
     <Screen title="Connections">
+      <TopTabs active="connections" />
       <ErrorText error={error} />
 
       <SectionTitle>Your OOBI</SectionTitle>

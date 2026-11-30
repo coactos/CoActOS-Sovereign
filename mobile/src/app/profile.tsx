@@ -1,12 +1,14 @@
 /** Profile (P4): your identity, agent names, profiles, claims and default profile. */
 import { useCallback, useState } from 'react';
 import { Text, View } from 'react-native';
-import { useFocusEffect } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { Body, Button, Card, ErrorText, Field, Screen, SectionTitle, shortDid, useTheme } from '../ui';
+import { TopTabs } from '../tabs';
 import { profile, type ProfileClaim, type ProfileRow, type RegisteredName } from '../profile';
 
 export default function Profile() {
   const t = useTheme();
+  const router = useRouter();
   const [me, setMe] = useState<{ did?: string; name?: string | null } | null>(null);
   const [profiles, setProfiles] = useState<ProfileRow[]>([]);
   const [names, setNames] = useState<RegisteredName[]>([]);
@@ -81,6 +83,7 @@ export default function Profile() {
 
   return (
     <Screen title="Profile">
+      <TopTabs active="profile" />
       {me ? (
         <Card>
           <Text style={{ color: t.fg, fontSize: 18, fontWeight: '600' }}>{me.name ?? 'Your identity'}</Text>
@@ -136,6 +139,15 @@ export default function Profile() {
       <Button label="Register (the coactos namespace)" kind="secondary" onPress={registerName} disabled={!nameToRegister.trim()} />
       <Body muted style={{ marginTop: 12, fontSize: 13 }}>Names are registered on your organization's utility server; profiles and claims stay under your control and are only disclosed when you choose.</Body>
       {pending ? <Body muted>A profile change is still syncing to the server.</Body> : null}
+
+      <SectionTitle>This device</SectionTitle>
+      <Button label="PersonalSpace" kind="secondary" onPress={() => router.push('/personal')} />
+      <Button label="Show my recovery phrase" kind="secondary" onPress={() => router.push('/phrase')} />
+      <Button label="Connect to an organization" kind="secondary" onPress={() => router.push('/shell')} />
+      <Button label="Diagnostics" kind="link" onPress={() => router.push('/diagnostics')} />
+      <Body muted style={{ fontSize: 12, marginTop: 8 }}>
+        Your keys live in the embedded agent on this device, never on a server.
+      </Body>
     </Screen>
   );
 }

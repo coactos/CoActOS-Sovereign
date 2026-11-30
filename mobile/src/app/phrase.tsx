@@ -11,5 +11,5 @@ export default function Phrase() {
   const [mnemonic, setMnemonic] = useState<string | null>(null);
   useEffect(() => { void getDevice().then((d) => d.vta.exportSeedPhrase()).then(setMnemonic); }, []);
   if (!mnemonic) return <View style={{ flex: 1, justifyContent: 'center' }}><ActivityIndicator /></View>;
-  return <RecoveryPhraseScreen mnemonic={mnemonic} confirm={confirm === '1'} onDone={() => router.replace('/home')} />;
+  return <RecoveryPhraseScreen mnemonic={mnemonic} confirm={confirm === '1'} onDone={() => router.replace('/profile')} />;
 }

@@ -48,7 +48,7 @@ export default function Wallet() {
           </Card>
 
           <SectionTitle>People you know ({data.people.length})</SectionTitle>
-          {!data.people.length ? <Body muted>No one yet. Use “People you know” to confirm you know someone.</Body> : null}
+          {!data.people.length ? <Body muted>No one yet. People you connect with appear here once you have a relationship credential for them (Connections).</Body> : null}
           {data.people.map((p) => (
             <View key={p.peerDid} style={{ paddingVertical: 8, borderBottomWidth: 0.5, borderColor: t.border }}>
               <View style={{ flexDirection: 'row', alignItems: 'center' }}>

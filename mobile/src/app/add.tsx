@@ -42,10 +42,9 @@ export default function Add() {
       const link = parseCoactosLink(value);
       const d = await getDevice();
       if (link.kind === 'connect') {
-        const known = (await d.instances.list()).some((x) => x.url === link.instance);
-        if (!known) throw new Error('That code is from an organization this phone is not part of.');
-        const { instance, session } = await d.client.joinConnection(value);
-        router.replace(`/org/${orgParam(instance)}/connection/${session.id}` as never);
+        // The relayed connect ceremony is retired (D17 / P5): a connection is a
+        // standard stack relationship, made from Connections by exchanging OOBIs.
+        router.replace('/connections');
         return;
       }
       const api = d.client.client(link.instance);

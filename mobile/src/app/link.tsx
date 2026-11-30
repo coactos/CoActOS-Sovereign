@@ -12,7 +12,7 @@ import { browserLabel, chatKeys } from '../browser-key';
 import { Body, Button, Card, ErrorText, Screen, useTheme } from '../ui';
 
 export default function Link() {
-  if (!IS_WEB) return <Redirect href="/home" />;
+  if (!IS_WEB) return <Redirect href="/shell" />;
   return <LinkBrowser />;
 }
 

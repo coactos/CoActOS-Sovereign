@@ -1,14 +1,16 @@
 /** Lobby (P6): the Spaces you belong to, invitations (VICs), and founding a Space. */
 import { useCallback, useState } from 'react';
 import { Text, View } from 'react-native';
-import { useFocusEffect } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { Body, Button, Card, ErrorText, Field, Screen, SectionTitle, useTheme } from '../ui';
+import { TopTabs } from '../tabs';
 import { spaces, petitions, type GovernanceProposal, type Invitation, type JoinRequest, type ParentVtn, type Space } from '../spaces';
 import { connections, type Relationship } from '../connections';
 import { profile } from '../profile';
 
 export default function Lobby() {
   const t = useTheme();
+  const router = useRouter();
   const [mine, setMine] = useState<Space[]>([]);
   const [invites, setInvites] = useState<Invitation[]>([]);
   const [parents, setParents] = useState<ParentVtn[]>([]);
@@ -132,6 +134,7 @@ export default function Lobby() {
 
   return (
     <Screen title="Lobby">
+      <TopTabs active="lobby" />
       <ErrorText error={error} />
       {message ? <Body>{message}</Body> : null}
 
@@ -157,7 +160,10 @@ export default function Lobby() {
               <Text style={{ color: t.fg, fontSize: 16, fontWeight: '600' }}>{s.name}</Text>
               {s.myRole ?? s.role ? <Text style={{ color: t.muted, fontSize: 12 }}>{s.myRole ?? s.role}</Text> : null}
             </View>
-            <Button label="Invite" kind="secondary" onPress={() => { setInviteTarget(s); setInviteOobi(null); setError(null); }} />
+            <View style={{ flexDirection: 'row', gap: 12, alignItems: 'center' }}>
+              <Button label="Open" kind="secondary" onPress={() => router.push(`/space/${s.uuid}` as never)} />
+              <Button label="Invite" kind="secondary" onPress={() => { setInviteTarget(s); setInviteOobi(null); setError(null); }} />
+            </View>
           </View>
           {inviteTarget?.uuid === s.uuid ? (
             <View style={{ marginTop: 8 }}>

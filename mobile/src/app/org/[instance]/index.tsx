@@ -26,7 +26,6 @@ export default function OrgHome() {
   const toSign = useLoad((s, tok) => s.api.signatureRequests(tok), []);
   const agreementsToSign = useLoad((s, tok) => s.api.agreementsToSign(tok), []);
   const upcoming = useLoad((s, tok) => s.api.meetings(tok, { to: new Date(Date.now() + 14 * 86_400_000).toISOString() }).catch(() => ({ occurrences: [] })), []);
-  const connections = useLoad((s, tok) => s.api.pendingConnections(tok).catch(() => ({ sessions: [] })), []);
   const conversations = useLoad((s, tok) => s.api.conversations(tok).catch(() => ({ conversations: [] })), []);
   const unread = (conversations.data?.conversations ?? []).reduce((n, c) => n + c.unread, 0);
   const [credentials, setCredentials] = useState<{ held: number; revoked: number } | null>(null);
@@ -70,7 +69,7 @@ export default function OrgHome() {
   };
 
   return (
-    <Screen title={me?.org.name ?? 'Organization'} onBack={IS_WEB ? undefined : () => router.replace('/home')}>
+    <Screen title={me?.org.name ?? 'Organization'} onBack={IS_WEB ? undefined : () => router.replace('/spaces')}>
       {session ? <Body muted>{new URL(session.instance).host}</Body> : null}
       <ErrorText error={error} />
       {me ? (
@@ -122,14 +121,6 @@ export default function OrgHome() {
           ))}
         </Card>
       ) : null}
-      {connections.data?.sessions.filter((s) => s.you === 'responder' && s.status === 'requested').length ? (
-        <Card>
-          <Text style={{ color: t.fg, fontSize: 17, fontWeight: '600', marginBottom: 4 }}>People who say you know each other</Text>
-          {connections.data.sessions.filter((s) => s.you === 'responder' && s.status === 'requested').map((s) => (
-            <Button key={s.id} kind="link" label={`${s.peer?.displayName ?? 'Someone'} — confirm or decline`} onPress={() => router.push(`${base}/connection/${s.id}` as never)} />
-          ))}
-        </Card>
-      ) : null}
       {upcoming.data?.occurrences.filter((o) => !o.cancelled).length ? (
         <Card>
           <Text style={{ color: t.fg, fontSize: 17, fontWeight: '600', marginBottom: 4 }}>Coming up</Text>
@@ -164,7 +155,6 @@ export default function OrgHome() {
           <Button label="Teams & projects" kind="secondary" onPress={() => router.push(`${base}/groups` as never)} />
           <Button label="Roles" kind="secondary" onPress={() => router.push(`${base}/roles` as never)} />
           <Button label="Members" kind="secondary" onPress={() => router.push(`${base}/members` as never)} />
-          <Button label="People you know" kind="secondary" onPress={() => router.push(`${base}/connect` as never)} />
           {!IS_WEB ? <Button label="Wallet" kind="secondary" onPress={() => router.push(`${base}/wallet` as never)} /> : null}
           <Button label={IS_WEB ? 'This browser' : 'Signed-in computers'} kind="secondary" onPress={() => router.push(`${base}/devices` as never)} />
           <Button label="Rules" kind="secondary" onPress={() => router.push(`${base}/rules` as never)} />
