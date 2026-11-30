@@ -147,7 +147,7 @@ An **asset = content + an identity attestation + sharing/permission metadata.**
 | **P2 · Runtime** | ✅ Done 2026-11-29 — the Capacitor shell is the device app; the native Expo build is retired (no native scripts/EAS/native onboarding screens); `mobile/` is the UI source, built as a web export for the shell + browser. PersonalSpace → P3. |
 | **P3 · Data model** | ✅ Done 2026-11-29 — **P3a:** the device PersonalSpace app DB + asset registry (`app-core`). **P3b:** the server app DB is **SQLite** (a pg-compatible shim over `node:sqlite`); the whole server suite runs without Postgres. |
 | **P4 · Profile** | ✅ Done 2026-11-29 — the **Profile screen** (`mobile/src/app/profile.tsx`) over the agent's `names.*`/`profiles.*` ops: your identity, profiles + claims, the default public profile, and registered agent names. (Top-level navigation → P8.) |
-| **P5 · Connections** | VRC create/manage (QR / OOBI); direct vs via-Space; retire the bespoke ceremony. |
+| **P5 · Connections** | 🟡 In progress — ✅ the **Connections screen** (`mobile/src/app/connections.tsx`) over the agent's stack-native `relationships.*`/`oobi` ops: your OOBI, connect by OOBI, the relationship list, disconnect. ⏳ Retiring the bespoke relayed ceremony (`org/[instance]/connect.tsx`, D17) is pending — it's wired into the org flows, so it lands with the org-UI restructure (P6/P8). |
 | **P6 · Lobby & Spaces** | Space = VTC (obscured); create / join / invite / public directory; relocate the group tooling; Personal↔Group asset sharing. |
 | **P7 · Web login via device** | Browser authorized by the phone on stack `contexts` + `delegations`; retire the `coactos://link` session. |
 | **P8 · UI / IA** | Restructure to Profile/Connections/Lobby; tooling inside a Space. |
