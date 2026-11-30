@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { SqliteDataSource } from '@p2p-trust-stack/core/db/sqlite-data-source.js';
-import { AppStore, APP_SCHEMA_VERSION, runAppMigrations } from '../src/index.ts';
+import { AppStore, APP_MIGRATIONS, APP_SCHEMA_VERSION, runAppMigrations } from '../src/index.ts';
 
 const open = () => AppStore.open(new SqliteDataSource(':memory:'));
 
@@ -74,7 +74,7 @@ test('sharing is per-subject, revocable, and re-grantable', async () => {
 
 test('the migrations are idempotent and the summary counts what is there', async () => {
   const ds = new SqliteDataSource(':memory:');
-  assert.deepEqual(await runAppMigrations(ds), ['0001_spaces_and_assets.sql']);
+  assert.deepEqual(await runAppMigrations(ds), APP_MIGRATIONS.map((m) => m.filename));
   assert.deepEqual(await runAppMigrations(ds), [], 'second run applies nothing');
   const store = await AppStore.open(ds);
   await store.createAsset({ kind: 'native', name: 'Purpose draft', contentRef: 'object:purpose:1' });

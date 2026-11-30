@@ -20,6 +20,8 @@ export interface ProfileClaim {
   valueType: string; disclosure: string; commitment: string | null; displayOrder: number;
 }
 export interface RegisteredName { name: string; namespace: string; did?: string }
+/** What a resolved agent name points at (the identity behind it). */
+export interface ResolvedName { did?: string; identityUuid?: string }
 export interface ProfileSyncStatus { pending: boolean; lastError: string | null }
 
 export const profile = {
@@ -39,4 +41,6 @@ export const profile = {
   registerName: (input: { name: string; namespace: string; profileUuid?: string }) =>
     request<unknown>('namesRegister', input),
   revokeName: (input: { name: string; namespace: string }) => request<unknown>('namesRevoke', input),
+  /** Resolve an agent name (`name@namespace`) to the identity it belongs to. */
+  resolveName: (nameUri: string) => request<ResolvedName | null>('namesResolve', { nameUri }),
 };

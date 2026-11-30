@@ -8,7 +8,7 @@
  * The SQL is stored inline (not read from disk) because the agent bundles it and
  * the device has no filesystem access to migration files at runtime.
  */
-export const APP_SCHEMA_VERSION = 1;
+export const APP_SCHEMA_VERSION = 2;
 
 export const APP_MIGRATIONS: ReadonlyArray<{ filename: string; sql: string }> = [
   {
@@ -63,6 +63,45 @@ CREATE TABLE IF NOT EXISTS asset_permission (
 CREATE UNIQUE INDEX IF NOT EXISTS idx_asset_permission_unique
   ON asset_permission(asset_uuid, subject_kind, subject_ref);
 CREATE INDEX IF NOT EXISTS idx_asset_permission_asset ON asset_permission(asset_uuid);
+`,
+  },
+  {
+    filename: '0002_join_requests.sql',
+    sql: `
+-- A Space's join policy — how new members may join, and how many members must
+-- approve a petition. Configurable, alongside the Space's other governance rules.
+CREATE TABLE IF NOT EXISTS space_join_policy (
+  space_uuid        TEXT PRIMARY KEY REFERENCES space(uuid) ON DELETE CASCADE,
+  public_join       INTEGER NOT NULL DEFAULT 0,   -- 0/1: does the Space take petitions?
+  approvals_needed  INTEGER NOT NULL DEFAULT 3,   -- members who must approve a petition
+  updated_at        INTEGER NOT NULL
+);
+
+-- A join request — a PETITION to join a Space, NOT an invitation. An unknown
+-- person asks to join a public Space and the Space's rules decide (default: three
+-- members approve). On approval the Space issues an invitation (a VIC) to the
+-- requester; accepting it issues their membership (a VMC).
+CREATE TABLE IF NOT EXISTS join_request (
+  uuid            TEXT PRIMARY KEY,
+  space_uuid      TEXT NOT NULL REFERENCES space(uuid) ON DELETE CASCADE,
+  requester_did   TEXT NOT NULL,
+  requester_name  TEXT,
+  message         TEXT,
+  status          TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','declined','withdrawn')),
+  created_at      INTEGER NOT NULL,
+  decided_at      INTEGER
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_join_request_open ON join_request(space_uuid, requester_did) WHERE status = 'pending';
+CREATE INDEX IF NOT EXISTS idx_join_request_space ON join_request(space_uuid);
+
+-- One member's approval of a petition (N distinct members must approve).
+CREATE TABLE IF NOT EXISTS join_request_approval (
+  uuid         TEXT PRIMARY KEY,
+  request_uuid TEXT NOT NULL REFERENCES join_request(uuid) ON DELETE CASCADE,
+  member_did   TEXT NOT NULL,
+  approved_at  INTEGER NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_join_approval_unique ON join_request_approval(request_uuid, member_did);
 `,
   },
 ];

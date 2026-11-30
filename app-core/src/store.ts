@@ -61,6 +61,37 @@ export interface NewAsset {
   size?: number | null;
 }
 
+/** A Space's join policy — how new members may join, and how many must approve a petition. */
+export interface JoinPolicy {
+  spaceUuid: string;
+  /** Whether the Space takes petitions from people it does not already know. */
+  publicJoin: boolean;
+  /** Distinct members who must approve a petition (default 3). */
+  approvalsNeeded: number;
+  updatedAt: number;
+}
+
+export type JoinRequestStatus = 'pending' | 'approved' | 'declined' | 'withdrawn';
+
+/**
+ * A **petition** to join a Space. This is *not* an invitation: a person the Space
+ * does not know asks to join, and the Space's rules decide (by default, three
+ * members must approve). Approval does not add them directly — the Space then
+ * issues an invitation (a VIC).
+ */
+export interface JoinRequest {
+  uuid: string;
+  spaceUuid: string;
+  requesterDid: string;
+  requesterName: string | null;
+  message: string | null;
+  status: JoinRequestStatus;
+  createdAt: number;
+  decidedAt: number | null;
+  /** Distinct members who have approved so far. */
+  approvals: number;
+}
+
 interface SpaceRow { uuid: string; kind: SpaceKind; name: string; instance: string | null; vtc_did: string | null; created_at: number; updated_at: number }
 interface AssetRow {
   uuid: string; space_uuid: string; kind: AssetKind; name: string; content_ref: string; content_digest: string | null;
@@ -78,6 +109,23 @@ const toAsset = (r: AssetRow): Asset => ({
 const toPermission = (r: PermissionRow): AssetPermission => ({
   uuid: r.uuid, assetUuid: r.asset_uuid, subjectKind: r.subject_kind, subjectRef: r.subject_ref, grantedAt: r.granted_at, revokedAt: r.revoked_at,
 });
+
+interface JoinPolicyRow { space_uuid: string; public_join: number; approvals_needed: number; updated_at: number }
+interface JoinRequestRow {
+  uuid: string; space_uuid: string; requester_did: string; requester_name: string | null; message: string | null;
+  status: JoinRequestStatus; created_at: number; decided_at: number | null; approvals: number;
+}
+
+const toJoinPolicy = (r: JoinPolicyRow): JoinPolicy => ({
+  spaceUuid: r.space_uuid, publicJoin: r.public_join === 1, approvalsNeeded: r.approvals_needed, updatedAt: r.updated_at,
+});
+const toJoinRequest = (r: JoinRequestRow): JoinRequest => ({
+  uuid: r.uuid, spaceUuid: r.space_uuid, requesterDid: r.requester_did, requesterName: r.requester_name,
+  message: r.message, status: r.status, createdAt: r.created_at, decidedAt: r.decided_at, approvals: r.approvals ?? 0,
+});
+
+/** Petitions with their running approval count (one row per join request). */
+const JOIN_SELECT = `SELECT jr.*, (SELECT COUNT(*) FROM join_request_approval a WHERE a.request_uuid = jr.uuid) AS approvals FROM join_request jr`;
 
 /** Apply the CoActOS app migrations (idempotent). Returns the files newly applied. */
 export async function runAppMigrations(ds: DataSource): Promise<string[]> {
@@ -241,5 +289,89 @@ export class AppStore {
       "SELECT COUNT(*) AS n FROM asset WHERE status = 'active' AND EXISTS (SELECT 1 FROM asset_permission p WHERE p.asset_uuid = asset.uuid AND p.revoked_at IS NULL)",
     );
     return { spaces: s?.n ?? 0, assets: a?.n ?? 0, shared: sh?.n ?? 0 };
+  }
+
+  // ── Join requests (petitions — decided by the Space's rules) ──────────────
+
+  /** A Space's join policy, creating the default row (public join off, 3 approvals) if absent. */
+  async joinPolicy(spaceUuid: string): Promise<JoinPolicy> {
+    const existing = await this.#db.get<JoinPolicyRow>('SELECT * FROM space_join_policy WHERE space_uuid = ?', spaceUuid);
+    if (existing) return toJoinPolicy(existing);
+    const t = now();
+    await this.#db.run(
+      'INSERT INTO space_join_policy (space_uuid, public_join, approvals_needed, updated_at) VALUES (?, 0, 3, ?)', spaceUuid, t,
+    );
+    return { spaceUuid, publicJoin: false, approvalsNeeded: 3, updatedAt: t };
+  }
+
+  /** Change a Space's join policy (public join capability + approvals required). */
+  async setJoinPolicy(spaceUuid: string, patch: { publicJoin?: boolean; approvalsNeeded?: number }): Promise<JoinPolicy> {
+    const current = await this.joinPolicy(spaceUuid);
+    const publicJoin = patch.publicJoin ?? current.publicJoin;
+    const approvalsNeeded = Math.max(1, Math.floor(patch.approvalsNeeded ?? current.approvalsNeeded));
+    await this.#db.run(
+      'UPDATE space_join_policy SET public_join = ?, approvals_needed = ?, updated_at = ? WHERE space_uuid = ?',
+      publicJoin ? 1 : 0, approvalsNeeded, now(), spaceUuid,
+    );
+    return this.joinPolicy(spaceUuid);
+  }
+
+  /** Petition to join a Space. Idempotent while the person already has an open petition. */
+  async requestToJoin(input: { spaceUuid: string; requesterDid: string; requesterName?: string | null; message?: string | null }): Promise<JoinRequest> {
+    const open = await this.#db.get<JoinRequestRow>(
+      `${JOIN_SELECT} WHERE jr.space_uuid = ? AND jr.requester_did = ? AND jr.status = 'pending'`,
+      input.spaceUuid, input.requesterDid,
+    );
+    if (open) return toJoinRequest(open);
+    const uuid = generateUuid();
+    await this.#db.run(
+      `INSERT INTO join_request (uuid, space_uuid, requester_did, requester_name, message, status, created_at)
+       VALUES (?, ?, ?, ?, ?, 'pending', ?)`,
+      uuid, input.spaceUuid, input.requesterDid, input.requesterName ?? null, input.message ?? null, now(),
+    );
+    return (await this.joinRequest(uuid))!;
+  }
+
+  async joinRequest(uuid: string): Promise<JoinRequest | null> {
+    const r = await this.#db.get<JoinRequestRow>(`${JOIN_SELECT} WHERE jr.uuid = ?`, uuid);
+    return r ? toJoinRequest(r) : null;
+  }
+
+  /** Petitions for a Space (default: the open ones). */
+  async listJoinRequests(spaceUuid: string, status: JoinRequestStatus = 'pending'): Promise<JoinRequest[]> {
+    return (await this.#db.all<JoinRequestRow>(
+      `${JOIN_SELECT} WHERE jr.space_uuid = ? AND jr.status = ? ORDER BY jr.created_at ASC`, spaceUuid, status,
+    )).map(toJoinRequest);
+  }
+
+  /**
+   * A member approves a petition. Approvals count once per distinct member; when
+   * they reach the Space's policy the petition is approved (and the Space then
+   * issues an invitation, a VIC). Returns the updated petition.
+   */
+  async approveJoin(requestUuid: string, memberDid: string): Promise<JoinRequest> {
+    const req = await this.joinRequest(requestUuid);
+    if (!req) throw new Error(`no such join request: ${requestUuid}`);
+    if (req.status !== 'pending') return req;
+    await this.#db.run(
+      'INSERT OR IGNORE INTO join_request_approval (uuid, request_uuid, member_did, approved_at) VALUES (?, ?, ?, ?)',
+      generateUuid(), requestUuid, memberDid, now(),
+    );
+    const needed = (await this.joinPolicy(req.spaceUuid)).approvalsNeeded;
+    const count = await this.#db.get<{ n: number }>('SELECT COUNT(*) AS n FROM join_request_approval WHERE request_uuid = ?', requestUuid);
+    if ((count?.n ?? 0) >= needed) {
+      await this.#db.run("UPDATE join_request SET status = 'approved', decided_at = ? WHERE uuid = ?", now(), requestUuid);
+    }
+    return (await this.joinRequest(requestUuid))!;
+  }
+
+  /** A member declines a petition (closing it). */
+  async declineJoin(requestUuid: string): Promise<void> {
+    await this.#db.run("UPDATE join_request SET status = 'declined', decided_at = ? WHERE uuid = ? AND status = 'pending'", now(), requestUuid);
+  }
+
+  /** The requester withdraws their own petition. */
+  async withdrawJoin(requestUuid: string): Promise<void> {
+    await this.#db.run("UPDATE join_request SET status = 'withdrawn', decided_at = ? WHERE uuid = ? AND status = 'pending'", now(), requestUuid);
   }
 }

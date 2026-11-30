@@ -19,6 +19,8 @@ Dated decisions, newest first. Supersedes the "Decisions Confirmed" section of t
 | D-11 | Top-level UI = **Profile · Connections · Lobby**; the collaboration tooling moves inside a Space. | Simplification + the personal/social split. |
 | D-12 | Bespoke device↔instance **trust** plumbing is retired in favor of stack flows (TSP). | See `docs/s3-trust-flow-mapping.md`. |
 | D-13 | The **server app DB is SQLite** — a pg-compatible shim over `node:sqlite`. Postgres is **removed** (`db/pg.ts` + the `pg` dependency deleted). | One engine everywhere (plan §6); the server suite needs no Docker or external database. |
+| D-14 | A **join request (petition) is distinct from an invitation.** A Space with a **public Join capability** may take petitions from people it does not know; the petition is decided by the Space's **governance** (default: **three members approve**; configurable with its other rules), and approval is what leads the Space to issue an invitation (a **VIC** → **VMC**). Petitions live as app-only data in `@coactos/app-core`. | The public directory + self-join is reinstated **as petitions**, superseding the earlier "dropped" note; it does not contradict the trust model because membership is still issued by the Space, never self-service. |
+| D-15 | **Invitations are connection-anchored.** A member may invite (1) a person they hold a **VRC** with — directly; (2) a person known only by an **agent name**; or (3) a person known only by their **VTA DID**. Cases (2)/(3) are subject to the Space's **inviter rules** (e.g. several members must agree). | Encodes the DTG/ToIP credential model: trust is anchored in a relationship, and weaker knowledge buys a heavier approval rule. |
 
 ## Earlier (carried forward from `docs/updates-plan-2026-11-06.md`)
 

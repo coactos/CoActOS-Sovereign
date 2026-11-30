@@ -9,5 +9,6 @@
 export { AppStore, runAppMigrations } from './store.js';
 export type {
   Asset, AssetKind, AssetPermission, AssetStatus, NewAsset, PermissionSubject, Space, SpaceKind,
+  JoinPolicy, JoinRequest, JoinRequestStatus,
 } from './store.js';
 export { APP_MIGRATIONS, APP_SCHEMA_VERSION } from './migrations.js';
