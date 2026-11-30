@@ -8,8 +8,9 @@
  *     invites a person they hold a **VRC** with directly; agent-name- and
  *     DID-level invitations are subject to the Space's inviter rules;
  *   - an unknown person **petitions** to join a public Space (a *join request*,
- *     not an invitation): the Space's rules decide, and approval leads the Space
- *     to invite;
+ *     not an invitation): the Space's **governance** decides, and the Space issues
+ *     the invitation. The device keeps only a mirror of the petition and its
+ *     endorsements (D-16);
  *   - accepting an invitation creates the membership — a **VMC** — on the
  *     organization's utility server, then consumes the VIC.
  * Device only.
@@ -52,13 +53,32 @@ export interface JoinRequest {
   status: JoinRequestStatus;
   createdAt: number;
   decidedAt: number | null;
-  approvals: number;
+  /** Distinct members who have endorsed so far. */
+  endorsements: number;
 }
 
-export type JoinRequestStatus = 'pending' | 'approved' | 'declined' | 'withdrawn';
+/** A petition's lifecycle on this device. The Space's own decision is separate. */
+export type JoinRequestStatus = 'pending' | 'endorsed' | 'declined' | 'withdrawn';
 
-/** A Space's join policy — whether it takes petitions, and how many members must approve (default 3). */
-export interface JoinPolicy { spaceUuid: string; publicJoin: boolean; approvalsNeeded: number; updatedAt: number }
+/**
+ * A pending governance-change proposal (`GovernanceChangeProposalView`). A Space's
+ * rules — its join policy among them — are the **Space's governance**, not app data
+ * (D-16); this is the shape a change to them takes while it gathers co-signatures.
+ */
+export interface GovernanceProposal {
+  proposalId: string;
+  communityUuid: string;
+  communityDid: string;
+  scope: 'admins' | 'members' | 'all_members';
+  requiredApproverCount: number;
+  approvalCount?: number;
+  verifiedApproverCount?: number;
+  proposalHash: string;
+  change?: unknown;
+  expiresAt: number;
+}
+
+export interface GovernanceChangeResult { success: boolean; proposalId?: string; status?: string; error?: string }
 
 export const spaces = {
   list: () => request<Space[]>('communitiesList', {}),
@@ -73,22 +93,30 @@ export const spaces = {
   /** Invite someone you are **already connected to** (a VRC) — mints a VIC for them. */
   invite: (communityDid: string, body: { subjectDid?: string; subjectName?: string }) =>
     request<InviteResult>('communitiesInvite', { did: communityDid, ...body }),
+  /** Pending governance-change proposals this agent may co-sign (a Space's rules). */
+  proposals: () => request<GovernanceProposal[]>('communitiesGovernanceProposals', {}),
+  /** Propose a change to a Space's rules — e.g. a policy binding and its params. */
+  propose: (input: { communityUuid: string; change: unknown; scope?: 'admins' | 'members' | 'all_members'; minApprovals?: number }) =>
+    request<GovernanceChangeResult>('communitiesPropose', input),
+  /** Co-sign a pending governance-change proposal. */
+  approveProposal: (proposalId: string) => request<GovernanceChangeResult>('communitiesApprove', { proposalId }),
 };
 
 /**
- * Petitions (join requests) — the app-only data layer in the embedded agent. A
- * petition is **not** an invitation: an unknown person asks to join a public Space,
- * and the Space's rules decide. Membership is still issued by the Space (a VMC).
+ * Petitions (join requests) — the app-only **mirror** in the embedded agent. A
+ * petition is **not** an invitation, and the device does **not** hold the rule
+ * (whether a Space takes petitions, and how many members must endorse one) — that
+ * is the Space's governance (D-16). The Space issues the membership (a VMC).
  */
 export const petitions = {
-  policy: (spaceUuid: string) => request<JoinPolicy>('app.join.policy', { spaceUuid }),
-  setPolicy: (spaceUuid: string, patch: { publicJoin?: boolean; approvalsNeeded?: number }) =>
-    request<JoinPolicy>('app.join.setPolicy', { spaceUuid, ...patch }),
+  /** Record a petition on this device (the Space holds the canonical one). */
   request: (spaceUuid: string, body: { requesterDid: string; requesterName?: string; message?: string }) =>
     request<JoinRequest>('app.join.request', { spaceUuid, ...body }),
   list: (spaceUuid: string, status: JoinRequestStatus = 'pending') =>
     request<JoinRequest[]>('app.join.list', { spaceUuid, status }),
-  approve: (uuid: string, memberDid: string) => request<JoinRequest>('app.join.approve', { uuid, memberDid }),
+  /** Endorse a petition. `threshold` is the Space's own rule, when it is known. */
+  endorse: (uuid: string, memberDid: string, threshold?: number) =>
+    request<JoinRequest>('app.join.endorse', { uuid, memberDid, threshold }),
   decline: (uuid: string) => request<void>('app.join.decline', { uuid }),
   withdraw: (uuid: string) => request<void>('app.join.withdraw', { uuid }),
 };

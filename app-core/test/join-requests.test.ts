@@ -1,7 +1,7 @@
 /**
- * Join requests (petitions) — decided by a Space's own rules; a petition is *not*
- * an invitation (P6c). Default: a Space takes no petitions and three members must
- * approve one; both are configurable.
+ * Join requests (petitions) — the device keeps a **mirror** of the Space's app data.
+ * The *rule* (does the Space take petitions? how many members must endorse one?) is
+ * the Space's governance and is deliberately NOT stored here (D-16).
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -12,66 +12,54 @@ const open = () => AppStore.open(new SqliteDataSource(':memory:'));
 const group = (store: AppStore) =>
   store.addGroupSpace({ name: 'Riverside Coop', instance: 'rs.example.org', vtcDid: 'did:scid:vh:1:rs' });
 
-test('a Space defaults to no public join and three approvals', async () => {
+test('the device records petitions and endorsements, and stores no join policy', async () => {
   const store = await open();
+  assert.equal(typeof (store as unknown as Record<string, unknown>).joinPolicy, 'undefined', 'no device-local policy');
+  assert.equal(typeof (store as unknown as Record<string, unknown>).setJoinPolicy, 'undefined');
+
   const space = await group(store);
-  const policy = await store.joinPolicy(space.uuid);
-  assert.equal(policy.publicJoin, false);
-  assert.equal(policy.approvalsNeeded, 3);
-
-  // Changing it is persisted.
-  const updated = await store.setJoinPolicy(space.uuid, { publicJoin: true, approvalsNeeded: 2 });
-  assert.equal(updated.publicJoin, true);
-  assert.equal(updated.approvalsNeeded, 2);
-  assert.equal((await store.joinPolicy(space.uuid)).approvalsNeeded, 2);
-});
-
-test('a public Space takes a petition; three distinct members approving admits it', async () => {
-  const store = await open();
-  const space = await group(store);
-  await store.setJoinPolicy(space.uuid, { publicJoin: true });
-
   const req = await store.requestToJoin({ spaceUuid: space.uuid, requesterDid: 'did:scid:vh:1:ada', requesterName: 'Ada', message: 'May I join?' });
   assert.equal(req.status, 'pending');
-  assert.equal(req.approvals, 0);
+  assert.equal(req.endorsements, 0);
 
-  // A second, identical petition is the same open request (idempotent).
+  // Idempotent while the petition is open.
   assert.equal((await store.requestToJoin({ spaceUuid: space.uuid, requesterDid: 'did:scid:vh:1:ada' })).uuid, req.uuid);
 
-  // Two approvals are not enough…
-  let r = await store.approveJoin(req.uuid, 'did:scid:vh:1:m1');
-  r = await store.approveJoin(req.uuid, 'did:scid:vh:1:m2');
-  assert.equal(r.approvals, 2);
+  // With no threshold supplied the app applies none of its own: it just counts, and
+  // the petition stays pending — because the rule is the Space's, not ours.
+  let r = await store.endorseJoin(req.uuid, 'did:scid:vh:1:m1');
+  r = await store.endorseJoin(req.uuid, 'did:scid:vh:1:m2');
+  r = await store.endorseJoin(req.uuid, 'did:scid:vh:1:m3');
+  assert.equal(r.endorsements, 3);
   assert.equal(r.status, 'pending');
-
-  // …a second approval from the same member does not count twice…
-  r = await store.approveJoin(req.uuid, 'did:scid:vh:1:m1');
-  assert.equal(r.approvals, 2);
-  assert.equal(r.status, 'pending');
-
-  // …and a third distinct member approves it.
-  r = await store.approveJoin(req.uuid, 'did:scid:vh:1:m3');
-  assert.equal(r.status, 'approved');
-  assert.equal(r.approvals, 3);
-  assert.ok(r.decidedAt, 'a decision is timestamped');
-
-  assert.equal((await store.listJoinRequests(space.uuid)).length, 0, 'no longer pending');
-  assert.equal((await store.listJoinRequests(space.uuid, 'approved')).length, 1);
 });
 
-test('the number of approvals a petition needs is configurable', async () => {
+test('an endorsement counts once per member; the threshold comes from the Space', async () => {
   const store = await open();
   const space = await group(store);
-  await store.setJoinPolicy(space.uuid, { publicJoin: true, approvalsNeeded: 1 });
   const req = await store.requestToJoin({ spaceUuid: space.uuid, requesterDid: 'did:scid:vh:1:bo' });
-  const r = await store.approveJoin(req.uuid, 'did:scid:vh:1:m1');
-  assert.equal(r.status, 'approved');
+
+  // The Space's governance says "two members" — supplied by the caller, never stored.
+  let r = await store.endorseJoin(req.uuid, 'did:scid:vh:1:m1', 2);
+  assert.equal(r.endorsements, 1);
+  assert.equal(r.status, 'pending');
+
+  r = await store.endorseJoin(req.uuid, 'did:scid:vh:1:m1', 2); // same member again
+  assert.equal(r.endorsements, 1, 'no double counting');
+  assert.equal(r.status, 'pending');
+
+  r = await store.endorseJoin(req.uuid, 'did:scid:vh:1:m2', 2);
+  assert.equal(r.endorsements, 2);
+  assert.equal(r.status, 'endorsed');
+  assert.ok(r.decidedAt, 'the decision is timestamped');
+
+  assert.equal((await store.listJoinRequests(space.uuid)).length, 0, 'no longer pending');
+  assert.equal((await store.listJoinRequests(space.uuid, 'endorsed')).length, 1);
 });
 
 test('a petition can be declined by a member, or withdrawn by its author', async () => {
   const store = await open();
   const space = await group(store);
-  await store.setJoinPolicy(space.uuid, { publicJoin: true });
 
   const a = await store.requestToJoin({ spaceUuid: space.uuid, requesterDid: 'did:scid:vh:1:cy' });
   await store.declineJoin(a.uuid);

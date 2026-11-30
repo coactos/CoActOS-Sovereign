@@ -110,7 +110,18 @@ the subset relevant to the user), associated to the stack by UUID (plan section 
 - The bespoke **auth challenge/response for trust** and the **credential-sync polling**.
 - The bespoke **chat relay** + Sender-Keys transport (transport moves to the stack).
 
-## Sequencing notes
+## 11. Join policy, membership rules & discovery
+
+| | |
+|---|---|
+| **Current** | `app.governance_rules` — a per-action condition tree (org → group inheritance) with `app.governance_changes` as an audit trail; `client-core/src/governance.ts` fixes the governed actions in code. Covers *"who may do X"*; there is **no** notion of *"N members must endorse"*. Membership is a server-side row. |
+| **Stack** | Rules are **policy bindings** to catalog rule templates (`community_policy_bindings` → `PolicyRuleV2[]`), evaluated by the stack's `PolicyEngine`; `POLICY_ACTIONS` already carries `request_membership` / `approve_membership` and `POLICY_FACTS` carries `min_approvals`. A change is a **signed governance-change proposal** (`communities.propose` → `approve`), edited as `GovernanceChange.bindings[{ op, ruleType, enabled, params }]`. Decisions are richer than yes/no (`requireConsent { approverSet, minApprovals, excludeRequester }`). |
+| **Retires** | the device-local `space_join_policy` (P6c); ultimately the **trust-flavoured** half of `app.governance_rules` (`org.invite`, membership, `group.formalize`). |
+| **Stays app-only** | the **petitions** (join requests) and their endorsements — workflow data, mirrored per device, canonical on the Space's server. |
+| **Gap** | `app-api` 0.2.0 exposes no **read** of a community's resolved bindings, so the app proposes/co-signs but cannot yet display a Space's current rule. |
+| **Discovery (new)** | a **central CoActOS directory** (opt-in, Space-signed listings) + a **landing page per Space** — an index, never an authority (D-17, P10). The stack offers only a *local* "communities I know" list. |
+
+
 
 1. Section 21 (`createVtc`/Model A) is blocked until both device and server run the published stack - i.e. until S3's device shell lands.
 2. Section 5 (in-person VRC over TSP) and section 7 (credential sync via `exchange`) are the highest-value trust-flow moves and can land first (they don't need `createVtc`).

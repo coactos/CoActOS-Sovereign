@@ -48,15 +48,18 @@ export function registerAppOps(channel, run, send, getStore) {
   aon('app.asset.permissions', (s, p) => s.listPermissions(String(p.uuid ?? '')));
   aon('app.asset.shared', (s) => s.sharedAssets());
 
-  // Join requests (petitions) — decided by the Space's rules, *not* invitations.
-  aon('app.join.policy', (s, p) => s.joinPolicy(String(p.spaceUuid ?? '')));
-  aon('app.join.setPolicy', (s, p) => s.setJoinPolicy(String(p.spaceUuid ?? ''), { publicJoin: p.publicJoin, approvalsNeeded: p.approvalsNeeded }));
+  // Join requests (petitions) — the Space's rules decide, *not* invitations. The
+  // device keeps a mirror: it records petitions and endorsements, never the rule
+  // (whether the Space takes petitions, and how many endorsements suffice, is the
+  // Space's governance — D-16).
   aon('app.join.request', (s, p) => s.requestToJoin({
     spaceUuid: String(p.spaceUuid ?? ''), requesterDid: String(p.requesterDid ?? ''),
     requesterName: p.requesterName ?? null, message: p.message ?? null,
   }));
   aon('app.join.list', (s, p) => s.listJoinRequests(String(p.spaceUuid ?? ''), p.status ?? 'pending'));
-  aon('app.join.approve', (s, p) => s.approveJoin(String(p.uuid ?? ''), String(p.memberDid ?? '')));
+  aon('app.join.endorse', (s, p) => s.endorseJoin(
+    String(p.uuid ?? ''), String(p.memberDid ?? ''), typeof p.threshold === 'number' ? p.threshold : undefined,
+  ));
   aon('app.join.decline', (s, p) => s.declineJoin(String(p.uuid ?? '')));
   aon('app.join.withdraw', (s, p) => s.withdrawJoin(String(p.uuid ?? '')));
 }

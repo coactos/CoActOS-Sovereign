@@ -8,7 +8,7 @@
  * The SQL is stored inline (not read from disk) because the agent bundles it and
  * the device has no filesystem access to migration files at runtime.
  */
-export const APP_SCHEMA_VERSION = 2;
+export const APP_SCHEMA_VERSION = 3;
 
 export const APP_MIGRATIONS: ReadonlyArray<{ filename: string; sql: string }> = [
   {
@@ -102,6 +102,46 @@ CREATE TABLE IF NOT EXISTS join_request_approval (
   approved_at  INTEGER NOT NULL
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_join_approval_unique ON join_request_approval(request_uuid, member_did);
+`,
+  },
+  {
+    filename: '0003_join_policy_leaves_the_device.sql',
+    sql: `
+-- P6c′ (D-16): a Space's join policy is the **Space's governance** — a stack policy
+-- binding evaluated by the stack's policy engine — so the device-local copy goes
+-- away. Petitions stay as a device-side *mirror* of the Space's app data (canonical
+-- on the Space's server).
+DROP TABLE IF EXISTS space_join_policy;
+
+-- Rebuild the petition tables: "approval" became "endorsement" (the app does not
+-- approve anyone — the Space decides), and the status vocabulary follows. SQLite
+-- cannot alter a CHECK constraint, and these hold a mirror of Space data, so they
+-- are recreated rather than migrated in place.
+DROP TABLE IF EXISTS join_request_approval;
+DROP TABLE IF EXISTS join_request;
+
+CREATE TABLE join_request (
+  uuid            TEXT PRIMARY KEY,
+  space_uuid      TEXT NOT NULL REFERENCES space(uuid) ON DELETE CASCADE,
+  requester_did   TEXT NOT NULL,
+  requester_name  TEXT,
+  message         TEXT,
+  status          TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','endorsed','declined','withdrawn')),
+  created_at      INTEGER NOT NULL,
+  decided_at      INTEGER
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_join_request_open ON join_request(space_uuid, requester_did) WHERE status = 'pending';
+CREATE INDEX IF NOT EXISTS idx_join_request_space ON join_request(space_uuid);
+
+-- One member's endorsement of a petition. How many are needed is the **Space's**
+-- rule (its governance), not this device's.
+CREATE TABLE join_request_endorsement (
+  uuid         TEXT PRIMARY KEY,
+  request_uuid TEXT NOT NULL REFERENCES join_request(uuid) ON DELETE CASCADE,
+  member_did   TEXT NOT NULL,
+  endorsed_at  INTEGER NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_join_endorsement_unique ON join_request_endorsement(request_uuid, member_did);
 `,
   },
 ];

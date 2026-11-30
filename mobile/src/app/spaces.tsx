@@ -3,7 +3,7 @@ import { useCallback, useState } from 'react';
 import { Text, View } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import { Body, Button, Card, ErrorText, Field, Screen, SectionTitle, useTheme } from '../ui';
-import { spaces, petitions, type Invitation, type JoinPolicy, type JoinRequest, type ParentVtn, type Space } from '../spaces';
+import { spaces, petitions, type GovernanceProposal, type Invitation, type JoinRequest, type ParentVtn, type Space } from '../spaces';
 import { connections, type Relationship } from '../connections';
 import { profile } from '../profile';
 
@@ -14,9 +14,8 @@ export default function Lobby() {
   const [parents, setParents] = useState<ParentVtn[]>([]);
   const [peers, setPeers] = useState<Relationship[]>([]);
   const [myDid, setMyDid] = useState<string | null>(null);
-  const [policies, setPolicies] = useState<Record<string, JoinPolicy>>({});
   const [requests, setRequests] = useState<Record<string, JoinRequest[]>>({});
-  const [approvalsDraft, setApprovalsDraft] = useState<Record<string, string>>({});
+  const [proposals, setProposals] = useState<GovernanceProposal[]>([]);
   const [inviteTarget, setInviteTarget] = useState<Space | null>(null);
   const [inviteOobi, setInviteOobi] = useState<string | null>(null);
   const [inviteName, setInviteName] = useState('');
@@ -36,13 +35,9 @@ export default function Lobby() {
         setParents(await spaces.parents());
         setPeers(await connections.list());
         setMyDid((await profile.identity())?.did ?? null);
-        const pol: Record<string, JoinPolicy> = {};
+        setProposals(await spaces.proposals());
         const req: Record<string, JoinRequest[]> = {};
-        for (const sp of list) {
-          pol[sp.uuid] = await petitions.policy(sp.uuid);
-          req[sp.uuid] = await petitions.list(sp.uuid);
-        }
-        setPolicies(pol);
+        for (const sp of list) req[sp.uuid] = await petitions.list(sp.uuid);
         setRequests(req);
       } catch (e) { setError((e as Error).message); }
     })();
@@ -93,37 +88,32 @@ export default function Lobby() {
     if (did) void inviteBy(s, did, undefined, "Invitation issued — a DID-level invite, so the Space's inviter rules apply.");
   };
 
-  const setPublicJoin = async (s: Space, on: boolean) => {
-    setBusy(true); setError(null);
-    try {
-      const next = await petitions.setPolicy(s.uuid, { publicJoin: on });
-      setPolicies((m) => ({ ...m, [s.uuid]: next }));
-    } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
-  };
-  const saveApprovals = async (s: Space) => {
-    const n = Number(approvalsDraft[s.uuid] ?? policies[s.uuid]?.approvalsNeeded ?? 3);
-    if (!Number.isFinite(n) || n < 1) { setError('Approvals must be a positive whole number.'); return; }
-    setBusy(true); setError(null);
-    try {
-      const next = await petitions.setPolicy(s.uuid, { approvalsNeeded: Math.floor(n) });
-      setPolicies((m) => ({ ...m, [s.uuid]: next }));
-      setMessage(`A petition to ${s.name} now needs ${next.approvalsNeeded} approval(s).`);
-    } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
-  };
-  const approveJoin = async (s: Space, r: JoinRequest) => {
+  /**
+   * Endorse a petition. How many endorsements are enough is the **Space's** rule,
+   * and the app cannot yet read it — so the endorsement is recorded and the Space
+   * decides (D-16).
+   */
+  const endorseJoin = async (r: JoinRequest) => {
     if (!myDid) { setError('Your identity is not available yet.'); return; }
     setBusy(true); setError(null);
     try {
-      const updated = await petitions.approve(r.uuid, myDid);
-      setMessage(updated.status === 'approved'
-        ? 'Petition approved — the Space may now issue the invitation.'
-        : `Recorded your approval (${updated.approvals}/${policies[s.uuid]?.approvalsNeeded ?? 3}).`);
+      const updated = await petitions.endorse(r.uuid, myDid);
+      setMessage(`${updated.endorsements} endorsement(s) recorded — whether that is enough is the Space's rule, not ours.`);
       reload();
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   };
   const declineJoin = async (r: JoinRequest) => {
     setBusy(true); setError(null);
     try { await petitions.decline(r.uuid); reload(); } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
+  };
+  /** Co-sign a pending change to a Space's rules (its governance). */
+  const coSign = async (p: GovernanceProposal) => {
+    setBusy(true); setError(null);
+    try {
+      const out = await spaces.approveProposal(p.proposalId);
+      setMessage(out?.success ? 'Recorded your co-signature on the rule change.' : (out?.error ?? 'Could not co-sign.'));
+      reload();
+    } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   };
   const create = async () => {
     if (!parentUuid) { setError('Choose an organization to found the Space in.'); return; }
@@ -185,41 +175,20 @@ export default function Lobby() {
             </View>
           ) : null}
 
-          {policies[s.uuid] ? (
+          {(requests[s.uuid] ?? []).length > 0 ? (
             <View style={{ marginTop: 12 }}>
               <Body muted>
-                {policies[s.uuid].publicJoin
-                  ? `Anyone may petition to join; ${policies[s.uuid].approvalsNeeded} member(s) must approve a petition.`
-                  : 'Invitation only — this Space takes no petitions from people it does not know.'}
+                Petitions to join, with the endorsements so far. Whether this Space takes petitions, and how many
+                endorsements are enough, is set by the Space's own governance — not by your device.
               </Body>
-              <View style={{ flexDirection: 'row', gap: 16, marginTop: 6 }}>
-                <Button
-                  label={policies[s.uuid].publicJoin ? 'Stop taking petitions' : 'Allow petitions'}
-                  kind="link"
-                  onPress={() => setPublicJoin(s, !policies[s.uuid].publicJoin)}
-                  busy={busy}
-                />
-              </View>
-              <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8 }}>
-                <View style={{ flex: 1 }}>
-                  <Field
-                    label="Approvals a petition needs"
-                    value={approvalsDraft[s.uuid] ?? String(policies[s.uuid].approvalsNeeded)}
-                    keyboardType="number-pad"
-                    onChangeText={(v) => setApprovalsDraft((m) => ({ ...m, [s.uuid]: v }))}
-                  />
-                </View>
-                <Button label="Save" kind="secondary" onPress={() => saveApprovals(s)} busy={busy} />
-              </View>
-              {(requests[s.uuid] ?? []).length > 0 ? <Body muted>Petitions awaiting a decision:</Body> : null}
               {(requests[s.uuid] ?? []).map((r) => (
                 <View key={r.uuid} style={{ marginTop: 8 }}>
                   <Text style={{ color: t.fg }}>{r.requesterName ?? r.requesterDid}</Text>
                   <Text style={{ color: t.muted, fontSize: 12 }}>
-                    {r.approvals}/{policies[s.uuid].approvalsNeeded} approvals{r.message ? ` · “${r.message}”` : ''}
+                    {r.endorsements} endorsement(s){r.message ? ` · “${r.message}”` : ''}
                   </Text>
                   <View style={{ flexDirection: 'row', gap: 16, marginTop: 6 }}>
-                    <Button label="Approve" kind="secondary" onPress={() => approveJoin(s, r)} busy={busy} />
+                    <Button label="Endorse" kind="secondary" onPress={() => endorseJoin(r)} busy={busy} />
                     <Button label="Decline" kind="link" onPress={() => declineJoin(r)} />
                   </View>
                 </View>
@@ -234,6 +203,23 @@ export default function Lobby() {
           <Text selectable style={{ color: t.fg, fontSize: 12 }}>{inviteOobi}</Text>
         </Card>
       ) : null}
+
+      <SectionTitle>Rule changes</SectionTitle>
+      {proposals.length === 0 ? (
+        <Body muted>A Space's rules live on the Space. No changes are waiting for co-signatures right now.</Body>
+      ) : (
+        proposals.map((p) => (
+          <Card key={p.proposalId}>
+            <Text style={{ color: t.fg }}>A change to this Space's rules ({p.scope})</Text>
+            <Text style={{ color: t.muted, fontSize: 12 }}>
+              {p.verifiedApproverCount ?? p.approvalCount ?? 0}/{p.requiredApproverCount} co-signatures
+            </Text>
+            <View style={{ flexDirection: 'row', gap: 16, marginTop: 8 }}>
+              <Button label="Co-sign" kind="secondary" onPress={() => coSign(p)} busy={busy} />
+            </View>
+          </Card>
+        ))
+      )}
 
       <SectionTitle>Create a Space</SectionTitle>
       {parents.length === 0 ? (
@@ -253,9 +239,9 @@ export default function Lobby() {
       <Body muted style={{ marginTop: 12, fontSize: 13 }}>
         A Space is a group with its own governance. A member invites people: someone they hold a connection (VRC) with,
         or someone known by agent name or DID — those invites follow the Space's inviter rules. A Space that exposes a
-        public Join capability also takes petitions: a join request is not an invitation, and the Space's rules decide
-        it (by default, three members approve). Accepting an invitation issues the membership. These are the
-        Decentralized Trust Graph credential types the stack issues under the ToIP framework.
+        public Join capability also takes petitions: a join request is not an invitation, and the Space's own
+        governance decides it — whether it takes petitions at all, and how many members must endorse one. Accepting
+        an invitation issues the membership.
       </Body>
     </Screen>
   );

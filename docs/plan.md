@@ -24,7 +24,9 @@ Three top-level functions:
 
 - **Profile** — set up and manage your identity: your VTA (surfaced as "your identity"), agent name(s), profile/RCard claims, and your default public profile. Backed by the stack's `identity` / `names` / `profiles` domains, obscured behind simple UI.
 - **Connections** — create and manage **VRCs** with other people (scan each other's QR codes, exchange OOBIs over Signal, etc.) and track each connection, including whether it is direct or through a Space.
-- **Lobby** — a panel for each Space you belong to; found your own Space (if you are associated with a CoActOS server); see and accept invitations to join. A Space with a **public Join capability** also takes **join requests** (petitions) from people it does not know, decided by the Space's rules (default: **three members approve**). A member can **invite** someone they hold a **VRC** with directly, or someone known only by an **agent name** or their **VTA DID** (subject to the Space's inviter rules). A petition is *not* an invitation — approval is what leads the Space to invite. There is no self-service join: **membership is always issued by the Space** (a VMC from a VIC).
+- **Lobby** — a panel for each Space you belong to; found your own Space (if you are associated with a CoActOS server); see and accept invitations to join. A Space with a **public Join capability** also takes **join requests** (petitions) from people it does not know, decided by the Space's **governance** (see D-16). A member can **invite** someone they hold a **VRC** with directly, or someone known only by an **agent name** or their **VTA DID** (subject to the Space's inviter rules). A petition is *not* an invitation — approval is what leads the Space to invite. There is no self-service join: **membership is always issued by the Space** (a VMC from a VIC).
+
+**Where the rules live.** A Space's rules — including its join policy — are the **Space's own governance** (stack policy), not app data: the app *reads and proposes* them, never stores them (D-16). The existing app-level "Rules" screen covers **app-only** actions; the trust-flavoured ones (invite, membership) belong on the stack's policy (open item, §13).
 
 Everything else lives **inside a Space** — the old Home/Productivity/Governance/Admin navigation becomes the inside of a GroupSpace.
 
@@ -91,6 +93,7 @@ Placement — **one app DB per Space**:
 
 - **SQLite everywhere** for app data, device *and* server: `node:sqlite` inside the device agent, and on the server behind a **pg-compatible shim** (`server/src/db/sqlite.ts`) — SQLite by default (docs/plan.md), Postgres only as a legacy opt-in (`COACTOS_DB=postgres`). The stack/hub store is separate (upstream uses Yugabyte).
 - Stack-owned facts are **never** duplicated into the app DB — only referenced.
+- **Governance rules are stack-owned too.** A Space's rules (its join policy among them) are the community's **policy bindings**, evaluated by the stack's policy engine — not app rows. The app reads them (and proposes changes through governance); it never stores them (D-16).
 
 ## 7. Asset model
 
@@ -110,6 +113,7 @@ An **asset = content + an identity attestation + sharing/permission metadata.**
 - **A PersonalSpace needs no server.** It lives entirely on the device.
 - **A GroupSpace requires a CoActOS server and a utility server** (the org's **VTN hub**). A person either deploys their own CoActOS server, or joins someone else's and is granted permission to create a group.
 - **Shape A (adopted):** the CoActOS app service runs **alongside** the utility server. All **trust** goes through the stack over TSP/libp2p against the hub; CoActOS owns only its **app-only** data and routes (see `docs/utility-server-integration.md`).
+- **Directory & landing pages (P10, D-17).** A **central CoActOS directory service** holds **opt-in, Space-signed** listings and serves a **landing page per Space** (`/s/<space>`): name/kind, purpose, member count, and *how to join* — a **Petition** action when the Space's governance allows it, otherwise "invitation only". It is an **index, never an authority**: membership stays the Space's VMC. It is also the requester side of the join flow (a petition needs a shared store to reach the Space's members).
 
 ## 9. UI / IA
 
@@ -148,10 +152,11 @@ An **asset = content + an identity attestation + sharing/permission metadata.**
 | **P3 · Data model** | ✅ Done 2026-11-29 — **P3a:** the device PersonalSpace app DB + asset registry (`app-core`). **P3b:** the server app DB is **SQLite** (a pg-compatible shim over `node:sqlite`); the whole server suite runs without Postgres. |
 | **P4 · Profile** | ✅ Done 2026-11-29 — the **Profile screen** (`mobile/src/app/profile.tsx`) over the agent's `names.*`/`profiles.*` ops: your identity, profiles + claims, the default public profile, and registered agent names. (Top-level navigation → P8.) |
 | **P5 · Connections** | 🟡 In progress — ✅ the **Connections screen** (`mobile/src/app/connections.tsx`) over the agent's stack-native `relationships.*`/`oobi` ops: your OOBI, connect by OOBI, the relationship list, disconnect. ⏳ Retiring the bespoke relayed ceremony (`org/[instance]/connect.tsx`, D17) is pending — it's wired into the org flows, so it lands with the org-UI restructure (P6/P8). |
-| **P6 · Lobby & Spaces** | ✅ **P6a** — the Lobby screen (`mobile/src/app/spaces.tsx`) over the agent's `communities.*`/`credentials.*` ops: your Spaces, invitations (a **VIC** → accepting issues the membership **VMC**), founding a Space (a VTC under an org VTN). ✅ **P6b** — invitations are **connection-anchored**: a member invites someone they hold a **VRC** with and hands over the VIC's **OOBI**; agent-name- and DID-level invitations are subject to the Space's inviter rules. ✅ **P6c** — **join requests (petitions)**: `@coactos/app-core` holds a Space's **join policy** (public-join capability + approvals needed, **default 3**) plus the petitions and their per-member approvals; the Lobby lets members decide them. A petition is **not** an invitation — approval is what leads the Space to invite. ⏳ Relocating the group tooling inside a Space → P8. |
+| **P6 · Lobby & Spaces** | ✅ **P6a** — the Lobby screen (`mobile/src/app/spaces.tsx`) over the agent's `communities.*`/`credentials.*` ops: your Spaces, invitations (a **VIC** → accepting issues the membership **VMC**), founding a Space (a VTC under an org VTN). ✅ **P6b** — invitations are **connection-anchored**: a member invites someone they hold a **VRC** with and hands over the VIC's **OOBI**; agent-name- and DID-level invitations are subject to the Space's inviter rules. ✅ **P6c** — **join requests (petitions)**: `@coactos/app-core` records petitions + per-member **endorsements** (an app-only **mirror**); a petition is **not** an invitation. ✅ **P6c′** — the **policy left the device** (D-16): a Space's join policy is the **Space's own governance**; the Lobby surfaces pending **governance proposals** to **co-sign** (and the client exposes the `communities.propose` path) instead of editing a device-local `space_join_policy`. Petitions are recorded as endorsements and the Space decides. ⏳ Relocating the group tooling inside a Space → P8. |
 | **P7 · Web login via device** | Browser authorized by the phone on stack `contexts` + `delegations`; retire the `coactos://link` session. |
 | **P8 · UI / IA** | Restructure to Profile/Connections/Lobby; tooling inside a Space. |
 | **P9 · Deployment** | CoActOS app as L5 on the hub; SQLite app data; compose the two services. |
+| **P10 · Directory & Space landing pages** | The **central CoActOS directory** — opt-in, **Space-signed** listings — plus a **landing page per Space** and the requester side of **join requests** (a petition needs a shared store to reach the Space's members). Index, not authority (D-17). |
 
 ## 13. Open items
 
@@ -159,12 +164,14 @@ An **asset = content + an identity attestation + sharing/permission metadata.**
 2. **GroupSpace replication** — offline behaviour, conflict handling, exactly which subset replicates to the device.
 3. **Server app-DB shape** — one SQLite file per GroupSpace vs one file with per-Space schemas.
 4. **"Associated with a server" + "permission to create a group"** — how this maps to roles/permissions (RCard claims / roles / a stack grant).
-5. **Public Space directory + join-request flow** — an opt-in listing for Spaces that take petitions, and the petition UI. A **join request is not an invitation**: the Space's governance sets whether it takes petitions and how many members must approve one (**default 3**; see D-14).
+5. **Public Space directory + join-request flow** — **P10 / D-17**: an opt-in, Space-signed listing and a **landing page per Space**; the requester side of the join flow lives there, because a petition needs a **shared store** to reach the Space's members. A **join request is not an invitation**: the Space's **governance** sets whether it takes petitions and how many members must endorse one (D-14 / D-16).
 6. **Biometric gate** — which Capacitor plugin; passphrase remains the base.
 7. **Long-term UI tech** — Expo web export vs plain-web (React + Vite).
 8. **Verification of external assets** — dependence on the hub's DID resolver.
 9. **Personal asset attestation** — P3a stores the attestation *reference* on the asset; producing the VSC for a personal (non-org) asset — a self-issued signature credential — is still to design.
 10. ~~Server app DB (P3b)~~ — **done (2026-11-29)**: the server app DB is SQLite; the pg path is legacy. Remaining follow-up: `deploy/` still ships a Postgres service — drop it in **P9**.
+11. **Reading a Space's policy** — `app-api` 0.2.0 exposes **no read** of a community's resolved policy bindings (`resolveCommunityRules` is core-side), so the app can *propose* a rule change and *co-sign* one but cannot yet **show** a Space's current join rule. Needs an app-api/DTO addition, or a core read against the agent's own trust DB (D-16).
+12. **The app "Rules" vs stack policy** — decide which `GOVERNED_ACTIONS` (`client-core/src/governance.ts`: `org.invite`, `group.*`, `role.*`, …) stay **app-level** rules and which move to **stack policy bindings** (the trust-flavoured ones: inviting, membership, formalizing). D-12/D-16 point at splitting them.
 
 ## 14. References
 

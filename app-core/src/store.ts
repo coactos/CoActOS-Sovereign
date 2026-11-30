@@ -61,23 +61,14 @@ export interface NewAsset {
   size?: number | null;
 }
 
-/** A Space's join policy — how new members may join, and how many must approve a petition. */
-export interface JoinPolicy {
-  spaceUuid: string;
-  /** Whether the Space takes petitions from people it does not already know. */
-  publicJoin: boolean;
-  /** Distinct members who must approve a petition (default 3). */
-  approvalsNeeded: number;
-  updatedAt: number;
-}
-
-export type JoinRequestStatus = 'pending' | 'approved' | 'declined' | 'withdrawn';
-
 /**
  * A **petition** to join a Space. This is *not* an invitation: a person the Space
- * does not know asks to join, and the Space's rules decide (by default, three
- * members must approve). Approval does not add them directly — the Space then
- * issues an invitation (a VIC).
+ * does not know asks to join, and the **Space's own governance** decides — whether
+ * it takes petitions at all, and how many members must endorse one (D-16).
+ *
+ * The rule does **not** live here. The device records the petition and its
+ * **endorsements** — a mirror of the Space's app data; enough endorsements makes the
+ * petition `endorsed`, and the **Space** is what issues the invitation (a VIC).
  */
 export interface JoinRequest {
   uuid: string;
@@ -88,9 +79,12 @@ export interface JoinRequest {
   status: JoinRequestStatus;
   createdAt: number;
   decidedAt: number | null;
-  /** Distinct members who have approved so far. */
-  approvals: number;
+  /** Distinct members who have endorsed so far. */
+  endorsements: number;
 }
+
+/** A petition's lifecycle on this device. The Space's own decision is separate. */
+export type JoinRequestStatus = 'pending' | 'endorsed' | 'declined' | 'withdrawn';
 
 interface SpaceRow { uuid: string; kind: SpaceKind; name: string; instance: string | null; vtc_did: string | null; created_at: number; updated_at: number }
 interface AssetRow {
@@ -110,22 +104,18 @@ const toPermission = (r: PermissionRow): AssetPermission => ({
   uuid: r.uuid, assetUuid: r.asset_uuid, subjectKind: r.subject_kind, subjectRef: r.subject_ref, grantedAt: r.granted_at, revokedAt: r.revoked_at,
 });
 
-interface JoinPolicyRow { space_uuid: string; public_join: number; approvals_needed: number; updated_at: number }
 interface JoinRequestRow {
   uuid: string; space_uuid: string; requester_did: string; requester_name: string | null; message: string | null;
-  status: JoinRequestStatus; created_at: number; decided_at: number | null; approvals: number;
+  status: JoinRequestStatus; created_at: number; decided_at: number | null; endorsements: number;
 }
 
-const toJoinPolicy = (r: JoinPolicyRow): JoinPolicy => ({
-  spaceUuid: r.space_uuid, publicJoin: r.public_join === 1, approvalsNeeded: r.approvals_needed, updatedAt: r.updated_at,
-});
 const toJoinRequest = (r: JoinRequestRow): JoinRequest => ({
   uuid: r.uuid, spaceUuid: r.space_uuid, requesterDid: r.requester_did, requesterName: r.requester_name,
-  message: r.message, status: r.status, createdAt: r.created_at, decidedAt: r.decided_at, approvals: r.approvals ?? 0,
+  message: r.message, status: r.status, createdAt: r.created_at, decidedAt: r.decided_at, endorsements: r.endorsements ?? 0,
 });
 
-/** Petitions with their running approval count (one row per join request). */
-const JOIN_SELECT = `SELECT jr.*, (SELECT COUNT(*) FROM join_request_approval a WHERE a.request_uuid = jr.uuid) AS approvals FROM join_request jr`;
+/** Petitions with their running endorsement count (one row per join request). */
+const JOIN_SELECT = `SELECT jr.*, (SELECT COUNT(*) FROM join_request_endorsement a WHERE a.request_uuid = jr.uuid) AS endorsements FROM join_request jr`;
 
 /** Apply the CoActOS app migrations (idempotent). Returns the files newly applied. */
 export async function runAppMigrations(ds: DataSource): Promise<string[]> {
@@ -291,30 +281,12 @@ export class AppStore {
     return { spaces: s?.n ?? 0, assets: a?.n ?? 0, shared: sh?.n ?? 0 };
   }
 
-  // ── Join requests (petitions — decided by the Space's rules) ──────────────
-
-  /** A Space's join policy, creating the default row (public join off, 3 approvals) if absent. */
-  async joinPolicy(spaceUuid: string): Promise<JoinPolicy> {
-    const existing = await this.#db.get<JoinPolicyRow>('SELECT * FROM space_join_policy WHERE space_uuid = ?', spaceUuid);
-    if (existing) return toJoinPolicy(existing);
-    const t = now();
-    await this.#db.run(
-      'INSERT INTO space_join_policy (space_uuid, public_join, approvals_needed, updated_at) VALUES (?, 0, 3, ?)', spaceUuid, t,
-    );
-    return { spaceUuid, publicJoin: false, approvalsNeeded: 3, updatedAt: t };
-  }
-
-  /** Change a Space's join policy (public join capability + approvals required). */
-  async setJoinPolicy(spaceUuid: string, patch: { publicJoin?: boolean; approvalsNeeded?: number }): Promise<JoinPolicy> {
-    const current = await this.joinPolicy(spaceUuid);
-    const publicJoin = patch.publicJoin ?? current.publicJoin;
-    const approvalsNeeded = Math.max(1, Math.floor(patch.approvalsNeeded ?? current.approvalsNeeded));
-    await this.#db.run(
-      'UPDATE space_join_policy SET public_join = ?, approvals_needed = ?, updated_at = ? WHERE space_uuid = ?',
-      publicJoin ? 1 : 0, approvalsNeeded, now(), spaceUuid,
-    );
-    return this.joinPolicy(spaceUuid);
-  }
+  // ── Join requests (petitions) — the Space's rules decide; this is a mirror ──
+  //
+  // No policy is stored here: whether a Space takes petitions, and how many members
+  // must endorse one, is the **Space's governance** (stack policy bindings — D-16).
+  // The device records the petitions and their endorsements; the Space issues the
+  // invitation.
 
   /** Petition to join a Space. Idempotent while the person already has an open petition. */
   async requestToJoin(input: { spaceUuid: string; requesterDid: string; requesterName?: string | null; message?: string | null }): Promise<JoinRequest> {
@@ -345,22 +317,23 @@ export class AppStore {
   }
 
   /**
-   * A member approves a petition. Approvals count once per distinct member; when
-   * they reach the Space's policy the petition is approved (and the Space then
-   * issues an invitation, a VIC). Returns the updated petition.
+   * A member **endorses** a petition — counted once per distinct member. `threshold`
+   * is what the **Space's governance** requires, supplied by the caller from the
+   * Space; the app neither owns nor stores that rule (D-16). When the endorsements
+   * reach it, the petition is marked `endorsed` (enough of us agree) — issuing the
+   * invitation is the Space's own act. Omit `threshold` to only record the endorsement.
    */
-  async approveJoin(requestUuid: string, memberDid: string): Promise<JoinRequest> {
+  async endorseJoin(requestUuid: string, memberDid: string, threshold?: number): Promise<JoinRequest> {
     const req = await this.joinRequest(requestUuid);
     if (!req) throw new Error(`no such join request: ${requestUuid}`);
     if (req.status !== 'pending') return req;
     await this.#db.run(
-      'INSERT OR IGNORE INTO join_request_approval (uuid, request_uuid, member_did, approved_at) VALUES (?, ?, ?, ?)',
+      'INSERT OR IGNORE INTO join_request_endorsement (uuid, request_uuid, member_did, endorsed_at) VALUES (?, ?, ?, ?)',
       generateUuid(), requestUuid, memberDid, now(),
     );
-    const needed = (await this.joinPolicy(req.spaceUuid)).approvalsNeeded;
-    const count = await this.#db.get<{ n: number }>('SELECT COUNT(*) AS n FROM join_request_approval WHERE request_uuid = ?', requestUuid);
-    if ((count?.n ?? 0) >= needed) {
-      await this.#db.run("UPDATE join_request SET status = 'approved', decided_at = ? WHERE uuid = ?", now(), requestUuid);
+    const count = await this.#db.get<{ n: number }>('SELECT COUNT(*) AS n FROM join_request_endorsement WHERE request_uuid = ?', requestUuid);
+    if (threshold && (count?.n ?? 0) >= threshold) {
+      await this.#db.run("UPDATE join_request SET status = 'endorsed', decided_at = ? WHERE uuid = ?", now(), requestUuid);
     }
     return (await this.joinRequest(requestUuid))!;
   }
