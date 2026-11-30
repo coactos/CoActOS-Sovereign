@@ -8,16 +8,17 @@ import {
   Text,
   TextInput,
   View,
-  useColorScheme,
   type TextInputProps,
 } from 'react-native';
 
 const LIGHT = { bg: '#ffffff', card: '#f4f5f7', fg: '#1f2328', muted: '#59636e', border: '#d0d7de', accent: '#0969da', onAccent: '#ffffff', danger: '#cf222e', ok: '#1a7f37' };
-const DARK = { bg: '#0d1117', card: '#161b22', fg: '#e6edf3', muted: '#9198a1', border: '#30363d', accent: '#4493f8', onAccent: '#0d1117', danger: '#f85149', ok: '#3fb950' };
+/** Kept for a follow-up light/dark toggle; the UI is light for now. */
+export const DARK = { bg: '#0d1117', card: '#161b22', fg: '#e6edf3', muted: '#9198a1', border: '#30363d', accent: '#4493f8', onAccent: '#0d1117', danger: '#f85149', ok: '#3fb950' };
 export type Theme = typeof LIGHT;
 
 export function useTheme(): Theme {
-  return useColorScheme() === 'dark' ? DARK : LIGHT;
+  // Light is the UI's mode. (A light/dark setting can come later; the palette above is ready.)
+  return LIGHT;
 }
 
 export function Screen({ title, onBack, children }: { title?: string; onBack?: () => void; children: ReactNode }) {

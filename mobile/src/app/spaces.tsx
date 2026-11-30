@@ -7,8 +7,8 @@ import { useCallback, useState } from 'react';
 import { Text, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import type { CircleSummary, Petition } from '@coactos/client-core';
-import { Body, Button, Card, ErrorText, Field, Screen, SectionTitle, shortDid, useTheme } from '../ui';
-import { TopTabs } from '../tabs';
+import { Body, Button, Card, ErrorText, Field, SectionTitle, shortDid, useTheme } from '../ui';
+import { TabScreen } from '../tabs';
 import { spaces, petitions, type GovernanceProposal, type Invitation, type JoinRequest, type Space } from '../spaces';
 import { connections, type Relationship } from '../connections';
 import { profile } from '../profile';
@@ -263,8 +263,7 @@ export default function Lobby() {
   };
 
   return (
-    <Screen title="Lobby">
-      <TopTabs active="lobby" />
+    <TabScreen active="lobby" title="Lobby">
       <ErrorText error={error} />
       {message ? <Body>{message}</Body> : null}
 
@@ -425,6 +424,6 @@ export default function Lobby() {
         rules. A Space that exposes a public Join capability also takes petitions: a join request is not an invitation,
         and the Space's own governance decides it. Accepting an invitation issues the membership.
       </Body>
-    </Screen>
+    </TabScreen>
   );
 }

@@ -2,8 +2,8 @@
 import { useCallback, useState } from 'react';
 import { Text, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
-import { Body, Button, Card, ErrorText, Field, Screen, SectionTitle, shortDid, useTheme } from '../ui';
-import { TopTabs } from '../tabs';
+import { Body, Button, Card, ErrorText, Field, SectionTitle, shortDid, useTheme } from '../ui';
+import { TabScreen } from '../tabs';
 import { profile, type ProfileClaim, type ProfileRow, type RegisteredName } from '../profile';
 
 export default function Profile() {
@@ -82,8 +82,7 @@ export default function Profile() {
   };
 
   return (
-    <Screen title="Profile">
-      <TopTabs active="profile" />
+    <TabScreen active="profile" title="Profile">
       {me ? (
         <Card>
           <Text style={{ color: t.fg, fontSize: 18, fontWeight: '600' }}>{me.name ?? 'Your identity'}</Text>
@@ -148,6 +147,6 @@ export default function Profile() {
       <Body muted style={{ fontSize: 12, marginTop: 8 }}>
         Your keys live in the embedded agent on this device, never on a server.
       </Body>
-    </Screen>
+    </TabScreen>
   );
 }

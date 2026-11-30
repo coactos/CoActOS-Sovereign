@@ -2,8 +2,8 @@
 import { useCallback, useState } from 'react';
 import { Text, View } from 'react-native';
 import { useFocusEffect } from 'expo-router';
-import { Body, Button, Card, ErrorText, Field, Screen, SectionTitle, shortDid, useTheme } from '../ui';
-import { TopTabs } from '../tabs';
+import { Body, Button, Card, ErrorText, Field, SectionTitle, shortDid, useTheme } from '../ui';
+import { TabScreen } from '../tabs';
 import { connections, type Relationship } from '../connections';
 
 export default function Connections() {
@@ -40,8 +40,7 @@ export default function Connections() {
   };
 
   return (
-    <Screen title="Connections">
-      <TopTabs active="connections" />
+    <TabScreen active="connections" title="Connections">
       <ErrorText error={error} />
 
       <SectionTitle>Your OOBI</SectionTitle>
@@ -72,6 +71,6 @@ export default function Connections() {
       <Body muted style={{ marginTop: 12, fontSize: 13 }}>
         A connection can be direct or through a Space you share; Space-scoped connections arrive with Spaces (P6).
       </Body>
-    </Screen>
+    </TabScreen>
   );
 }
