@@ -143,7 +143,7 @@ An **asset = content + an identity attestation + sharing/permission metadata.**
 |---|---|
 | **P0 · Docs** | This plan + `docs/decisions.md`; supersede the stale docs. **(done)** |
 | **P1 · Stack alignment (A0)** | ✅ Done 2026-11-29 — vendored `src/` (schema 15) deleted; `vta-core`/`client-core`/server + all tests repointed to `@p2p-trust-stack` 0.2.0 (schema 24, device migrations regenerated); `check:portability` walks the package's shipped `src/`; root deps pruned. |
-| **P2 · Runtime** | Make the Capacitor shell the device app (retire the native Expo build); the shell hosts the agent + PersonalSpace. |
+| **P2 · Runtime** | ✅ Done 2026-11-29 — the Capacitor shell is the device app; the native Expo build is retired (no native scripts/EAS/native onboarding screens); `mobile/` is the UI source, built as a web export for the shell + browser. PersonalSpace → P3. |
 | **P3 · Data model** | Per-Space SQLite app DBs (PersonalSpace/GroupSpace); the **asset registry** (content ref + attestation UUID + permissions); port migrations off Postgres and drop it. |
 | **P4 · Profile** | Identity, agent name(s), profile/RCard claims, default public profile; PersonalSpace assets. |
 | **P5 · Connections** | VRC create/manage (QR / OOBI); direct vs via-Space; retire the bespoke ceremony. |

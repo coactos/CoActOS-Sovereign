@@ -10,15 +10,12 @@ shell** alongside it. Every block says **where** to run it.
 > |---|---|
 > | CoActOS instance (`deploy/`: app + Postgres + Caddy) | ✅ Ready |
 > | CoActOS web UI (browser, `/setup` + `/`) | ✅ Ready — baked into the Docker image |
-> | CoActOS **phone app** (`mobile/`, Expo) | ✅ Buildable & sideloadable |
+> | CoActOS **device app** (`device-shell/`, Capacitor + embedded-Node agent) | 🟡 `app-debug.apk` already built; run it on Android (Part 2) |
 > | Trust **hub** ("utility server", Option A) | 🟡 Runbook ready; **trust-flow wiring in progress** (`docs/s3-trust-flow-mapping.md`) |
-> | **Device shell** (`device-shell/`, embedded-Node agent) | 🟡 `app-debug.apk` already built; agent↔hub wiring in progress |
 >
-> Two different apps, don't conflate them:
-> - **`mobile/`** — the CoActOS phone app. This is the one a *member* uses to create an identity,
->   claim/join an org, sign into the web app. **You still need to build it** (Part 2).
-> - **`device-shell/`** — the S3 *device agent*: the same CoActOS UI in a WebView with an embedded
->   Node runtime running the P2P Trust Stack. Its debug APK is **already built** (Part 5).
+> The device app **is** `device-shell/`: the CoActOS UI in a WebView (`mobile/` built as a web
+> export) with an embedded Node runtime running the P2P Trust Stack. `mobile/` is the **UI
+> source** only — it is not built as a native app. See [docs/plan.md](plan.md) §4.
 
 ## Architecture and ports
 
@@ -79,29 +76,29 @@ docker compose logs app | grep "Setup code"
 
 ---
 
-## Part 2 — Build the CoActOS phone app and claim the org (run on the **laptop**, then the **phone**)
+## Part 2 — Build the CoActOS device app and claim the org (run on the **laptop**, then the **phone**)
 
-The phone app uses native modules (`expo-camera`, `expo-sqlite`, `expo-secure-store`), so it
-needs a real native build — **Expo Go cannot run it**.
+The device app is the **Capacitor shell** (`device-shell/`) — the CoActOS UI (a web export of
+`mobile/`) in a WebView with an embedded Node runtime running the P2P Trust Stack. It is **not**
+an Expo native build. Part 5 has the full detail; the short version:
 
 ```bash
-# once: toolchain
+# once: toolchain (JDK 17 or 21, Android SDK + NDK 27.1.12297006)
 brew install openjdk@21
 export ANDROID_HOME="$HOME/Library/Android/sdk"
 export JAVA_HOME="$(brew --prefix openjdk@21)/libexec/openjdk.jdk/Contents/Home"
 export PATH="$JAVA_HOME/bin:$PATH"
-yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.1.12297006"
 
-cd mobile
-npx expo prebuild --platform android    # generates mobile/android/ (git-ignored)
-cd android
-./gradlew assembleRelease               # → mobile/android/app/build/outputs/apk/release/app-release.apk
+cd device-shell
+npm install
+npm run build:web          # exports mobile/ -> device-shell/www/ (the UI)
+npm run android:build      # -> android/app/build/outputs/apk/debug/app-debug.apk
 ```
 
 Install on a phone:
 
 ```bash
-"$ANDROID_HOME/platform-tools/adb" install -r app/build/outputs/apk/release/app-release.apk
+"$ANDROID_HOME/platform-tools/adb" install -r android/app/build/outputs/apk/debug/app-debug.apk
 # or copy the .apk to the phone and allow "install unknown apps"
 ```
 
@@ -275,8 +272,7 @@ Then open `https://localhost/` in a browser.
 | Back up | server | `cd deploy && ./backup.sh` |
 | Restore | server | `cd deploy && ./restore.sh ./backups/<stamp>` |
 | Upgrade | server | `./backup.sh && docker compose pull && docker compose up -d` |
-| Build phone app | laptop | `cd mobile && npx expo prebuild --platform android && cd android && ./gradlew assembleRelease` |
-| Build device shell | laptop | `cd device-shell && npm run android:build` |
+| Build device app | laptop | `cd device-shell && npm run build:web && npm run android:build` |
 | Hub API sanity | server | `curl -s localhost:8787/help` |
 
 ## Troubleshooting
@@ -290,5 +286,5 @@ Then open `https://localhost/` in a browser.
 - **Setup page says "already set up"** — it was claimed. `docker compose down -v` (destructive) to
   reset.
 - **Android build stalls on a download** — covered by `setup`'s pins; see `device-shell/README.md`
-  (NDK pin + preseeded lint jars) and `mobile/BUILD.md` (JDK must be 17/21, not 25).
+  (Node 24 runtime, NDK pin, preseeded lint jars; JDK must be 17/21, not 25).
 
