@@ -11,8 +11,9 @@
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  BiometricError, KEYCHAIN_WHEN_PASSCODE_SET_THIS_DEVICE_ONLY, biometricPort, biometricSupport, enrolledAgent,
-  enrollBiometric, forgetBiometric, unlockServerFor, unlockWithBiometric, type BiometricPort,
+  BiometricError, KEYCHAIN_WHEN_PASSCODE_SET_THIS_DEVICE_ONLY, afterPassphraseUnlock, biometricPort,
+  biometricSupport, enrolledAgent, enrollBiometric, forgetBiometric, unlockServerFor, unlockWithBiometric,
+  type BiometricPort,
 } from '../src/biometric.js';
 
 /** An in-memory localStorage: Node has none unless webstorage is enabled. */
@@ -81,6 +82,25 @@ test('on a device the port is wired up; in a browser there is none', async () =>
     delete g.androidBridge;
   }
   assert.equal(biometricPort(), null, 'the web app has no OS keystore, so it must not offer this');
+});
+
+test('a passphrase unlock always lowers the lock — and only then offers one-touch', async () => {
+  const on = { available: true, label: 'fingerprint' };
+  assert.deepEqual(
+    afterPassphraseUnlock({ name: 'Ada', passphrase: 'correct horse', support: on, enrolled: null }),
+    { locked: false, offerEnroll: 'Ada', unlockedWith: 'correct horse' },
+    'the offer is the next screen: the lock must already be down, or Unlock looks like it did nothing',
+  );
+  assert.deepEqual(
+    afterPassphraseUnlock({ name: 'Ada', passphrase: 'x', support: on, enrolled: 'Ada' }),
+    { locked: false, offerEnroll: null, unlockedWith: null },
+    'already enrolled: straight in',
+  );
+  assert.deepEqual(
+    afterPassphraseUnlock({ name: 'Ada', passphrase: 'x', support: { available: false, label: 'biometrics' }, enrolled: null }),
+    { locked: false, offerEnroll: null, unlockedWith: null },
+    'a device that cannot do it is not offered it',
+  );
 });
 
 test('support comes from the device, and a device without the plugins simply has none', async () => {

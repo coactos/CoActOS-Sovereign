@@ -5,8 +5,8 @@ import { useRouter } from 'expo-router';
 import { Body, Button, Card, ErrorText, Field, Screen, SectionTitle } from '../ui';
 import { openAgent, request } from '../agent';
 import {
-  BiometricError, biometricSupport, enrolledAgent, enrollBiometric, forgetBiometric, unlockWithBiometric,
-  type BiometricSupport,
+  BiometricError, afterPassphraseUnlock, biometricSupport, enrolledAgent, enrollBiometric, forgetBiometric,
+  unlockWithBiometric, type BiometricSupport,
 } from '../biometric';
 import { shellClient, instances } from '../shell-client';
 import { orgParam } from '../session';
@@ -75,21 +75,36 @@ export default function Shell() {
       if (!orgs.length) { router.replace('/spaces'); return; }
       setIdentity(who);
       // The passphrase is in hand right now — the moment to offer one-touch unlock (D-25).
-      if (bio.available) { setUnlockedWith(passphrase); setOfferEnroll(who.name ?? name.trim()); }
+      const next = afterPassphraseUnlock({
+        name: who.name ?? name.trim(),
+        passphrase,
+        support: bio,
+        enrolled: enrolledAgent(),
+      });
+      setUnlockedWith(next.unlockedWith);
+      setOfferEnroll(next.offerEnroll);
+      setLocked(next.locked);
     }
     catch (e) { setError((e as Error).message); }
     finally { setBusy(false); }
   };
 
-  /** Open the agent with a passphrase, then either offer enrolment or go straight in. */
+  /**
+   * Open the agent with a passphrase. The unlock has happened either way, so the lock comes
+   * down first; the offer of one-touch unlock is the *next* screen (see
+   * `afterPassphraseUnlock` — leaving the lock up here once made the app look bricked).
+   */
   const openWith = async (who: string, secret: string) => {
     const out = await openAgent(who, secret);
-    if (bio.available && !enrolledAgent()) {
-      setUnlockedWith(secret);
-      setOfferEnroll(who || out.name || agentName);
-      return;
-    }
-    setLocked(false);
+    const next = afterPassphraseUnlock({
+      name: who || out.name || agentName,
+      passphrase: secret,
+      support: bio,
+      enrolled: enrolledAgent(),
+    });
+    setUnlockedWith(next.unlockedWith);
+    setOfferEnroll(next.offerEnroll);
+    setLocked(next.locked);
   };
 
   /** Unlock this launch by typing the passphrase (always available — D-25's base). */
@@ -177,7 +192,8 @@ export default function Shell() {
 
   // The seed is sealed until this launch unseals it: type the passphrase, or let the OS
   // release it behind the biometrics (D-25).
-  if (locked && identity) {
+  // An offer means the unlock already happened, so this screen must not be the one showing.
+  if (locked && identity && !offerEnroll) {
     return (
       <Screen title="Unlock CoActOS">
         <Body muted>

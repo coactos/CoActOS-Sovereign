@@ -1,13 +1,33 @@
 /**
- * Web camera QR scanner for the device shell (Capacitor WKWebView). Uses
- * getUserMedia + jsQR; Capacitor's iOS WebView grants the media-capture
- * permission, and the app declares NSCameraUsageDescription. Only rendered
- * inside the shell (shell.tsx) — never in a native Expo build.
+ * Web camera QR scanner for the device shell (Capacitor WebView). Uses getUserMedia + jsQR:
+ * the shell declares the camera on both platforms (Android's manifest CAMERA permission —
+ * Capacitor's WebChromeClient turns that into the real Android dialog — and iOS's
+ * NSCameraUsageDescription), so the first scan asks properly instead of being refused.
+ * Only rendered inside the shell (shell.tsx) — never in a native Expo build.
  */
 import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import jsQR from 'jsqr';
 import { Body, Button } from './ui';
+
+/**
+ * Why the camera did not open, in words someone can act on. A refusal is the one case they
+ * can fix, so it says where — and every case points at the paste field under the scanner,
+ * which is the way through when a camera is not available at all.
+ */
+function cameraProblem(err: unknown): string {
+  const name = (err as { name?: string })?.name ?? '';
+  if (name === 'NotAllowedError' || name === 'SecurityError') {
+    return 'CoActOS is not allowed to use the camera. Allow Camera for CoActOS in the phone’s Settings (Apps → CoActOS → Permissions) and tap Scan again — or paste the link below instead.';
+  }
+  if (name === 'NotFoundError' || name === 'OverconstrainedError') {
+    return 'This device has no camera CoActOS can use. Paste the link below instead.';
+  }
+  if (name === 'NotReadableError') {
+    return 'Another app is using the camera. Close it and tap Scan again — or paste the link below instead.';
+  }
+  return `The camera could not be opened${name ? ` (${name})` : ''}. Paste the link below instead.`;
+}
 
 export function QrScanner({ onData, onClose }: { onData: (text: string) => void; onClose: () => void }) {
   const hostRef = useRef<HTMLDivElement | null>(null);
@@ -53,10 +73,11 @@ export function QrScanner({ onData, onClose }: { onData: (text: string) => void;
           { video: { facingMode: { ideal: 'environment' } } },
           { video: true },
         ];
+        let refused: unknown = null;
         for (const constraints of attempts) {
-          try { stream = await navigator.mediaDevices.getUserMedia(constraints); break; } catch { /* try next */ }
+          try { stream = await navigator.mediaDevices.getUserMedia(constraints); break; } catch (e) { refused = e; }
         }
-        if (!stream) { setError('The camera could not be opened.'); return; }
+        if (!stream) { setError(cameraProblem(refused)); return; }
         if (cancelled) { stream.getTracks().forEach((t) => t.stop()); return; }
         video.srcObject = stream;
         video.setAttribute('playsinline', '');
@@ -70,7 +91,7 @@ export function QrScanner({ onData, onClose }: { onData: (text: string) => void;
         if (!cancelled && host && video.parentNode !== host) host.appendChild(video);
         tick();
       } catch (e) {
-        setError((e as Error).message ?? 'The camera could not be opened.');
+        setError(cameraProblem(e));
       }
     })();
 

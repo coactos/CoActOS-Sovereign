@@ -146,6 +146,26 @@ export async function biometricSupport(port: BiometricPort | null = biometricPor
 }
 
 
+/**
+ * What the lock screen does after a **passphrase** unlock.
+ *
+ * The unlock has succeeded by the time this is asked, so `locked` always comes down — if it
+ * does not, the screen keeps showing the passphrase field and the app looks bricked (it did:
+ * the offer of one-touch unlock was set *while* the lock stayed up, so tapping Unlock
+ * appeared to do nothing at all). When this device can do better than typing, the offer is
+ * the **next** screen, not a replacement for the unlocked one.
+ */
+export function afterPassphraseUnlock(args: {
+  name: string;
+  passphrase: string;
+  support: BiometricSupport;
+  /** The identity already enrolled on this device, from `enrolledAgent()`. */
+  enrolled: string | null;
+}): { locked: boolean; offerEnroll: string | null; unlockedWith: string | null } {
+  const offer = args.support.available && !args.enrolled && args.name ? args.name : null;
+  return { locked: false, offerEnroll: offer, unlockedWith: offer ? args.passphrase : null };
+}
+
 /** The identity enrolled on this device, or null. Never reads the keystore (no prompt). */
 export function enrolledAgent(): string | null {
   try {
