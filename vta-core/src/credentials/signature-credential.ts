@@ -28,8 +28,8 @@ import { decodeEd25519Multikey, encodeEd25519Multikey } from '../identity/multik
 
 export const SIGNATURE_CREDENTIAL = 'SignatureCredential';
 
-export type SignatureIntent = 'assent' | 'attest-outcome' | 'assign' | 'accept';
-const INTENTS: readonly string[] = ['assent', 'attest-outcome', 'assign', 'accept'];
+export type SignatureIntent = 'assent' | 'attest-outcome' | 'assign' | 'accept' | 'self-attest';
+const INTENTS: readonly string[] = ['assent', 'attest-outcome', 'assign', 'accept', 'self-attest'];
 const MAX_CLOCK_SKEW_S = 300;
 
 export class SignatureCredentialError extends Error {}
@@ -42,9 +42,16 @@ export interface SignatureClaim {
   signedDigest: string;
   artifactType: string;
   intent: SignatureIntent;
-  /** The community (VTC or VTN DID) whose membership the signer signs under. */
+  /** The community (VTC or VTN DID) whose membership the signer signs under.
+   *
+   * For a **self-attestation** (`intent: 'self-attest'`, the signer's own artifact)
+   * there is no community behind it: this is the signer's own VTA DID, and a
+   * verifier tells the two apart by `community === signerDid`. */
   community: string;
-  /** `credentialDigest(vmc)` of the signer's membership credential from `community`. */
+  /** `credentialDigest(vmc)` of the signer's membership credential from `community`.
+   *
+   * For a self-attestation, the digest of the VTA's own context delegation — the
+   * credential the person issued to themselves. */
   membershipDigest: string;
   signerCapacity?: { roleId: string };
   /** The signing ceremony this signature belongs to. */

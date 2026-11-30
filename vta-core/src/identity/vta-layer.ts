@@ -40,7 +40,7 @@ import { buildContextDelegation, delegationRootKeyVersion } from './delegation.j
 import { verifyVtaLog } from './verify-log.js';
 import {
   artifactDigest, buildSignatureCredential, credentialDigest, verifySignatureCredential,
-  type SignatureClaim, type VerifiedSignature,
+  type SignatureClaim, type SignatureIntent, type VerifiedSignature,
 } from '../credentials/signature-credential.js';
 import { listSignatureCredentials, recordSignatureCredential } from '../credentials/signature-store.js';
 import {
@@ -98,6 +98,13 @@ export interface AgentHost {
   listCredentials(): Promise<HeldCredential[]>;
   /** Sign an artifact the person has been shown (a Signature Credential under `contextId`'s key). */
   signArtifact(contextId: string, request: SignatureRequest): Promise<DtgCredentialVc>;
+  /**
+   * Attest an artifact of the person's **own** — a personal asset. Same credential
+   * format as `signArtifact`, but self-issued: no community membership is needed,
+   * because `community` is the signer's own VTA DID (`intent: 'self-attest'`, so a
+   * verifier sees `community === signerDid`).
+   */
+  attestArtifact(request: SelfAttestationRequest): Promise<DtgCredentialVc>;
   /** Keep a copy of a signature (anyone's), verified against the signer's rotation log. */
   keepSignature(vc: DtgCredentialVc, signerRotationLog: string[]): Promise<VerifiedSignature>;
   listSignatures(artifactId?: string): Promise<Array<{ uuid: string; status: string; vc: DtgCredentialVc }>>;
@@ -144,6 +151,25 @@ export interface SignatureRequest {
   signerCapacity?: { roleId: string };
   taskContext?: string;
   credentialStatus?: SignatureClaim['credentialStatus'];
+}
+
+/**
+ * A **self-attestation**: the person signs something of their own — a personal
+ * asset — under their own VTA, with no community and no membership credential.
+ * See `signature-credential.ts` (`intent: 'self-attest'`).
+ */
+export interface SelfAttestationRequest {
+  /** The app context whose key signs (CoActOS uses `coactos`). */
+  contextId: string;
+  /** Names the artifact; becomes the credential's subject id. */
+  artifactId: string;
+  /** The exact artifact to digest and sign. */
+  artifact: unknown;
+  artifactType: string;
+  /** Defaults to `'self-attest'`. */
+  intent?: SignatureIntent;
+  /** The act this attestation belongs to, if any. */
+  taskContext?: string;
 }
 
 const ROOT_SEED_KEY = 'vta.rootSeed';
@@ -399,6 +425,37 @@ export class EmbeddedVtaLayer implements AgentHost {
     });
     const log = await this.rotationLog();
     const verified = verifySignatureCredential(vc, { log, contextId });
+    const self = (await this.#self())!;
+    await recordSignatureCredential(this.#db, { vc, verified, signer: { uuid: self.identityUuid } });
+    return vc;
+  }
+
+  /**
+   * Attest an artifact of the person's own. The credential format is identical to
+   * `signArtifact`'s, so a verifier needs no new tooling: `community` is this VTA's
+   * own DID and `membershipDigest` the digest of the delegation the person issued to
+   * their own app context — the self-issued "membership" behind a self-attestation.
+   */
+  async attestArtifact(req: SelfAttestationRequest): Promise<DtgCredentialVc> {
+    const signedDigest = artifactDigest(req.artifact);
+    const bundle = await this.provisionContext(req.contextId);
+    const vc = buildSignatureCredential({
+      vtaDid: bundle.vtaDid,
+      delegation: bundle.delegation,
+      contextSigningPublicKey: bundle.signingKeyPair.publicKey,
+      contextSigningSecretKey: bundle.signingKeyPair.secretKey,
+      claim: {
+        artifactId: req.artifactId,
+        signedDigest,
+        artifactType: req.artifactType,
+        intent: req.intent ?? 'self-attest',
+        community: bundle.vtaDid,
+        membershipDigest: credentialDigest(bundle.delegation),
+        taskContext: req.taskContext,
+      },
+    });
+    const log = await this.rotationLog();
+    const verified = verifySignatureCredential(vc, { log, contextId: req.contextId });
     const self = (await this.#self())!;
     await recordSignatureCredential(this.#db, { vc, verified, signer: { uuid: self.identityUuid } });
     return vc;

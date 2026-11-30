@@ -95,6 +95,44 @@ test('the device refuses to sign without a membership credential, or when the ar
   await assert.rejects(ada.vta.signArtifact('coactos', { ...request(communityDid), expectedDigest: artifactDigest({ other: 1 }) }), /does not match/);
 });
 
+test('a person attests their own asset: self-issued, no community behind it', async () => {
+  const ada = await person('Ada');
+  const asset = { uuid: 'asset-1', kind: 'file', name: 'Field notes.pdf', contentRef: '/docs/field-notes.pdf', mime: 'application/pdf', size: 1234 };
+  const vc = await ada.vta.attestArtifact({
+    contextId: 'coactos', artifactId: 'urn:coactos:asset:asset-1', artifact: asset, artifactType: 'coactos:asset',
+  });
+
+  assert.deepEqual(vc.type, ['VerifiableCredential', 'DTGCredential', 'SignatureCredential']);
+  assert.equal(vc.issuer, ada.did);
+  assert.equal(vc.credentialSubject.id, 'urn:coactos:asset:asset-1');
+
+  // Anyone holding only the person's rotation log can verify it.
+  const log = verifyVtaLog(ada.did, await ada.encodedLog()).log;
+  const v = verifySignatureCredential(JSON.parse(JSON.stringify(vc)), { log, contextId: 'coactos' });
+  assert.equal(v.intent, 'self-attest');
+  assert.equal(v.signedDigest, artifactDigest(asset));
+  // Self-attested: the "community" is the signer themselves, and the credential
+  // digested is the delegation they issued to their own app context.
+  assert.equal(v.community, ada.did);
+  assert.equal(v.membershipDigest, credentialDigest((await ada.vta.provisionContext('coactos')).delegation));
+
+  // Kept on the signer's device, and re-readable by artifact.
+  assert.equal((await ada.vta.listSignatures('urn:coactos:asset:asset-1')).length, 1);
+});
+
+test('a self-attestation needs no membership credential, and binds the exact artifact', async () => {
+  const ada = await person('Ada'); // holds no membership at all
+  const vc = await ada.vta.attestArtifact({
+    contextId: 'coactos', artifactId: 'urn:coactos:asset:x', artifact: { a: 1 }, artifactType: 'coactos:asset',
+  });
+  const log = verifyVtaLog(ada.did, await ada.encodedLog()).log;
+  assert.equal(verifySignatureCredential(vc, { log }).signedDigest, artifactDigest({ a: 1 }));
+  assert.throws(
+    () => verifySignatureCredential(vc, { log, expect: { signedDigest: artifactDigest({ a: 2 }) } }),
+    /signedDigest does not match/,
+  );
+});
+
 test('another person’s device keeps a verified copy', async () => {
   const ada = await person('Ada');
   const grace = await person('Grace');

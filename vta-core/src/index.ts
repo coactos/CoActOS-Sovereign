@@ -61,6 +61,7 @@ export {
   type VtaSummary,
   type HeldCredential,
   type SignatureRequest,
+  type SelfAttestationRequest,
   type HeldRelationship,
   type CompleteRelationshipInput,
 } from './identity/vta-layer.js';

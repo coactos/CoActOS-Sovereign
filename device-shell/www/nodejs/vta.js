@@ -74,6 +74,7 @@ export function registerVtaOps(channel, run, send, getLayer) {
   von('vta.saveCredential', (l, p) => l.saveMembershipCredential(p.vc, p.status));
   von('vta.listCredentials', (l) => l.listCredentials());
   von('vta.signArtifact', (l, p) => l.signArtifact(String(p.contextId ?? ''), p.request));
+  von('vta.attestArtifact', (l, p) => l.attestArtifact(p.request));
   von('vta.keepSignature', (l, p) => l.keepSignature(p.vc, p.signerRotationLog));
   von('vta.listSignatures', (l, p) => l.listSignatures(p.artifactId));
   von('vta.signRelationshipMessage', (l, p) => l.signRelationshipMessage(p.message));

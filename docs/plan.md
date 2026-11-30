@@ -97,7 +97,7 @@ Placement — **one app DB per Space**:
 
 ## 7. Asset model
 
-An **asset = content + an identity attestation + sharing/permission metadata.**
+An **asset = content + an identity attestation + sharing/permission metadata.** A personal asset is attested with a **self-issued signature credential** (D-20).
 
 - **Content** — one of: a **local file** (document, image) stored on device; an **external resource** (e.g. a Google Doc) the owner wants to make verifiable; or an **app-native object** (an agreement, a decision proposal, a document created in CoActOS).
 - **Attestation** — a stack **signature credential (VSC)** binding the content to a verified DID, for **provenance, ownership and sharing**. Reuses the existing signature flow (`signArtifact` / `keepSignature`).
@@ -168,7 +168,7 @@ An **asset = content + an identity attestation + sharing/permission metadata.**
 6. **Biometric gate** — which Capacitor plugin; passphrase remains the base.
 7. **Long-term UI tech** — Expo web export vs plain-web (React + Vite).
 8. **Verification of external assets** — dependence on the hub's DID resolver.
-9. **Personal asset attestation** — P3a stores the attestation *reference* on the asset; producing the VSC for a personal (non-org) asset — a self-issued signature credential — is still to design.
+9. ~~Personal asset attestation~~ — **done 2026-11-29 (D-20)**: a personal asset is attested with a **self-issued Signature Credential** (`intent: 'self-attest'`, `community` = the signer's own VTA DID, `membershipDigest` = the digest of their own context delegation). `vta-core` gained `attestArtifact` (verified: the same verifier a community signature uses), the agent gained `app.asset.attest`, and the PersonalSpace screen has an **Attest** action — the asset keeps the credential's uuid and the signed digest. The digest covers the asset's **descriptor** (`urn:coactos:asset:<uuid>`), not its bytes: which binding to use is still item 1.
 10. ~~Server app DB (P3b)~~ — **done (2026-11-29)**: the server app DB is SQLite and the pg path is gone. **P9 removed the last vestige:** the `postgres` service, the `pgdata` volume, the `postgres_password` secret and the `pg_dump`/`pg_restore` backup path are deleted — backups now use SQLite's `VACUUM INTO` (`server/src/index.ts backup-app` / `backup-trust`).
 11. **Reading a Space's policy** — `app-api` 0.2.0 exposes **no read** of a community's resolved policy bindings (`resolveCommunityRules` is core-side), so the app can *propose* a rule change and *co-sign* one but cannot yet **show** a Space's current join rule. Needs an app-api/DTO addition, or a core read against the agent's own trust DB (D-16).
 12. **The app "Rules" vs stack policy** — decide which `GOVERNED_ACTIONS` (`client-core/src/governance.ts`: `org.invite`, `group.*`, `role.*`, …) stay **app-level** rules and which move to **stack policy bindings** (the trust-flavoured ones: inviting, membership, formalizing). D-12/D-16 point at splitting them.

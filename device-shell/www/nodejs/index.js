@@ -242,7 +242,8 @@ registerVtaOps(channel, run, send, getVtaLayer);
 // SQLite app DB, separate from the stack trust DB (`@coactos/app-core`), and
 // reference the stack by UUID/DID only. See docs/plan.md §6.
 const getAppStore = () => openAppDb(process.env.P2PTS_HOME);
-registerAppOps(channel, run, send, getAppStore);
+// The attesting op needs the VTA layer too (a self-issued VSC is signed there).
+registerAppOps(channel, run, send, getAppStore, getVtaLayer);
 
 // Boot.
 log('ready · node', process.version, '· P2PTS_HOME', process.env.P2PTS_HOME);

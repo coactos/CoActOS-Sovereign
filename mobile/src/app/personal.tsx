@@ -13,6 +13,7 @@ export default function Personal() {
   const [ref, setRef] = useState('');
   const [shareTo, setShareTo] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   const reload = useCallback(() => {
@@ -47,6 +48,21 @@ export default function Personal() {
     catch (e) { setError((e as Error).message); }
   };
 
+  /**
+   * Attest an asset with the person's own identity: a self-issued signature
+   * credential over the asset's descriptor (no community, no membership).
+   */
+  const attest = async (asset: Asset) => {
+    setBusy(true); setError(null); setMessage(null);
+    try {
+      const out = await personalSpace.attest(asset.uuid);
+      setMessage(out.signedDigest
+        ? `Attested with your own identity — signed digest ${out.signedDigest.slice(0, 24)}…`
+        : 'Attested with your own identity.');
+      reload();
+    } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
+  };
+
   return (
     <Screen title="PersonalSpace">
       <Body muted>Your own space on this device: assets tagged with your identity, kept here — not on any server. You decide what to share.</Body>
@@ -56,6 +72,7 @@ export default function Personal() {
       <Field label="Name" value={name} onChangeText={setName} />
       <Field label="Where it lives (a file path or a link)" value={ref} onChangeText={setRef} autoCapitalize="none" autoCorrect={false} />
       <ErrorText error={error} />
+      {message ? <Body muted>{message}</Body> : null}
       <Button label="Add to my PersonalSpace" onPress={add} busy={busy} disabled={!name.trim() || !ref.trim()} />
 
       <SectionTitle>Your assets</SectionTitle>
@@ -67,8 +84,11 @@ export default function Personal() {
         <Card key={a.uuid}>
           <Text style={{ color: t.fg, fontSize: 16, fontWeight: '600' }}>{a.name}</Text>
           <Text style={{ color: t.muted, fontSize: 12 }} selectable>{a.kind} · {a.contentRef}</Text>
-          {a.attestationUuid ? <Text style={{ color: t.muted, fontSize: 12 }}>attested</Text> : null}
+          {a.attestationUuid
+            ? <Text style={{ color: t.muted, fontSize: 12 }}>attested{a.contentDigest ? ` · ${a.contentDigest.slice(0, 24)}…` : ''}</Text>
+            : null}
           <View style={{ flexDirection: 'row', gap: 16, marginTop: 8 }}>
+            <Button label={a.attestationUuid ? 'Attest again' : 'Attest'} kind="link" onPress={() => attest(a)} busy={busy} />
             <Button label="Share" kind="link" onPress={() => share(a)} />
             <Button label="Stop sharing" kind="link" onPress={() => unshare(a)} />
           </View>

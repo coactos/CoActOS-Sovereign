@@ -12,6 +12,9 @@ import { join } from 'node:path';
 
 let storePromise = null;
 
+/** The app context whose key signs (CoActOS is one context on the person's VTA). */
+const APP_CONTEXT_ID = 'coactos';
+
 /** Open (once) the CoActOS app DB under the agent's data home. */
 export function openAppDb(home) {
   storePromise ??= (async () => {
@@ -24,7 +27,7 @@ export function openAppDb(home) {
 }
 
 /** One bridge op per `AppStore` method. */
-export function registerAppOps(channel, run, send, getStore) {
+export function registerAppOps(channel, run, send, getStore, getLayer) {
   const aon = (op, fn) => channel.on(op, (...args) => {
     const { id, ...p } = args[0] ?? {};
     run(op, async () => {
@@ -47,6 +50,28 @@ export function registerAppOps(channel, run, send, getStore) {
   aon('app.asset.revoke', (s, p) => s.revoke(String(p.uuid ?? ''), p.subjectKind, String(p.subjectRef ?? '')));
   aon('app.asset.permissions', (s, p) => s.listPermissions(String(p.uuid ?? '')));
   aon('app.asset.shared', (s) => s.sharedAssets());
+
+  /**
+   * Attest an asset: a **self-issued** Signature Credential (VSC) over the asset's
+   * descriptor, signed with the person's own context key (`vta.attestArtifact` — no
+   * community, no membership needed). The asset keeps the credential's uuid and the
+   * digest that was signed.
+   */
+  aon('app.asset.attest', async (s, p) => {
+    const asset = await s.getAsset(String(p.uuid ?? ''));
+    if (!asset) throw new Error(`no such asset: ${p.uuid}`);
+    const layer = await getLayer();
+    const artifactId = `urn:coactos:asset:${asset.uuid}`;
+    const artifact = {
+      uuid: asset.uuid, kind: asset.kind, name: asset.name, contentRef: asset.contentRef,
+      contentDigest: asset.contentDigest ?? null, mime: asset.mime ?? null, size: asset.size ?? null,
+    };
+    const vc = await layer.attestArtifact({ contextId: APP_CONTEXT_ID, artifactId, artifact, artifactType: 'coactos:asset' });
+    const stored = (await layer.listSignatures(artifactId)).at(-1);
+    const signedDigest = vc?.credentialSubject?.signedDigest ?? asset.contentDigest ?? null;
+    await s.setAssetAttestation(asset.uuid, String(stored?.uuid ?? ''), signedDigest);
+    return { attestationUuid: stored?.uuid ?? null, signedDigest };
+  });
 
   // Join requests (petitions) — the Space's rules decide, *not* invitations. The
   // device keeps a mirror: it records petitions and endorsements, never the rule

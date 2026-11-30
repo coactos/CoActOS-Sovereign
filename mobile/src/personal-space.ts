@@ -36,4 +36,10 @@ export const personalSpace = {
     request<void>('app.asset.revoke', { uuid, subjectKind, subjectRef }),
   permissions: (uuid: string) => request<AssetPermission[]>('app.asset.permissions', { uuid }),
   shared: () => request<Asset[]>('app.asset.shared', {}),
+  /**
+   * Attest an asset: a **self-issued** signature credential (VSC) over the asset's
+   * descriptor, signed by the person's own VTA context key. No community, no
+   * membership — this is the person attesting their own asset (D-20).
+   */
+  attest: (uuid: string) => request<{ attestationUuid: string | null; signedDigest: string | null }>('app.asset.attest', { uuid }),
 };

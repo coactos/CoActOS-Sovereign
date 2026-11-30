@@ -20,6 +20,7 @@ import type {
   HeldCredential,
   HeldRelationship,
   RotationLogEntry,
+  SelfAttestationRequest,
   SignatureRequest,
   SignedHandshake,
   VerifiedSignature,
@@ -82,6 +83,11 @@ export class ShellAgentHost implements AgentHost {
 
   signArtifact(contextId: string, req: SignatureRequest): Promise<DtgCredentialVc> {
     return request('vta.signArtifact', { contextId, request: req });
+  }
+
+  /** Attest an artifact of the person's own (a personal asset): self-issued. */
+  attestArtifact(request0: SelfAttestationRequest): Promise<DtgCredentialVc> {
+    return request('vta.attestArtifact', { request: request0 });
   }
 
   keepSignature(vc: DtgCredentialVc, signerRotationLog: string[]): Promise<VerifiedSignature> {
