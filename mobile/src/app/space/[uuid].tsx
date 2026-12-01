@@ -31,6 +31,8 @@ const SECTIONS: Array<[string, string, boolean]> = [
   ['Members', 'members', false],
   ['Rules', 'rules', true],
   ['Metrics', 'metrics', true],
+  ['Skills', 'skills', true],
+  ['Assets', 'assets', true],
 ];
 
 export default function SpaceScreen() {

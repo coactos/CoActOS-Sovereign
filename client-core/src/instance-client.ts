@@ -321,6 +321,20 @@ export interface MeetingSessionDetail {
   you: { canRun: boolean };
 }
 
+// ── a Space's skills and assets (D-34) ───────────────────────────────────
+
+export interface SpaceSkill {
+  id: string; circleId: string; name: string; description: string; category: string;
+  createdBy: string; createdAt: string;
+  members: Array<{ identityUuid: string; displayName: string; mastery: 'learning' | 'beginner' | 'mid' | 'expert' }>;
+}
+export interface SpaceAsset {
+  id: string; circleId: string; kind: 'file' | 'external' | 'native'; name: string;
+  contentRef: string; contentDigest: string | null; mime: string | null;
+  binding: 'reference' | 'pinned'; status: 'active' | 'archived' | 'deleted'; version: number;
+  attested: boolean; createdAt: string; updatedAt: string;
+}
+
 // ── purpose, metrics, AI ───────────────────────────────────────────────────
 
 export interface PurposeValue { name: string; description: string }
@@ -1093,6 +1107,27 @@ export class InstanceClient {
   }
   removeCalendarFeed(token: string) {
     return this.#call<{ exists: boolean }>('DELETE', '/api/v1/calendar/feed', { token });
+  }
+
+  // ── a Space's skills and assets (D-34) ──────────────────────────────────
+
+  spaceSkills(token: string, circleId: string) {
+    return this.#call<{ skills: SpaceSkill[] }>('GET', `/api/v1/circles/${encodeURIComponent(circleId)}/skills`, { token });
+  }
+  createSpaceSkill(token: string, circleId: string, body: { name: string; description?: string; category?: string }) {
+    return this.#call<{ skills: SpaceSkill[] }>('POST', `/api/v1/circles/${encodeURIComponent(circleId)}/skills`, { token, body });
+  }
+  setSpaceSkillMastery(token: string, circleId: string, skillId: string, memberUuid: string, mastery: SpaceSkill['members'][number]['mastery']) {
+    return this.#call<{ skills: SpaceSkill[] }>('PUT', `/api/v1/circles/${encodeURIComponent(circleId)}/skills/${encodeURIComponent(skillId)}/members/${encodeURIComponent(memberUuid)}`, { token, body: { mastery } });
+  }
+  spaceAssets(token: string, circleId: string) {
+    return this.#call<{ assets: SpaceAsset[] }>('GET', `/api/v1/circles/${encodeURIComponent(circleId)}/assets`, { token });
+  }
+  createSpaceAsset(token: string, circleId: string, body: { name: string; kind?: SpaceAsset['kind']; contentRef: string; contentDigest?: string | null; mime?: string | null }) {
+    return this.#call<{ assets: SpaceAsset[] }>('POST', `/api/v1/circles/${encodeURIComponent(circleId)}/assets`, { token, body });
+  }
+  addSpaceAssetVersion(token: string, circleId: string, assetId: string, body: { contentRef?: string; contentDigest?: string | null; note?: string }) {
+    return this.#call<{ assets: SpaceAsset[] }>('POST', `/api/v1/circles/${encodeURIComponent(circleId)}/assets/${encodeURIComponent(assetId)}/versions`, { token, body });
   }
 
   // ── notifications ───────────────────────────────────────────────────────

@@ -19,8 +19,8 @@ export const SPACE_MODULES = [
   { key: 'rules',     label: 'Rules' },
   { key: 'metrics',   label: 'Metrics' },
   // Ported from the SaaS schemas (D-34), re-keyed to circle_id + identity_uuid (VTA uuid).
-  { key: 'skills',    label: 'Skills' },
-  { key: 'documents', label: 'Documents' },
+  { key: 'skills', label: 'Skills' },
+  { key: 'assets', label: 'Assets' },
 ] as const;
 
 export type SpaceModule = (typeof SPACE_MODULES)[number]['key'];

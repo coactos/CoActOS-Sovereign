@@ -12,6 +12,8 @@ import { MemberService, type AuthedMember } from './identity/member-service.js';
 import { DeviceService } from './identity/device-service.js';
 import { CircleService } from './circles/circle-service.js';
 import { SpaceModuleService } from './circles/space-module-service.js';
+import { SkillService } from './circles/skill-service.js';
+import { AssetService } from './circles/asset-service.js';
 import { SpaceDirectoryService } from './directory/space-directory-service.js';
 import { renderLandingPage, renderNotListedPage } from './directory/landing-page.js';
 import { PolicyService } from './policy/policy-service.js';
@@ -99,6 +101,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     governance,
   });
   const spaceModules = new SpaceModuleService({ db: deps.db, governance });
+  const skills = new SkillService({ db: deps.db, governance });
+  const assets = new AssetService({ db: deps.db, governance });
   const signatures = new SignatureService({ db: deps.db, trust: deps.trust });
   const roles = new RoleService({ db: deps.db, governance, signatures, notifications });
   const agreements = new AgreementService({ db: deps.db, governance, signatures, notifications });
@@ -358,6 +362,19 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     circles.formalize(req.member!, req.params.id, req.body ?? {}));
   app.get<Id>(`${API}/circles/:id/modules`, { preHandler: requireMember }, async (req) =>
     spaceModules.view(req.member!, req.params.id));
+  // A Space's skills and assets (D-34), gated by the `skills` / `assets` modules.
+  app.get<Id>(`${API}/circles/:id/skills`, { preHandler: requireMember }, async (req) =>
+    skills.list(req.member!, req.params.id));
+  app.post<Id & { Body: Record<string, unknown> }>(`${API}/circles/:id/skills`, { preHandler: requireMember }, async (req) =>
+    skills.create(req.member!, req.params.id, req.body ?? {}));
+  app.put<{ Params: { id: string; skillId: string; memberUuid: string } } & { Body: { mastery?: string } }>(`${API}/circles/:id/skills/:skillId/members/:memberUuid`, { preHandler: requireMember }, async (req) =>
+    skills.setMastery(req.member!, req.params.id, req.params.skillId, req.params.memberUuid, req.body ?? {}));
+  app.get<Id>(`${API}/circles/:id/assets`, { preHandler: requireMember }, async (req) =>
+    assets.list(req.member!, req.params.id));
+  app.post<Id & { Body: Record<string, unknown> }>(`${API}/circles/:id/assets`, { preHandler: requireMember }, async (req) =>
+    assets.create(req.member!, req.params.id, req.body ?? {}));
+  app.post<{ Params: { id: string; assetId: string } } & { Body: Record<string, unknown> }>(`${API}/circles/:id/assets/:assetId/versions`, { preHandler: requireMember }, async (req) =>
+    assets.addVersion(req.member!, req.params.id, req.params.assetId, req.body ?? {}));
   app.put<Id & { Body: { modules?: Array<{ module: string; enabled: boolean }> } }>(`${API}/circles/:id/modules`, { preHandler: requireMember }, async (req) =>
     spaceModules.set(req.member!, req.params.id, req.body?.modules ?? []));
 
