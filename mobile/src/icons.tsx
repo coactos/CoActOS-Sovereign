@@ -45,3 +45,13 @@ export function ProfileIcon({ color, size = 24 }: { color: string; size?: number
     </>
   ));
 }
+
+/** Open / go in — an arrow pointing right. */
+export function ArrowRightIcon({ color, size = 24 }: { color: string; size?: number }) {
+  return icon(color, size, (
+    <>
+      <Line x1="4" y1="12" x2="19" y2="12" />
+      <Path d="M13 6l6 6-6 6" />
+    </>
+  ));
+}

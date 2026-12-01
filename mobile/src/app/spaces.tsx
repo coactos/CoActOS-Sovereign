@@ -10,6 +10,7 @@ import type { CircleSummary, Petition } from '@coactos/client-core';
 import { Body, Button, Card, ErrorText, Field, SectionTitle, shortDid, useTheme } from '../ui';
 import { TabScreen } from '../tabs';
 import { spaces, petitions, type Invitation, type JoinRequest, type Space } from '../spaces';
+import { ArrowRightIcon } from '../icons';
 import { connections, type Relationship } from '../connections';
 import { profile } from '../profile';
 import { inDeviceShell } from '../device-bridge';
@@ -308,13 +309,39 @@ export default function Lobby() {
           <Text style={{ color: t.accent, fontSize: 18, fontWeight: '700' }}>?</Text>
         </Pressable>
       </View>
+      {showOrgs ? (
+        <Card>
+          <Body muted style={{ fontSize: 13, marginBottom: 8 }}>
+            A Space is a group with its own rules, and it belongs to an organization: created through that organization,
+            it lives there. A member invites people — someone they know personally, or someone known by name or address —
+            and a Space open to join requests decides those by its own rules. Accepting an invitation makes you a member.
+            Below are the organizations this device is signed into, with the Spaces each holds.
+          </Body>
+          {orgs.map((o) => (
+            <View key={o.url} style={{ marginTop: 8 }}>
+              <Text style={{ color: t.fg }}>{o.orgName}</Text>
+              {(orgSpaces[o.url] ?? []).filter((c) => !twins.matched.has(c.id)).map((c) => (
+                <Text key={c.id} style={{ color: t.muted, fontSize: 12 }}>· {c.name}</Text>
+              ))}
+            </View>
+          ))}
+        </Card>
+      ) : null}
       <Card>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
           <View style={{ flexShrink: 1 }}>
-            <Text style={{ color: t.fg, fontSize: 16, fontWeight: '600' }}>Your PersonalSpace</Text>
+            <Text style={{ color: t.fg, fontSize: 16, fontWeight: '600' }}>Your Personal Space</Text>
             <Text style={{ color: t.muted, fontSize: 12 }}>your own space on this device</Text>
           </View>
-          <Button label="Open" kind="secondary" onPress={() => router.push('/personal')} />
+          <Pressable
+            onPress={() => router.push('/personal')}
+            accessibilityRole="button"
+            accessibilityLabel="Open your Personal Space"
+            hitSlop={12}
+            style={({ pressed }) => ({ marginLeft: 12, padding: 8, borderRadius: 8, borderWidth: 1, borderColor: t.border, opacity: pressed ? 0.6 : 1 })}
+          >
+            <ArrowRightIcon color={t.accent} size={20} />
+          </Pressable>
         </View>
       </Card>
       {mine.length === 0 ? <Body muted>You are not in any other Space yet.</Body> : null}
@@ -385,38 +412,11 @@ export default function Lobby() {
       ))}
       {inviteOobi ? (
         <Card>
-          <Body muted>Send this to them — it is the invitation credential they redeem:</Body>
+          <Body muted>Send this to them — this is the invitation they redeem:</Body>
           <Text selectable style={{ color: t.fg, fontSize: 12 }}>{inviteOobi}</Text>
         </Card>
       ) : null}
 
-      {showOrgs ? (
-        <Card>
-          <Body muted style={{ fontSize: 13, marginBottom: 8 }}>
-            Spaces belong to organizations. Below are the organizations this device is signed into and the Spaces each
-            holds — the Spaces you belong to appear under "Your Spaces" above, and "New Space" founds another.
-          </Body>
-          {orgs.map((o) => (
-            <View key={o.url} style={{ marginTop: 10 }}>
-              <Text style={{ color: t.fg }}>{o.orgName}</Text>
-              <Text style={{ color: t.muted, fontSize: 11 }}>organization</Text>
-              {(orgSpaces[o.url] ?? []).filter((c) => !twins.matched.has(c.id)).map((c) => (
-                <Text key={c.id} style={{ color: t.muted, fontSize: 12 }}>
-                  · {c.name}
-                </Text>
-              ))}
-            </View>
-          ))}
-        </Card>
-      ) : null}
-
-      <Body muted style={{ marginTop: 12, fontSize: 13 }}>
-        A Space is a group with its own rules, and it always belongs to an organization: founded through an
-        organization's server, it lives in that organization. A member invites people: someone they know personally, or
-        someone known by name or address — those invites follow the Space's inviter rules. A Space open to join requests
-        also takes petitions: asking to join is not an invitation, and the Space's own rules decide it. Accepting an
-        invitation makes you a member.
-      </Body>
-    </TabScreen>
+      </TabScreen>
   );
 }
