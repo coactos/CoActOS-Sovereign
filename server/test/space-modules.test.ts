@@ -57,3 +57,34 @@ test('every module is on by default; an admin can turn one off and a member sees
     'unknown modules are refused',
   );
 });
+
+test('Skills and Documents schemas are live, scoped to the Space and keyed by the member VTA uuid', async () => {
+  const { circle } = await api().createCircle(await tok(ada), { name: 'Module demo', kind: 'team' });
+  const db = inst.env.db;
+  const uuid = (await db.query('SELECT identity_uuid FROM app.members WHERE did = $1', [ada.did])).rows[0].identity_uuid;
+
+  await db.query(
+    `INSERT INTO app.space_skills (id, circle_id, name, category, created_by) VALUES ('sk1', $1, 'Facilitation', 'governance', $2)`,
+    [circle.id, uuid],
+  );
+  await db.query(
+    `INSERT INTO app.space_skill_members (id, circle_id, skill_id, identity_uuid, mastery) VALUES ('skm1', $1, 'sk1', $2, 'expert')`,
+    [circle.id, uuid],
+  );
+  await db.query(
+    `INSERT INTO app.space_documents (id, circle_id, title, document_type, created_by) VALUES ('doc1', $1, 'Charter', 'specification', $2)`,
+    [circle.id, uuid],
+  );
+  await db.query(
+    `INSERT INTO app.space_document_entries (id, document_id, entry_type, content, author_id) VALUES ('de1', 'doc1', 'CURRENT_STATE', 'seeded', $1)`,
+    [uuid],
+  );
+
+  assert.equal((await db.query('SELECT count(*)::int AS n FROM app.space_skills WHERE circle_id = $1', [circle.id])).rows[0].n, 1);
+  assert.equal((await db.query('SELECT count(*)::int AS n FROM app.space_documents WHERE created_by = $1', [uuid])).rows[0].n, 1);
+  assert.equal((await db.query('SELECT count(*)::int AS n FROM app.space_document_entries WHERE author_id = $1', [uuid])).rows[0].n, 1);
+
+  // The two new modules enter the enable-set alongside the original twelve.
+  const mods = (await api().spaceModules(await tok(ada), circle.id)).modules.map((m) => m.module);
+  assert.ok(mods.includes('skills') && mods.includes('documents'));
+});
