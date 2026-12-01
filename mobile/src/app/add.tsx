@@ -1,17 +1,19 @@
 /**
  * Scan or paste a coactos:// link:
- *   setup → become an organization's founding admin
- *   join  → join by invitation
- *   link  → approve a computer's browser to sign in as you
+ *   setup   → become an organization's founding admin
+ *   join    → join by invitation
+ *   link    → approve a computer's browser to sign in as you
  *   connect → someone's in-person code: confirm you know each other
+ *
+ * Uses the shell's web camera scanner (getUserMedia + jsQR), which is what works
+ * inside the Capacitor WebView the device app actually runs in.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { CameraView, useCameraPermissions } from 'expo-camera';
 import { buildCoactosLink, parseCoactosLink, type CoactosLink } from '@coactos/client-core';
 import { getDevice } from '../device';
 import { orgParam } from '../session';
+import { QrScanner } from '../qr-scanner';
 import { Body, Button, Card, ErrorText, Field, Screen } from '../ui';
 
 interface Preview {
@@ -25,7 +27,6 @@ interface Preview {
 export default function Add() {
   const router = useRouter();
   const params = useLocalSearchParams<{ link?: string }>();
-  const [permission, requestPermission] = useCameraPermissions();
   const [scanning, setScanning] = useState(false);
   const [raw, setRaw] = useState(params.link ?? '');
   const [preview, setPreview] = useState<Preview | null>(null);
@@ -61,7 +62,7 @@ export default function Add() {
     } catch (e) {
       setError((e as Error).message);
     }
-  }, []);
+  }, [router]);
 
   useEffect(() => { if (params.link) void inspect(params.link); }, [params.link, inspect]);
 
@@ -128,25 +129,9 @@ export default function Add() {
 
   return (
     <Screen title="Scan or paste a link" onBack={() => router.back()}>
-      {scanning && permission?.granted ? (
-        <View style={{ height: 320, borderRadius: 12, overflow: 'hidden', marginBottom: 12 }}>
-          <CameraView
-            style={{ flex: 1 }}
-            facing="back"
-            barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
-            onBarcodeScanned={({ data }) => { if (!handled.current) void inspect(data); }}
-          />
-        </View>
-      ) : (
-        <Button
-          label="Scan a QR code"
-          onPress={async () => {
-            const p = permission?.granted ? permission : await requestPermission();
-            if (p.granted) { handled.current = false; setScanning(true); }
-            else setError('Camera access is off. You can paste the link instead.');
-          }}
-        />
-      )}
+      {scanning
+        ? <QrScanner onData={(text) => { setScanning(false); void inspect(text); }} onClose={() => setScanning(false)} />
+        : <Button label="Scan a QR code" onPress={() => { handled.current = false; setScanning(true); }} />}
       <Body muted style={{ marginTop: 16 }}>Or paste the link you were sent:</Body>
       <Field label="Invitation, setup or sign-in link" value={raw} onChangeText={setRaw} autoCapitalize="none" autoCorrect={false} placeholder="coactos://…" />
       <ErrorText error={error} />

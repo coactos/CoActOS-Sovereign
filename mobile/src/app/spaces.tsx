@@ -245,9 +245,12 @@ export default function Lobby() {
       const token = await c.accessToken(o.url);
       const { circle } = await c.client(o.url).createCircle(token, { name, kind: 'team' });
       await c.engine().formalizeGroup(o.url, circle.id);
+      // Let the device learn the new community and its membership credential, so it
+      // shows up as a Space (a panel) rather than only as a conversation.
+      await c.engine().syncCredentials(o.url).catch(() => {});
       setNewNames((m) => ({ ...m, [o.url]: '' }));
-      setMessage(`Space founded — “${name}” is now part of ${o.orgName}.`);
-      await loadOrgs();
+      setMessage(`Space founded — “${name}” is now in ${o.orgName}.`);
+      reload();
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   };
 
@@ -261,6 +264,7 @@ export default function Lobby() {
         onPress={() => { setFound((f) => !f); setError(null); }}
         disabled={orgs.length === 0}
       />
+      <Button label="Scan a code" kind="secondary" onPress={() => router.push('/add' as never)} />
       {orgs.length === 0 ? (
         <Body muted style={{ fontSize: 12 }}>
           A Space lives in an organization, which needs a CoActOS server. Connect to one first (Profile → Connect to an

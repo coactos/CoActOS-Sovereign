@@ -144,23 +144,12 @@ export default function OrgHome() {
       <ErrorText error={actionError} />
       {hasSidebar ? null : (
         <>
-          <Button label="Notifications" kind="secondary" onPress={() => router.push(`${base}/notifications` as never)} />
-          <Button label={unread ? `Chat (${unread} new)` : 'Chat'} kind="secondary" onPress={() => router.push(`${base}/chats` as never)} />
-          <Button label="Purpose" kind="secondary" onPress={() => router.push(`${base}/purpose` as never)} />
-          <Button label="Meetings" kind="secondary" onPress={() => router.push(`${base}/meetings` as never)} />
-          <Button label="Decisions" kind="secondary" onPress={() => router.push(`${base}/decisions` as never)} />
-          <Button label="Quick votes" kind="secondary" onPress={() => router.push(`${base}/votes` as never)} />
-          <Button label="Tensions" kind="secondary" onPress={() => router.push(`${base}/tensions` as never)} />
-          <Button label="Agreements" kind="secondary" onPress={() => router.push(`${base}/agreements` as never)} />
-          <Button label="Teams & projects" kind="secondary" onPress={() => router.push(`${base}/groups` as never)} />
-          <Button label="Roles" kind="secondary" onPress={() => router.push(`${base}/roles` as never)} />
-          <Button label="Members" kind="secondary" onPress={() => router.push(`${base}/members` as never)} />
-          {!IS_WEB ? <Button label="Wallet" kind="secondary" onPress={() => router.push(`${base}/wallet` as never)} /> : null}
+          <Body muted style={{ fontSize: 13 }}>
+            This organization's functions live inside its Spaces, with only the modules each Space has turned on. Found a
+            Space, then open it to use meetings, decisions, agreements, roles, chat and the rest.
+          </Body>
+          <Button label="Go to your Spaces" kind="secondary" onPress={() => router.replace('/spaces' as never)} />
           <Button label={IS_WEB ? 'This browser' : 'Signed-in computers'} kind="secondary" onPress={() => router.push(`${base}/devices` as never)} />
-          <Button label="Rules" kind="secondary" onPress={() => router.push(`${base}/rules` as never)} />
-          <Button label="Metrics" kind="secondary" onPress={() => router.push(`${base}/metrics` as never)} />
-          {me?.isOrgAdmin ? <Button label="AI assistant" kind="secondary" onPress={() => router.push(`${base}/ai-settings` as never)} /> : null}
-          {me?.isOrgAdmin ? <Button label="Audit log" kind="secondary" onPress={() => router.push(`${base}/audit` as never)} /> : null}
         </>
       )}
       {me?.can['org.invite'] ? (

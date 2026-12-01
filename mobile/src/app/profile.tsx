@@ -202,6 +202,7 @@ export default function Profile() {
       ) : null}
       <Button label="Show my recovery phrase" kind="secondary" onPress={() => router.push('/phrase')} />
       <Button label="Connect to an organization" kind="secondary" onPress={() => router.push('/connect-org')} />
+      <Button label="Scan a code" kind="secondary" onPress={() => router.push('/add')} />
       <Button label="Diagnostics" kind="link" onPress={() => router.push('/diagnostics')} />
       <Body muted style={{ fontSize: 12, marginTop: 8 }}>
         Your keys live in the embedded agent on this device, never on a server.
