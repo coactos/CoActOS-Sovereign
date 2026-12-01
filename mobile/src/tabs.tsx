@@ -1,14 +1,13 @@
 /**
  * The three top-level functions (D-11), as an icon bar: **Lobby · Connections · Profile**.
- *
- * The bar is pinned to the top of each of the three screens, and the active tab's header is
- * drawn *underneath* the bar — the per-screen big titles used to sit above it.
+ * Above the bar sits the active organization (switchable), or "Personal Space" when none.
  */
-import type { ReactNode } from 'react';
+import { useCallback, useState, type ReactNode } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { useTheme } from './ui';
 import { ConnectionsIcon, LobbyIcon, ProfileIcon } from './icons';
+import { currentOrg, instances } from './shell-client';
 
 export type TopTab = 'lobby' | 'connections' | 'profile';
 
@@ -36,12 +35,8 @@ export function TopTabs({ active }: { active: TopTab }) {
             accessibilityLabel={label}
             accessibilityState={{ selected: on }}
             style={({ pressed }) => ({
-              flex: 1,
-              alignItems: 'center',
-              paddingVertical: 12,
-              opacity: pressed ? 0.6 : 1,
-              borderBottomWidth: 2,
-              borderBottomColor: on ? t.accent : 'transparent',
+              flex: 1, alignItems: 'center', paddingVertical: 12, opacity: pressed ? 0.6 : 1,
+              borderBottomWidth: 2, borderBottomColor: on ? t.accent : 'transparent',
             })}
           >
             <Icon color={on ? t.accent : t.muted} size={24} />
@@ -52,18 +47,69 @@ export function TopTabs({ active }: { active: TopTab }) {
   );
 }
 
-/** A top-level screen: the icon bar at the very top, its header directly beneath it, then content. */
+/** The active organization, above the icon bar, with a way to switch. */
+function OrgHeader() {
+  const t = useTheme();
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [orgs, setOrgs] = useState<Array<{ url: string; orgName: string }>>([]);
+  const [cur, setCur] = useState<string | null>(null);
+
+  useFocusEffect(useCallback(() => {
+    try {
+      setOrgs(instances.list().map((o) => ({ url: o.url, orgName: o.orgName })));
+      setCur(currentOrg.get());
+    } catch { setOrgs([]); setCur(null); }
+  }, []));
+
+  const active = cur ?? (orgs.length === 1 ? orgs[0].url : null);
+  const label = active ? (orgs.find((o) => o.url === active)?.orgName ?? 'Organization') : 'Personal Space';
+
+  const choose = (url: string | null) => {
+    currentOrg.set(url);
+    setOpen(false);
+    router.replace('/spaces' as never);
+  };
+
+  return (
+    <View style={{ backgroundColor: t.bg, borderBottomWidth: 1, borderBottomColor: t.border }}>
+      <Pressable
+        onPress={() => setOpen((v) => !v)}
+        accessibilityRole="button"
+        accessibilityLabel="Switch organization"
+        style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingVertical: 8, paddingHorizontal: 16, opacity: pressed ? 0.6 : 1 })}
+      >
+        <Text style={{ color: t.fg, fontSize: 14, fontWeight: '600' }}>{label}</Text>
+        <Text style={{ color: t.muted, fontSize: 12, marginLeft: 6 }}>{open ? '▲' : '▼'}</Text>
+      </Pressable>
+      {open ? (
+        <View style={{ borderTopWidth: 1, borderTopColor: t.border, paddingVertical: 4 }}>
+          {orgs.length === 0 ? <Text style={{ color: t.muted, fontSize: 13, paddingHorizontal: 16, paddingVertical: 6 }}>No organizations connected yet.</Text> : null}
+          <Pressable onPress={() => choose(null)} accessibilityRole="button" style={({ pressed }) => ({ paddingVertical: 10, paddingHorizontal: 16, backgroundColor: active === null ? t.card : undefined, opacity: pressed ? 0.6 : 1 })}>
+            <Text style={{ color: t.fg }}>Personal Space</Text>
+          </Pressable>
+          {orgs.map((o) => (
+            <Pressable key={o.url} onPress={() => choose(o.url)} accessibilityRole="button" style={({ pressed }) => ({ paddingVertical: 10, paddingHorizontal: 16, backgroundColor: active === o.url ? t.card : undefined, opacity: pressed ? 0.6 : 1 })}>
+              <Text style={{ color: t.fg }}>{o.orgName}</Text>
+              <Text style={{ color: t.muted, fontSize: 11 }}>{o.url}</Text>
+            </Pressable>
+          ))}
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+/** A top-level screen: the org header + icon bar at the very top, its header beneath, then content. */
 export function TabScreen({ active, title, children }: { active: TopTab; title: string; children: ReactNode }) {
   const t = useTheme();
   return (
     <View style={{ flex: 1, backgroundColor: t.bg }}>
-      <View style={{ paddingTop: 64, backgroundColor: t.bg }}>
+      <View style={{ paddingTop: 58, backgroundColor: t.bg }}>
+        <OrgHeader />
         <TopTabs active={active} />
       </View>
-      <ScrollView
-        contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 16, paddingBottom: 48 }}
-        keyboardShouldPersistTaps="handled"
-      >
+      <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 16, paddingBottom: 48 }} keyboardShouldPersistTaps="handled">
         <Text accessibilityRole="header" style={{ fontSize: 26, fontWeight: '700', color: t.fg, marginBottom: 12 }}>{title}</Text>
         {children}
       </ScrollView>

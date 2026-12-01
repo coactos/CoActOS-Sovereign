@@ -36,6 +36,14 @@ export const instances = {
   remove: (url: string): void => write(read().filter((x) => x.url !== url)),
 };
 
+const ORG_KEY = 'coactos-shell:current-org';
+/** The organization this shell is currently working in (null = Personal Space). */
+export const currentOrg = {
+  get: (): string | null => localStorage.getItem(ORG_KEY),
+  set: (url: string | null): void => { if (url) localStorage.setItem(ORG_KEY, url); else localStorage.removeItem(ORG_KEY); },
+};
+
+
 /**
  * The shell's trust client: `CoactosClient` over the embedded agent's CoActOS
  * layer (the same client the phone runs). `instanceFetch` opts out of the dev

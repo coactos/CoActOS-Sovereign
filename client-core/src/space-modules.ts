@@ -26,6 +26,10 @@ export const SPACE_MODULES = [
 export type SpaceModule = (typeof SPACE_MODULES)[number]['key'];
 export const SPACE_MODULE_KEYS = SPACE_MODULES.map((m) => m.key);
 
+/** The modules a brand-new Space starts with; the rest are off until turned on. */
+export const DEFAULT_SPACE_MODULES: readonly SpaceModule[] = ['purpose', 'members', 'chats', 'rules'];
+
+
 /** Type guard so the server can reject unknown module keys from a client. */
 export function isSpaceModule(v: unknown): v is SpaceModule {
   return typeof v === 'string' && (SPACE_MODULE_KEYS as readonly string[]).includes(v);

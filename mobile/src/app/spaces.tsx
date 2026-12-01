@@ -6,8 +6,8 @@
 import { useCallback, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
-import type { CircleSummary, Petition } from '@coactos/client-core';
-import { Body, Button, Card, ErrorText, Field, SectionTitle, shortDid, useTheme } from '../ui';
+import { DEFAULT_SPACE_MODULES, SPACE_MODULES, type CircleSummary, type Petition } from '@coactos/client-core';
+import { Body, Button, Card, Checkbox, ErrorText, Field, SectionTitle, shortDid, useTheme } from '../ui';
 import { TabScreen } from '../tabs';
 import { spaces, petitions, type Invitation, type JoinRequest, type Space } from '../spaces';
 import { ArrowRightIcon } from '../icons';
@@ -24,6 +24,8 @@ export default function Lobby() {
   const [orgs, setOrgs] = useState<Array<{ url: string; orgName: string; vtnDid?: string | null }>>([]);
   const [orgSpaces, setOrgSpaces] = useState<Record<string, CircleSummary[]>>({});
   const [newNames, setNewNames] = useState<Record<string, string>>({});
+  /** Modules selected for each org's next Space, chosen at founding time. */
+  const [selectedModules, setSelectedModules] = useState<Record<string, Set<string>>>({});
   const [peers, setPeers] = useState<Relationship[]>([]);
   const [myDid, setMyDid] = useState<string | null>(null);
   const [requests, setRequests] = useState<Record<string, JoinRequest[]>>({});
@@ -235,6 +237,16 @@ export default function Lobby() {
    * then make it formal. The instance parents the resulting VTC to **its own VTN**,
    * so the Space is a VTC inside that organization (never an orphan community).
    */
+  /** Which modules are selected for a Space about to be founded in this org. */
+  const selectFor = (url: string): Set<string> => selectedModules[url] ?? new Set<string>(DEFAULT_SPACE_MODULES);
+  const toggleModule = (url: string, key: string, on: boolean) => {
+    setSelectedModules((m) => {
+      const cur = new Set<string>(m[url] ?? DEFAULT_SPACE_MODULES);
+      if (on) cur.add(key); else cur.delete(key);
+      return { ...m, [url]: cur };
+    });
+  };
+
   const foundSpace = async (o: { url: string; orgName: string; vtnDid?: string | null }) => {
     const name = (newNames[o.url] ?? '').trim();
     if (!name) { setError('Give the Space a name.'); return; }
@@ -245,6 +257,9 @@ export default function Lobby() {
       const token = await c.accessToken(o.url);
       const { circle } = await c.client(o.url).createCircle(token, { name, kind: 'team' });
       await c.engine().formalizeGroup(o.url, circle.id);
+      // Persist the module selection made at founding (the rest stay off).
+      const selected = selectedModules[o.url] ?? new Set<string>(DEFAULT_SPACE_MODULES);
+      await c.client(o.url).setSpaceModules(token, circle.id, SPACE_MODULES.map((m) => ({ module: m.key, enabled: selected.has(m.key) })));
       // Let the device learn the new community and its membership credential, so it
       // shows up as a Space (a panel) rather than only as a conversation.
       await c.engine().syncCredentials(o.url).catch(() => {});
@@ -282,6 +297,19 @@ export default function Lobby() {
                 value={newNames[o.url] ?? ''}
                 onChangeText={(v) => setNewNames((m) => ({ ...m, [o.url]: v }))}
               />
+              <Body muted style={{ fontSize: 13, marginTop: 4 }}>
+                Modules this Space starts with (others stay off until an admin turns them on):
+              </Body>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 4 }}>
+                {SPACE_MODULES.map((m) => (
+                  <Checkbox
+                    key={m.key}
+                    label={m.label}
+                    checked={selectFor(o.url).has(m.key)}
+                    onChange={(v) => toggleModule(o.url, m.key, v)}
+                  />
+                ))}
+              </View>
               <Button
                 label={`Found in ${o.orgName}`}
                 kind="secondary"

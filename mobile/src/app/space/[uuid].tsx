@@ -18,22 +18,26 @@ import { inDeviceShell } from '../../device-bridge';
 import { orgParam } from '../../session';
 
 /** label, path on the instance, and whether the section has its own Space scope. */
-const SECTIONS: Array<[string, string, boolean]> = [
-  ['Purpose', 'purpose', false],
-  ['Chat', 'chats', false],
-  ['Meetings', 'meetings', true],
-  ['Decisions', 'decisions', true],
-  ['Quick votes', 'votes', true],
-  ['Tensions', 'tensions', true],
-  ['Agreements', 'agreements', true],
-  ['Teams & projects', 'groups', false],
-  ['Roles', 'roles', true],
-  ['Members', 'members', false],
-  ['Rules', 'rules', true],
-  ['Metrics', 'metrics', true],
-  ['Skills', 'skills', true],
-  ['Assets', 'assets', true],
-];
+const SECTIONS: Record<'Productivity' | 'Governance', Array<[string, string, boolean]>> = {
+  Productivity: [
+    ['Members', 'members', false],
+    ['Skills', 'skills', true],
+    ['Teams & projects', 'groups', false],
+    ['Chat', 'chats', false],
+    ['Meetings', 'meetings', true],
+    ['Quick votes', 'votes', true],
+    ['Metrics', 'metrics', true],
+    ['Assets', 'assets', true],
+  ],
+  Governance: [
+    ['Purpose', 'purpose', false],
+    ['Tensions', 'tensions', true],
+    ['Roles', 'roles', true],
+    ['Decisions', 'decisions', true],
+    ['Agreements', 'agreements', true],
+    ['Rules', 'rules', true],
+  ],
+};
 
 export default function SpaceScreen() {
   const t = useTheme();
@@ -348,18 +352,23 @@ export default function SpaceScreen() {
           <Body muted>
             Everything a Space does lives here, on {host}. The sections a Space owns open on the Space's own scope.
           </Body>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-            {SECTIONS.filter(([, path]) => modules === null || modules.has(path as SpaceModule)).map(([label, path, scoped]) => (
-              <Button
-                key={path}
-                label={label}
-                kind="secondary"
-                onPress={() => router.push(
-                  (base + '/' + path + (scoped && circle ? `?circleId=${encodeURIComponent(circle)}` : '')) as never,
-                )}
-              />
-            ))}
-          </View>
+          {(Object.keys(SECTIONS) as Array<'Productivity' | 'Governance'>).map((group) => (
+            <View key={group} style={{ marginTop: 8 }}>
+              <SectionTitle>{group}</SectionTitle>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                {SECTIONS[group].filter(([, path]) => modules === null || modules.has(path as SpaceModule)).map(([label, path, scoped]) => (
+                  <Button
+                    key={path}
+                    label={label}
+                    kind="secondary"
+                    onPress={() => router.push(
+                      (base + '/' + path + (scoped && circle ? `?circleId=${encodeURIComponent(circle)}` : '')) as never,
+                    )}
+                  />
+                ))}
+              </View>
+            </View>
+          ))}
           {circle ? (
             <Button
               label="This Space on the server"
