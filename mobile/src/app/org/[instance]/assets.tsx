@@ -1,6 +1,6 @@
 /** A Space's assets (D-34): documents and other artifacts, reference or pinned. */
 import { useState } from 'react';
-import { Text } from 'react-native';
+import { Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useLoad } from '../../../use-load';
 import { Body, Button, Card, ErrorText, Field, Screen, SectionTitle, useTheme } from '../../../ui';
@@ -16,6 +16,9 @@ export default function Assets() {
   const [name, setName] = useState('');
   const [ref, setRef] = useState('');
   const [digest, setDigest] = useState('');
+  const [openV, setOpenV] = useState<string | null>(null);
+  const [vRef, setVRef] = useState('');
+  const [vDigest, setVDigest] = useState('');
 
   const add = () => act((s, tok) => {
     const d = digest.trim();
@@ -25,6 +28,14 @@ export default function Assets() {
       ...(d ? { contentDigest: d } : {}),
     });
   }).then((ok) => { if (ok) { setName(''); setRef(''); setDigest(''); } return ok; });
+
+  const newVersion = (assetId: string) => act((s, tok) => {
+    const d = vDigest.trim();
+    const r = vRef.trim();
+    return s.api.addSpaceAssetVersion(tok, circleId!, assetId, {
+      ...(r ? { contentRef: r } : {}), ...(d ? { contentDigest: d } : {}),
+    });
+  }).then((ok) => { if (ok) { setOpenV(null); setVRef(''); setVDigest(''); } return ok; });
 
   return (
     <Screen title="Assets" onBack={() => router.back()}>
@@ -41,6 +52,18 @@ export default function Assets() {
           <Text style={{ color: t.fg, fontSize: 16, fontWeight: '600' }}>{a.name}</Text>
           <Text style={{ color: t.muted, fontSize: 12 }} selectable>{a.kind} · {a.contentRef}</Text>
           <Text style={{ color: t.muted, fontSize: 12 }}>version {a.version} · {a.binding === 'pinned' ? 'pinned to a digest' : 'a live reference'}{a.mime ? ` · ${a.mime}` : ''}</Text>
+          {openV === a.id ? (
+            <View style={{ marginTop: 8 }}>
+              <Field label="New location (a link or file path)" value={vRef} onChangeText={setVRef} autoCapitalize="none" autoCorrect={false} />
+              <Field label="…or a new content digest (pins the new version)" value={vDigest} onChangeText={setVDigest} autoCapitalize="none" autoCorrect={false} placeholder="sha256:…" />
+              <View style={{ flexDirection: 'row', gap: 12 }}>
+                <View style={{ flex: 1 }}><Button label="Record version" onPress={() => newVersion(a.id)} disabled={!vRef.trim() && !vDigest.trim()} /></View>
+                <View style={{ flex: 1 }}><Button label="Cancel" kind="secondary" onPress={() => { setOpenV(null); setVRef(''); setVDigest(''); }} /></View>
+              </View>
+            </View>
+          ) : (
+            <Button label="New version" kind="link" onPress={() => setOpenV(a.id)} />
+          )}
         </Card>
       ))}
     </Screen>

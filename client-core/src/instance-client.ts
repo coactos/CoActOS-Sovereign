@@ -39,6 +39,7 @@ export interface InstanceInfo {
 
 export interface Me {
   did: string;
+  identityUuid: string;
   displayName: string;
   isOrgAdmin: boolean;
   joinedAt: string;

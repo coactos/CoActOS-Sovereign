@@ -269,7 +269,7 @@ export class MemberService {
     const org = await this.#org();
     const joined = (await this.deps.db.query('SELECT joined_at FROM app.members WHERE identity_uuid = $1', [m.identityUuid])).rows[0];
     return {
-      did: m.did, displayName: m.displayName, isOrgAdmin: m.isOrgAdmin, joinedAt: joined.joined_at,
+      identityUuid: m.identityUuid, did: m.did, displayName: m.displayName, isOrgAdmin: m.isOrgAdmin, joinedAt: joined.joined_at,
       org: { name: org.org_name, vtnDid: org.vtn_did, domain: org.domain },
       signedInWith: m.deviceId ? 'linked-browser' : m.hasContext ? 'coactos-key' : 'vta-key',
       /** What the governance rules let this member do at organization level. */
