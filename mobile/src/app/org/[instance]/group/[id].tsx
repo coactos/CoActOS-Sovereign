@@ -57,7 +57,7 @@ export default function Group() {
         <Card>
           <Text style={{ color: t.fg, fontWeight: '600' }}>Formal group</Text>
           <Text style={{ color: t.muted, fontSize: 13, marginTop: 2 }}>
-            Its own verified community since {new Date(circle.formalizedAt!).toLocaleDateString()}. Members hold a membership credential from it.
+            Its own verified community since {new Date(circle.formalizedAt!).toLocaleDateString()}. Every member holds their membership from it.
           </Text>
           <Text style={{ color: t.muted, fontSize: 12, marginTop: 6 }} selectable>{shortDid(circle.vtcDid!)}</Text>
         </Card>
@@ -136,7 +136,7 @@ export default function Group() {
         <Card>
           <Text style={{ color: t.fg, fontWeight: '600' }}>Make this group formal</Text>
           <Body muted style={{ marginTop: 4 }}>
-            It becomes its own verified community within the organization, and every member receives a membership credential
+            It becomes its own verified community within the organization, and every member receives their membership
             from it. You sign this with your identity; it can’t be undone.
           </Body>
           {IS_WEB

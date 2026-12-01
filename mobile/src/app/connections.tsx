@@ -83,7 +83,7 @@ export default function Connections() {
       <SectionTitle>Connect in person</SectionTitle>
       <Body muted>
         The way two people become connections is to meet and scan each other's code. Your code proves who you are; theirs
-        proves who they are — the meeting is what makes it a connection you can trust (a VRC).
+        proves who they are — the meeting is what makes it a connection you can trust.
       </Body>
 
       {qr ? (
@@ -109,7 +109,7 @@ export default function Connections() {
       <SectionTitle>Your connections</SectionTitle>
       {peers.length === 0 && spacePeers.length === 0 ? <Body muted>No connections yet — meet someone and exchange codes.</Body> : null}
 
-      {peers.length > 0 ? <Body muted style={{ fontWeight: '600', marginBottom: 4 }}>Verified in person (VRC)</Body> : null}
+      {peers.length > 0 ? <Body muted style={{ fontWeight: '600', marginBottom: 4 }}>Met in person</Body> : null}
       {peers.map((p) => (
         <Card key={p.remoteDid}>
           <Text style={{ color: t.fg, fontSize: 16, fontWeight: '600' }}>{p.remoteName ?? shortDid(p.remoteDid)}</Text>
@@ -130,15 +130,15 @@ export default function Connections() {
           <Text style={{ color: t.muted, fontSize: 12 }}>shares {p.spaceName} with you</Text>
           <Text style={{ color: t.muted, fontSize: 11, marginTop: 2 }} selectable>{shortDid(p.did)}</Text>
           <Body muted style={{ fontSize: 12, marginTop: 6, marginBottom: 0 }}>
-            This is not a VRC yet: you trust them through the Space. Meet in person and exchange codes to make it a
-            direct connection.
+            Not yet met in person: you know them through the Space. Meet and exchange codes to make it a direct
+            connection.
           </Body>
         </Card>
       ))}
 
       <Body muted style={{ marginTop: 12, fontSize: 13 }}>
-        A connection made in person is a VRC — a verifiable credential both of you hold. A Space-scoped connection is the
-        Space's own verification of a member, and counts until you meet face to face.
+        A connection made in person is the strongest kind — you have met and exchanged codes. A connection through a
+        Space is the Space's own vouching for a member, and counts until you meet face to face.
       </Body>
     </TabScreen>
   );

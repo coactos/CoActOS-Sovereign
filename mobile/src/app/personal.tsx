@@ -121,7 +121,7 @@ export default function Personal() {
       <SectionTitle>Your assets</SectionTitle>
       {assets.length === 0 ? <Body muted>Nothing here yet.</Body> : null}
       {assets.length > 0
-        ? <Field label="Share with (a connection's DID)" value={shareTo} onChangeText={setShareTo} autoCapitalize="none" autoCorrect={false} placeholder="did:scid:vh:1:…" />
+        ? <Field label="Share with (a connection's identity address)" value={shareTo} onChangeText={setShareTo} autoCapitalize="none" autoCorrect={false} placeholder="did:…" />
         : null}
       {assets.map((a) => (
         <Card key={a.uuid}>

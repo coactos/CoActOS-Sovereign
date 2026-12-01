@@ -158,7 +158,7 @@ export default function Shell() {
       <Screen title={`Unlock with ${bio.label}?`}>
         <Body>
           You are unlocked. Turn on one-touch unlock so the next launch does not ask for your passphrase? It is kept in
-          this device’s secure storage (Keychain / Keystore) and released only by your biometrics — and typing it stays
+          this device’s secure storage and released only by your biometrics — and typing it stays
           available, so changing your biometrics can never lock you out of your identity.
         </Body>
         <ErrorText error={error} />
@@ -175,7 +175,7 @@ export default function Shell() {
   if (!identity) {
     return (
       <Screen title="Set up your identity">
-        <Body muted>Pick a name and a passphrase. These create your VTA in the embedded agent on this device — not on any server.</Body>
+        <Body muted>Pick a name and a passphrase. These create your identity on this device — not on any server.</Body>
         <Field label="Your name" value={name} onChangeText={setName} autoCapitalize="words" maxLength={80} />
         <Field label="Passphrase" value={passphrase} onChangeText={setPassphrase} secureTextEntry autoCapitalize="none" autoCorrect={false} />
         <ErrorText error={error} />

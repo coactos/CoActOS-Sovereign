@@ -134,6 +134,18 @@ const on = (op, fn) => channel.on(op, (...args) => {
   });
 });
 
+// Correlated (request/response) wrappers for the trust queries the app drives over `request()`.
+// `oobi`, `relationshipsList`/`Connect`/`Get`, `communitiesList` and the credential-invitation
+// ops exist above only as the legacy uncorrelated `channel.on` handlers, whose replies carry no
+// `id` and are therefore dropped by the WebView — so re-register them in the correlated envelope.
+on('oobi', (s) => s.relationships.oobi());
+on('relationshipsList', (s) => s.relationships.list());
+on('relationshipsGet', (s, p) => s.relationships.get(String(p.peerDid ?? '')));
+on('relationshipsConnect', (s, p) => s.relationships.connect(String(p.oobi ?? '')));
+on('communitiesList', (s) => s.communities.list());
+on('credentialInvitations', (s) => s.credentials.invitations());
+on('credentialAcceptInvitation', (s, p) => s.credentials.acceptInvitation(String(p.uuid ?? '')));
+
 on('identityCurrent', (s) => s.identity.current());
 on('identitySign', (s, p) => s.identity.sign(String(p.message ?? '')));
 on('identityList', (s) => s.identity.list());

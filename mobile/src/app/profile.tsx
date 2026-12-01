@@ -154,9 +154,9 @@ export default function Profile() {
 
       <SectionTitle>Agent names</SectionTitle>
       <Body muted style={{ fontSize: 13 }}>
-        An agent name is registered on your organization's utility server — it lets people find you at a name instead of
-        a DID, and you can revoke it at any time. Profiles and claims stay under your control and are only disclosed when
-        you choose.
+        An agent name is registered with your organization — it lets people find you by name instead of a long address,
+        and you can revoke it at any time. Profiles and claims stay under your control and are only disclosed when you
+        choose.
       </Body>
       {names.length === 0 ? <Body muted>No names registered.</Body> : null}
       {names.map((n) => (
@@ -177,7 +177,7 @@ export default function Profile() {
         </>
       ) : (
         <Body muted style={{ fontSize: 13 }}>
-          Connect to an organization first — that is the server that would hold your name.
+          Connect to an organization first — that is where your name is held.
         </Body>
       )}
       {pending ? <Body muted>A profile change is still syncing to the server.</Body> : null}

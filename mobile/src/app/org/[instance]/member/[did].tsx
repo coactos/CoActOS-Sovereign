@@ -41,8 +41,8 @@ export default function MemberProfile() {
       {member && member.did !== me?.did ? (
         <Card>
           <Body muted>
-            To connect with someone — so you each hold a relationship credential (a VRC) — use Connections on this
-            device. Connections are standard stack relationships, not something this organization brokers.
+            To connect with someone in person — meet and exchange codes — use Connections on this
+            device. Connections are between the two of you; this organization does not broker them.
           </Body>
           <Button label="Open Connections" kind="secondary" onPress={() => router.push('/connections')} />
         </Card>

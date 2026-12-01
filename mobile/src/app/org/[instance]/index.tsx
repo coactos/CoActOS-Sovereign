@@ -97,7 +97,7 @@ export default function OrgHome() {
       ) : null}
       {credentials ? (
         <Body muted style={{ fontSize: 13 }}>
-          {credentials.held} membership credential{credentials.held === 1 ? '' : 's'} from this organization kept with your identity on this phone
+          {credentials.held} membership{credentials.held === 1 ? '' : 's'} from this organization kept with your identity on this phone
           {credentials.revoked ? ` (${credentials.revoked} revoked)` : ''}.
         </Body>
       ) : null}

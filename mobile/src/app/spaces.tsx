@@ -132,7 +132,7 @@ export default function Lobby() {
     setBusy(true); setError(null); setMessage(null);
     try {
       await spaces.accept(inv.uuid);
-      setMessage('Joined — your membership credential (VMC) was issued.');
+      setMessage('Joined — you are now a member.');
       reload();
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   };
@@ -205,7 +205,7 @@ export default function Lobby() {
         const { shellClient } = await import('../shell-client');
         const out = await shellClient().engine().endorsePetition(srv.instance, row.id);
         setMessage(out.admitted
-          ? `That was the last endorsement the Space needed, so it admitted ${row.name} — with its membership credential.`
+          ? `That was the last endorsement the Space needed, so it admitted ${row.name}.`
           : `${out.endorsements.length} of ${out.threshold} endorsements so far. The Space's own rule sets that number.`);
         reload();
         return;
@@ -245,10 +245,7 @@ export default function Lobby() {
       const { circle } = await c.client(o.url).createCircle(token, { name, kind: 'team' });
       await c.engine().formalizeGroup(o.url, circle.id);
       setNewNames((m) => ({ ...m, [o.url]: '' }));
-      setMessage(
-        `Space founded — “${name}” is now a VTC inside ${o.orgName}`
-        + `${o.vtnDid ? ` (VTN ${shortDid(o.vtnDid)})` : ''}, and its members hold their own membership credentials.`,
-      );
+      setMessage(`Space founded — “${name}” is now part of ${o.orgName}.`);
       await loadOrgs();
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   };
@@ -265,16 +262,13 @@ export default function Lobby() {
       />
       {orgs.length === 0 ? (
         <Body muted style={{ fontSize: 12 }}>
-          A Space is a VTC inside an organization (a VTN). Connect to a CoActOS server first (Profile → Connect to an
-          organization) to found one.
+          A Space lives in an organization, which needs a CoActOS server. Connect to one first (Profile → Connect to an
+          organization) to found a Space.
         </Body>
       ) : null}
       {found ? (
         <Card>
-          <Body muted>
-            Founding a Space creates the group on one of your organizations' servers and makes it a VTC inside that
-            organization's VTN.
-          </Body>
+          <Body muted>Founding a Space creates it on one of your organizations' servers.</Body>
           {orgs.map((o) => (
             <View key={o.url} style={{ marginTop: 10 }}>
               <Text style={{ color: t.fg, fontWeight: '600' }}>{o.orgName}</Text>
@@ -300,7 +294,7 @@ export default function Lobby() {
       {invites.map((inv) => (
         <Card key={inv.uuid}>
           <Text style={{ color: t.fg, fontSize: 16, fontWeight: '600' }}>{inv.communityName ?? 'A Space'}</Text>
-          <Body muted>Accepting issues your membership credential and joins you to this Space.</Body>
+          <Body muted>Accepting joins you to this Space.</Body>
           <View style={{ flexDirection: 'row', gap: 16, marginTop: 8 }}>
             <Button label="Accept" kind="secondary" onPress={() => accept(inv)} busy={busy} />
             <Button label="Decline" kind="link" onPress={() => decline(inv)} />
@@ -352,7 +346,7 @@ export default function Lobby() {
           </View>
           {inviteTarget?.uuid === s.uuid ? (
             <View style={{ marginTop: 8 }}>
-              <Body muted>A connection (a VRC) is the strongest basis for an invite; a name- or DID-level invite follows the Space's inviter rules.</Body>
+              <Body muted>Inviting someone you already know personally is strongest; a name- or address-level invite follows the Space's inviter rules.</Body>
               <Body muted>People you are connected to:</Body>
               {peers.length === 0
                 ? <Body muted>None yet — connect with someone first (Connections).</Body>
@@ -361,7 +355,7 @@ export default function Lobby() {
                 ))}
               <Field label="…or by agent name" value={inviteName} onChangeText={setInviteName} autoCapitalize="none" autoCorrect={false} placeholder="ada@riverside" />
               <Button label="Invite by name" kind="secondary" onPress={() => inviteByName(s)} busy={busy} disabled={!inviteName.trim()} />
-              <Field label="…or by VTA DID" value={inviteDid} onChangeText={setInviteDid} autoCapitalize="none" autoCorrect={false} placeholder="did:scid:vh:1:…" />
+              <Field label="…or by identity address" value={inviteDid} onChangeText={setInviteDid} autoCapitalize="none" autoCorrect={false} placeholder="did:…" />
               <Button label="Invite by DID" kind="secondary" onPress={() => inviteByDid(s)} busy={busy} disabled={!inviteDid.trim()} />
             </View>
           ) : null}
@@ -399,17 +393,16 @@ export default function Lobby() {
       {showOrgs ? (
         <Card>
           <Body muted style={{ fontSize: 13, marginBottom: 8 }}>
-            Spaces belong to organizations: a Space founded through an organization's server is a VTC inside that
-            organization's VTN. Below are the organizations this device is signed into, and the formal spaces (VTCs) each
-            holds — the spaces you belong to appear under "Your Spaces" above, and "New Space" founds another.
+            Spaces belong to organizations. Below are the organizations this device is signed into and the Spaces each
+            holds — the Spaces you belong to appear under "Your Spaces" above, and "New Space" founds another.
           </Body>
           {orgs.map((o) => (
             <View key={o.url} style={{ marginTop: 10 }}>
               <Text style={{ color: t.fg }}>{o.orgName}</Text>
-              <Text style={{ color: t.muted, fontSize: 11 }} selectable>{o.vtnDid ? `VTN ${shortDid(o.vtnDid)}` : 'organization'}</Text>
+              <Text style={{ color: t.muted, fontSize: 11 }}>organization</Text>
               {(orgSpaces[o.url] ?? []).filter((c) => !twins.matched.has(c.id)).map((c) => (
                 <Text key={c.id} style={{ color: t.muted, fontSize: 12 }}>
-                  · {c.name}{c.vtcDid ? ` (${shortDid(c.vtcDid)})` : ''}
+                  · {c.name}
                 </Text>
               ))}
             </View>
@@ -418,11 +411,11 @@ export default function Lobby() {
       ) : null}
 
       <Body muted style={{ marginTop: 12, fontSize: 13 }}>
-        A Space is a group with its own governance, and it always belongs to an organization: founded through an
-        organization's server, it is a VTC inside that organization's VTN. A member invites people: someone they hold
-        a connection (VRC) with, or someone known by agent name or DID — those invites follow the Space's inviter
-        rules. A Space that exposes a public Join capability also takes petitions: a join request is not an invitation,
-        and the Space's own governance decides it. Accepting an invitation issues the membership.
+        A Space is a group with its own rules, and it always belongs to an organization: founded through an
+        organization's server, it lives in that organization. A member invites people: someone they know personally, or
+        someone known by name or address — those invites follow the Space's inviter rules. A Space open to join requests
+        also takes petitions: asking to join is not an invitation, and the Space's own rules decide it. Accepting an
+        invitation makes you a member.
       </Body>
     </TabScreen>
   );

@@ -45,6 +45,25 @@ test('every host method the screens call is implemented by the shell host', () =
   );
 });
 
+test('the connection/space queries reply through the correlated (id-matched) bridge', () => {
+  // These were registered only as legacy `channel.on` handlers whose replies carry no `id`,
+  // so the WebView dropped them and the calls hung (the missing-connection-QR bug). A handler
+  // registered via the request/response helper (`on`/`von`/`aon`, not `channel.on`) is what
+  // actually resolves a `request('…')` — pin that here.
+  const correlated = ['index.js', 'vta.js', 'app.js'].flatMap((file) => [
+    ...names(read(path.join(AGENT, file)), /(?:von|aon|(?<![a-zA-Z.])on)\(\s*'([^']+)'/g),
+  ]);
+  const required = new Set([
+    'oobi', 'relationshipsList', 'relationshipsConnect', 'relationshipsGet',
+    'communitiesList', 'credentialInvitations', 'credentialAcceptInvitation',
+  ]);
+  assert.deepEqual(
+    [...required].filter((op) => !correlated.includes(op)),
+    [],
+    'a trust query is only registered uncorrelated — it would hang on the device',
+  );
+});
+
 test('every op the shell host sends has a handler in the embedded agent', () => {
   const sent = names(read(path.join(SRC, 'shell-host.ts')), /request[^(]*\(\s*'([^']+)'/g);
   const handled = new Set(
