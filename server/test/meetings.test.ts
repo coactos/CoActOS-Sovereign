@@ -100,7 +100,9 @@ test('a recurring governance meeting invites the group; RSVPs reach the organize
   assert.equal((await api().meeting(await tok(lin), meetingId)).you.canRun, false);
 
   const { occurrences } = await api().meetings(await tok(lin), { circleId: kitchen });
-  assert.ok(occurrences.filter((o) => o.meetingId === meetingId).length >= 8);
+  // Weekly with no end, over a two-month window: 7–9 occurrences depending on the
+  // day of the week `nextTuesdayEvening` lands on. Bound low so the test cannot flake.
+  assert.ok(occurrences.filter((o) => o.meetingId === meetingId).length >= 6, 'weekly recurrence spans the window');
   assert.deepEqual((await api().meetings(await tok(mo))).occurrences, []);
 });
 

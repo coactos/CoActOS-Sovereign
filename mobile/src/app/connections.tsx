@@ -10,7 +10,7 @@
 import { useCallback, useState } from 'react';
 import { Text, View } from 'react-native';
 import { useFocusEffect } from 'expo-router';
-import { IS_WEB } from '../session';
+import { browserClient, IS_WEB } from '../session';
 import { SvgXml } from 'react-native-svg';
 import QRCode from 'qrcode';
 import { Body, Button, Card, ErrorText, Field, SectionTitle, shortDid, useTheme } from '../ui';
@@ -77,17 +77,8 @@ export default function Connections() {
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   };
 
-  // P2: the browser will see the same connections once they are mirrored to the server.
-  if (IS_WEB) {
-    return (
-      <TabScreen active="connections" title="Connections">
-        <Body muted>
-          Your connections live on your phone right now. They are coming to the web next — mirrored to your instance — so
-          you can see them here and use them in chat, votes, meetings and the rest.
-        </Body>
-      </TabScreen>
-    );
-  }
+  // P2: a linked browser reads the connections mirrored on its instance.
+  if (IS_WEB) return <WebConnections />;
 
   const disconnect = async (p: Relationship) => {
     setError(null);
@@ -160,6 +151,32 @@ export default function Connections() {
         A connection made in person is the strongest kind — you have met and exchanged codes. A connection through a
         Space is the Space's own vouching for a member, and counts until you meet face to face.
       </Body>
+    </TabScreen>
+  );
+}
+
+function WebConnections() {
+  const t = useTheme();
+  const [rows, setRows] = useState<Array<{ peerDid: string; peerName: string; status: string }> | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useFocusEffect(useCallback(() => {
+    void (async () => {
+      try { const c = await browserClient(); setRows((await c.api.myRelationships(await c.accessToken())).relationships); }
+      catch (e) { setError((e as Error).message); }
+    })();
+  }, []));
+  return (
+    <TabScreen active="connections" title="Connections">
+      <ErrorText error={error} />
+      {rows === null ? <Body muted>Loading…</Body> : rows.length === 0 ? <Body muted>No connections yet. Meet someone on your phone and they will show here.</Body> : null}
+      {rows?.map((r) => (
+        <Card key={r.peerDid}>
+          <Text style={{ color: t.fg, fontSize: 16, fontWeight: '600' }}>{r.peerName || shortDid(r.peerDid)}</Text>
+          <Text style={{ color: t.muted, fontSize: 12 }}>{r.status}</Text>
+          <Text style={{ color: t.muted, fontSize: 11, marginTop: 2 }} selectable>{shortDid(r.peerDid)}</Text>
+        </Card>
+      ))}
+      <Body muted style={{ marginTop: 12, fontSize: 13 }}>Connections are made in person on your phone; they are mirrored here so you can use them across the app.</Body>
     </TabScreen>
   );
 }

@@ -35,6 +35,7 @@ import { AiService } from './ai/ai-service.js';
 import { DecisionAssistant } from './ai/decision-assistant.js';
 import { ConversationService } from './ai/conversations.js';
 import { RelationshipService } from './relationships/relationship-service.js';
+import { PersonalSpaceService } from './personal/personal-space-service.js';
 import { AuditLog } from './audit/audit-log.js';
 import { IdentityError, storedLog } from './identity/member-identity.js';
 import { RateLimiter } from './rate-limit.js';
@@ -140,6 +141,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   decisions.setFinalizeGuard((m, id) => assistant.finalizeGuard(m, id));
   const conversations = new ConversationService({ db: deps.db, ai, governance, purpose });
   const relationships = new RelationshipService({ db: deps.db, trust: deps.trust.ds, notifications, domain: deps.domain, publicUrl: deps.publicUrl });
+  const personalAssets = new PersonalSpaceService({ db: deps.db });
   const audit = new AuditLog({ db: deps.db });
   // A community's rules live on the stack (catalog + bindings); this reads and sets them.
   const policy = new PolicyService({ db: deps.db, trust: deps.trust, governance });
@@ -550,6 +552,12 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.post<Id & Body>(`${API}/relationships/:id/vrc`, auth, async (req) => relationships.uploadVrc(req.member!, req.params.id, req.body ?? {}));
   app.post<Id>(`${API}/relationships/:id/received`, auth, async (req) => relationships.received(req.member!, req.params.id));
   app.post<Id>(`${API}/relationships/:id/decline`, auth, async (req) => relationships.decline(req.member!, req.params.id));
+  // A member's mirrored connections and Personal Space (P2/P3), read/written by the device,
+  // read by a linked browser.
+  app.get(`${API}/me/relationships`, { preHandler: requireMember }, async (req) => relationships.listMine(req.member!));
+  app.put<{ Body: { relationships?: unknown } }>(`${API}/me/relationships`, { preHandler: requireMember }, async (req) => relationships.replaceMine(req.member!, req.body ?? {}));
+  app.get(`${API}/me/assets`, { preHandler: requireMember }, async (req) => personalAssets.list(req.member!));
+  app.put<{ Body: { assets?: unknown } }>(`${API}/me/assets`, { preHandler: requireMember }, async (req) => personalAssets.replace(req.member!, req.body ?? {}));
 
   // ── meetings ────────────────────────────────────────────────────────────
   type Range = { Querystring: { circleId?: string; org?: string; from?: string; to?: string } };

@@ -336,6 +336,14 @@ export interface SpaceAsset {
   attested: boolean; createdAt: string; updatedAt: string;
 }
 
+/** A member's Personal Space asset, mirrored to the server (P3). */
+export interface PersonalAsset {
+  id: string; kind: 'file' | 'external' | 'native'; name: string;
+  contentRef: string; contentDigest: string | null; mime: string | null;
+  binding: 'reference' | 'pinned'; status: 'active' | 'archived' | 'deleted'; version: number;
+  createdAt: string; updatedAt: string;
+}
+
 // ── purpose, metrics, AI ───────────────────────────────────────────────────
 
 export interface PurposeValue { name: string; description: string }
@@ -1129,6 +1137,21 @@ export class InstanceClient {
   }
   addSpaceAssetVersion(token: string, circleId: string, assetId: string, body: { contentRef?: string; contentDigest?: string | null; note?: string }) {
     return this.#call<{ assets: SpaceAsset[] }>('POST', `/api/v1/circles/${encodeURIComponent(circleId)}/assets/${encodeURIComponent(assetId)}/versions`, { token, body });
+  }
+
+  // ── a member's mirrored Connections + Personal Space (P2/P3) ───────────
+
+  myRelationships(token: string) {
+    return this.#call<{ relationships: Array<{ peerDid: string; peerName: string; status: string }> }>('GET', '/api/v1/me/relationships', { token });
+  }
+  setMyRelationships(token: string, relationships: Array<{ peerDid: string; peerName?: string; status?: string }>) {
+    return this.#call<{ relationships: Array<{ peerDid: string; peerName: string; status: string }> }>('PUT', '/api/v1/me/relationships', { token, body: { relationships } });
+  }
+  myAssets(token: string) {
+    return this.#call<{ assets: PersonalAsset[] }>('GET', '/api/v1/me/assets', { token });
+  }
+  setMyAssets(token: string, assets: Array<{ id: string; kind?: string; name: string; contentRef: string; contentDigest?: string | null; mime?: string | null; binding?: 'reference' | 'pinned'; status?: string; version?: number }>) {
+    return this.#call<{ assets: PersonalAsset[] }>('PUT', '/api/v1/me/assets', { token, body: { assets } });
   }
 
   // ── notifications ───────────────────────────────────────────────────────

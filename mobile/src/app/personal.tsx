@@ -4,6 +4,7 @@ import { Text, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { Body, Button, Card, ErrorText, Field, Screen, SectionTitle, useTheme } from '../ui';
 import { personalSpace, type Asset, type AssetVersion } from '../personal-space';
+import { browserClient, IS_WEB } from '../session';
 
 export default function Personal() {
   const t = useTheme();
@@ -24,11 +25,15 @@ export default function Personal() {
 
   const reload = useCallback(() => {
     void (async () => {
+      if (IS_WEB) return; // P3: a linked browser reads the mirror instead
       try { setAssets(await personalSpace.listAssets()); setSummary(await personalSpace.summary()); }
       catch (e) { setError((e as Error).message); }
     })();
   }, []);
   useFocusEffect(reload);
+
+  // P3: a linked browser reads the assets mirrored on its instance.
+  if (IS_WEB) return <WebPersonal />;
 
   const add = async () => {
     setBusy(true); setError(null); setMessage(null);
@@ -156,6 +161,33 @@ export default function Personal() {
               </Body>
             </View>
           ) : null}
+        </Card>
+      ))}
+    </Screen>
+  );
+}
+
+function WebPersonal() {
+  const t = useTheme();
+  const router = useRouter();
+  const [assets, setAssets] = useState<Array<{ id: string; kind: string; name: string; contentRef: string; contentDigest: string | null; binding: string; version: number }> | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useFocusEffect(useCallback(() => {
+    void (async () => {
+      try { const c = await browserClient(); setAssets((await c.api.myAssets(await c.accessToken())).assets); }
+      catch (e) { setError((e as Error).message); }
+    })();
+  }, []));
+  return (
+    <Screen title="PersonalSpace" onBack={() => router.replace('/spaces')}>
+      <ErrorText error={error} />
+      <Body muted>Your personal assets, mirrored from your phone so you can see them anywhere.</Body>
+      {assets === null ? <Body muted>Loading…</Body> : assets.length === 0 ? <Body muted>Nothing here yet.</Body> : null}
+      {assets?.map((a) => (
+        <Card key={a.id}>
+          <Text style={{ color: t.fg, fontSize: 16, fontWeight: '600' }}>{a.name}</Text>
+          <Text style={{ color: t.muted, fontSize: 12 }} selectable>{a.kind} · {a.contentRef}</Text>
+          <Text style={{ color: t.muted, fontSize: 12 }}>version {a.version} · {a.binding === 'pinned' ? 'pinned to a digest' : 'a live reference'}{a.contentDigest ? ` · ${a.contentDigest.slice(0, 24)}…` : ''}</Text>
         </Card>
       ))}
     </Screen>

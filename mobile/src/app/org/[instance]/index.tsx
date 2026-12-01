@@ -37,6 +37,18 @@ export default function OrgHome() {
   useEffect(() => {
     if (IS_WEB || !session) return;
     void getDevice().then((d) => d.client.syncCredentials(session.instance)).then(setCredentials).catch(() => {});
+    // Mirror this device's relationships + Personal Space to the instance (P2/P3) so a
+    // linked browser can see and use them.
+    void (async () => {
+      try {
+        const token = await session.token();
+        const [{ connections }, { personalSpace }] = await Promise.all([import('../../../connections'), import('../../../personal-space')]);
+        await Promise.all([
+          session.api.setMyRelationships(token, (await connections.list()).map((r) => ({ peerDid: r.remoteDid, peerName: r.remoteName ?? '', status: r.status }))),
+          session.api.setMyAssets(token, (await personalSpace.listAssets()).map((a) => ({ id: a.uuid, kind: a.kind, name: a.name, contentRef: a.contentRef, contentDigest: a.contentDigest, mime: a.mime, binding: a.binding, status: a.status, version: a.version }))),
+        ]);
+      } catch { /* the mirror is best-effort */ }
+    })();
   }, [session]);
 
   const saveName = async () => {

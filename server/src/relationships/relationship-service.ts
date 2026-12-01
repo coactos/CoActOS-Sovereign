@@ -37,6 +37,32 @@ export class RelationshipService {
     this.#publicUrl = deps.publicUrl;
   }
 
+  /** A member's mirrored relationships (P2) — what a linked browser sees. */
+  async listMine(m: AuthedMember) {
+    const rows = (await this.#db.query(
+      'SELECT peer_did, peer_name, status FROM app.member_relationships WHERE identity_uuid = $1 ORDER BY lower(peer_name)', [m.identityUuid],
+    )).rows;
+    return { relationships: rows.map((r) => ({ peerDid: r.peer_did, peerName: r.peer_name, status: r.status })) };
+  }
+
+  /** Replace the member's mirrored relationships with the list their device pushed. */
+  async replaceMine(m: AuthedMember, body: { relationships?: unknown }) {
+    const list = Array.isArray(body.relationships) ? body.relationships as Array<{ peerDid?: unknown; peerName?: unknown; status?: unknown }> : [];
+    await this.#db.query('DELETE FROM app.member_relationships WHERE identity_uuid = $1', [m.identityUuid]);
+    for (const r of list) {
+      const did = typeof r.peerDid === 'string' ? r.peerDid.trim() : '';
+      if (!did) continue;
+      const name = typeof r.peerName === 'string' ? r.peerName.slice(0, 200) : '';
+      const status = typeof r.status === 'string' ? r.status.slice(0, 40) : 'active';
+      await this.#db.query(
+        'INSERT INTO app.member_relationships (identity_uuid, peer_did, peer_name, status) VALUES ($1, $2, $3, $4)',
+        [m.identityUuid, did, name, status],
+      );
+    }
+    return this.listMine(m);
+  }
+
+
   /** Start: in person (a QR code for the other person to scan) or relayed to a member by DID. */
   async create(m: AuthedMember, body: { did?: unknown }) {
     const id = newId();

@@ -380,9 +380,6 @@ export default function Lobby() {
           ))}
         </Card>
       ) : null}
-      {IS_WEB ? (
-        <Body muted style={{ fontSize: 13 }}>Your Personal Space lives on your phone — it joins the web with the rest of your data.</Body>
-      ) : (
       <Card>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
           <View style={{ flexShrink: 1 }}>
@@ -400,7 +397,6 @@ export default function Lobby() {
           </Pressable>
         </View>
       </Card>
-      )}
       {mine.length === 0 ? <Body muted>You are not in any other Space yet.</Body> : null}
       {mine.map((s) => (
         <Card key={s.uuid}>
