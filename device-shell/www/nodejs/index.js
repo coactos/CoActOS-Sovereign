@@ -139,6 +139,15 @@ const on = (op, fn) => channel.on(op, (...args) => {
 // ops exist above only as the legacy uncorrelated `channel.on` handlers, whose replies carry no
 // `id` and are therefore dropped by the WebView — so re-register them in the correlated envelope.
 on('oobi', (s) => s.relationships.oobi());
+// The QR needs the *unsigned* introduction: the signed OOBI embeds an ML-DSA-65 signature
+// (several KB) that no single QR code can carry. Decode and re-encode without it — peers
+// accept the 4-item form, which is the same identity, just not yet signature-bound.
+on('oobiShort', async (s) => {
+  const { oobi } = await s.relationships.oobi();
+  const { decodeOobi, encodeOobi } = await import('@p2p-trust-stack/core/relationship/oobi.js');
+  const { mlDsa65Signature: _dropped, ...intro } = decodeOobi(oobi);
+  return { oobi: encodeOobi(intro) };
+});
 on('relationshipsList', (s) => s.relationships.list());
 on('relationshipsGet', (s, p) => s.relationships.get(String(p.peerDid ?? '')));
 on('relationshipsConnect', (s, p) => s.relationships.connect(String(p.oobi ?? '')));

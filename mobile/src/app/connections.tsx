@@ -38,7 +38,13 @@ export default function Connections() {
       try {
         const me = await profile.identity();
         const o = await connections.myOobi();
-        setQr(o.oobi ? await QRCode.toString(o.oobi, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' }) : null);
+        let code: string | null = null;
+        if (o.oobi) {
+          try {
+            code = await QRCode.toString(o.oobi, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' });
+          } catch { code = null; }
+        }
+        setQr(code);
         const list = await connections.list();
         setPeers(list);
         // People you share a Space with (but have not met in person): trusted through the Space.

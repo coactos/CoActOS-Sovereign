@@ -9,7 +9,8 @@
  */
 import { request } from './agent';
 
-/** Your OOBI — the shareable address of your identity on the trust fabric. */
+/** Your OOBI for a peer to scan — the short, unsigned introduction (an ML-DSA-65 signature
+ *  would put it over a QR code's limit). */
 export interface OobiResult { oobi: string; did?: string }
 
 /** A relationship as the API presents it. */
@@ -25,7 +26,7 @@ export interface Relationship {
 export interface ConnectResult { ok: true; message: string }
 
 export const connections = {
-  myOobi: () => request<OobiResult>('oobi', {}),
+  myOobi: () => request<OobiResult>('oobiShort', {}),
   list: () => request<Relationship[]>('relationshipsList', {}),
   get: (peerDid: string) => request<Relationship | null>('relationshipsGet', { peerDid }),
   connect: (oobi: string) => request<ConnectResult>('relationshipsConnect', { oobi }),

@@ -54,7 +54,7 @@ test('the connection/space queries reply through the correlated (id-matched) bri
     ...names(read(path.join(AGENT, file)), /(?:von|aon|(?<![a-zA-Z.])on)\(\s*'([^']+)'/g),
   ]);
   const required = new Set([
-    'oobi', 'relationshipsList', 'relationshipsConnect', 'relationshipsGet',
+    'oobi', 'oobiShort', 'relationshipsList', 'relationshipsConnect', 'relationshipsGet',
     'communitiesList', 'credentialInvitations', 'credentialAcceptInvitation',
   ]);
   assert.deepEqual(
