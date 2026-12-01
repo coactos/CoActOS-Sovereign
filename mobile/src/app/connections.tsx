@@ -10,6 +10,7 @@
 import { useCallback, useState } from 'react';
 import { Text, View } from 'react-native';
 import { useFocusEffect } from 'expo-router';
+import { IS_WEB } from '../session';
 import { SvgXml } from 'react-native-svg';
 import QRCode from 'qrcode';
 import { Body, Button, Card, ErrorText, Field, SectionTitle, shortDid, useTheme } from '../ui';
@@ -35,6 +36,7 @@ export default function Connections() {
 
   const reload = useCallback(() => {
     void (async () => {
+      if (IS_WEB) return; // P2: connections mirror to the server
       try {
         const me = await profile.identity();
         const o = await connections.myOobi();
@@ -74,6 +76,18 @@ export default function Connections() {
       setMessage(r.message); setPasted(''); setScanning(false); reload();
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   };
+
+  // P2: the browser will see the same connections once they are mirrored to the server.
+  if (IS_WEB) {
+    return (
+      <TabScreen active="connections" title="Connections">
+        <Body muted>
+          Your connections live on your phone right now. They are coming to the web next — mirrored to your instance — so
+          you can see them here and use them in chat, votes, meetings and the rest.
+        </Body>
+      </TabScreen>
+    );
+  }
 
   const disconnect = async (p: Relationship) => {
     setError(null);

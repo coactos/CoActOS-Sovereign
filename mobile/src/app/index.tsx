@@ -2,7 +2,7 @@
 import { useEffect } from 'react';
 import { ActivityIndicator, View } from 'react-native';
 import { useRouter } from 'expo-router';
-import { knownOrgs, orgParam } from '../session';
+import { knownOrgs } from '../session';
 import { inDeviceShell } from '../device-bridge';
 
 export default function Index() {
@@ -11,7 +11,7 @@ export default function Index() {
     (async () => {
       if (inDeviceShell()) { router.replace('/shell'); return; }
       const orgs = await knownOrgs();
-      router.replace(orgs.length ? `/org/${orgParam(orgs[0].url)}` : '/link');
+      router.replace(orgs.length ? '/spaces' : '/link');
     })().catch(() => router.replace('/link'));
   }, [router]);
   return <View style={{ flex: 1, justifyContent: 'center' }}><ActivityIndicator /></View>;

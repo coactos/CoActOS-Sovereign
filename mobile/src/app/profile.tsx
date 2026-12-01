@@ -8,6 +8,7 @@ import { TabScreen } from '../tabs';
 import { profile, type ProfileClaim, type ProfileRow, type RegisteredName } from '../profile';
 import { biometricSupport, enrolledAgent, forgetBiometric, type BiometricSupport } from '../biometric';
 import { instances } from '../shell-client';
+import { IS_WEB } from '../session';
 
 export default function Profile() {
   const t = useTheme();
@@ -33,6 +34,7 @@ export default function Profile() {
 
   const reload = useCallback(() => {
     void (async () => {
+      if (IS_WEB) return; // P3: profile mirrors to the server
       try {
         setMe(await profile.identity());
         setProfiles(await profile.listProfiles());
@@ -92,6 +94,17 @@ export default function Profile() {
     try { await profile.revokeName({ name: n.name, namespace: n.namespace }); reload(); }
     catch (e) { setError((e as Error).message); }
   };
+  // P3: the browser will show the same profile once it is mirrored to the server.
+  if (IS_WEB) {
+    return (
+      <TabScreen active="profile" title="Profile">
+        <Body muted>
+          Your profile comes to the web alongside your Connections and Personal Space — one app on any device.
+        </Body>
+      </TabScreen>
+    );
+  }
+
   const disableBio = async () => {
     setError(null);
     try { await forgetBiometric(); setEnrolled(null); }

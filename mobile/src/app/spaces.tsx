@@ -14,7 +14,7 @@ import { ArrowRightIcon } from '../icons';
 import { connections, type Relationship } from '../connections';
 import { profile } from '../profile';
 import { inDeviceShell } from '../device-bridge';
-import { orgParam } from '../session';
+import { browserClient, IS_WEB, orgParam, WEB_INSTANCE } from '../session';
 
 export default function Lobby() {
   const t = useTheme();
@@ -90,6 +90,21 @@ export default function Lobby() {
   const reload = useCallback(() => {
     void (async () => {
       try {
+        if (IS_WEB) {
+          // A linked browser has one organization: the page's instance. Its formal
+          // circles are its Spaces; Connections + Personal Space arrive with P2/P3.
+          const c = await browserClient();
+          if (!(await c.linked())) { setOrgs([]); setOrgSpaces({}); setMine([]); return; }
+          const token = await c.accessToken();
+          const { circles } = await c.api.circles(token);
+          const info = await c.api.info();
+          const formal = circles.filter((x) => x.formality === 'formal' && !x.archived);
+          setOrgs([{ url: WEB_INSTANCE, orgName: info.orgName || 'Organization' }]);
+          setOrgSpaces({ [WEB_INSTANCE]: formal });
+          setMine(formal.map((c) => ({ uuid: c.id, name: c.name, did: c.vtcDid ?? undefined })));
+          setInvites([]); setPeers([]); setMyDid(null); setRequests({}); setHosted({});
+          return;
+        }
         const list = await spaces.list();
         setMine(list);
         setInvites(await spaces.invitations());
@@ -274,12 +289,18 @@ export default function Lobby() {
       <ErrorText error={error} />
       {message ? <Body>{message}</Body> : null}
 
-      <Button
-        label="New Space"
-        onPress={() => { setFound((f) => !f); setError(null); }}
-        disabled={orgs.length === 0}
-      />
-      <Button label="Scan a code" kind="secondary" onPress={() => router.push('/add' as never)} />
+      {IS_WEB ? (
+        <Button label="New Space" onPress={() => router.push(`/org/${orgParam(WEB_INSTANCE)}/new-group` as never)} />
+      ) : (
+        <>
+          <Button
+            label="New Space"
+            onPress={() => { setFound((f) => !f); setError(null); }}
+            disabled={orgs.length === 0}
+          />
+          <Button label="Scan a code" kind="secondary" onPress={() => router.push('/add' as never)} />
+        </>
+      )}
       {orgs.length === 0 ? (
         <Body muted style={{ fontSize: 12 }}>
           A Space lives in an organization, which needs a CoActOS server. Connect to one first (Profile → Connect to an
@@ -359,6 +380,9 @@ export default function Lobby() {
           ))}
         </Card>
       ) : null}
+      {IS_WEB ? (
+        <Body muted style={{ fontSize: 13 }}>Your Personal Space lives on your phone — it joins the web with the rest of your data.</Body>
+      ) : (
       <Card>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
           <View style={{ flexShrink: 1 }}>
@@ -376,6 +400,7 @@ export default function Lobby() {
           </Pressable>
         </View>
       </Card>
+      )}
       {mine.length === 0 ? <Body muted>You are not in any other Space yet.</Body> : null}
       {mine.map((s) => (
         <Card key={s.uuid}>
@@ -393,6 +418,10 @@ export default function Lobby() {
                 kind="secondary"
                 onPress={() => {
                   const twin = twins.circleOfSpace[s.uuid];
+                  if (IS_WEB) {
+                    router.push(`/org/${orgParam(WEB_INSTANCE)}/group/${encodeURIComponent(twin?.circleId ?? s.uuid)}` as never);
+                    return;
+                  }
                   router.push(
                     (twin
                       ? `/space/${s.uuid}?org=${orgParam(twin.instance)}&circle=${encodeURIComponent(twin.circleId)}`
@@ -400,7 +429,7 @@ export default function Lobby() {
                   );
                 }}
               />
-              <Button label="Invite" kind="secondary" onPress={() => { setInviteTarget(s); setInviteOobi(null); setError(null); }} />
+              {IS_WEB ? null : <Button label="Invite" kind="secondary" onPress={() => { setInviteTarget(s); setInviteOobi(null); setError(null); }} />}
             </View>
           </View>
           {inviteTarget?.uuid === s.uuid ? (
