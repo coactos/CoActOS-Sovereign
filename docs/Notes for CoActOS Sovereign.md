@@ -17,12 +17,15 @@ Top header icons:
   
     - Productivity (new)  
         - Members (this should show badges for VRCs on member panels)  
+        - Skills
         - Teams   
-        - Projects (needs to be capital P) (separate)  
-        - Chat  
+        - Projects  
+        - Chat  (Group & 1:1)
+        - Calendar
         - Meetings  
         - Votes  
         - Metrics  
+        - Assets
   
     - Governance (new)  
         - Purpose  
