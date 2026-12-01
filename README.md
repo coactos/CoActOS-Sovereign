@@ -161,17 +161,80 @@ Run it from `server/`. Use `COACTOS_LIVE_ANTHROPIC_KEY=sk-ant-…` for Claude.
 
 ## Production (Docker Compose)
 
-One organization per instance, on a server with a DNS name and ports 80/443.
-Setting up a fresh server for the first time? Follow
-[deploy/QUICKSTART.md](deploy/QUICKSTART.md) step by step (DNS first, install
-Docker, deploy, claim). The full operator guide (backups, upgrades, AI,
-security) is [deploy/README.md](deploy/README.md). In short, from `deploy/`:
+The instance deploys as one **Docker Compose stack** — three containers and no
+database service:
 
-```bash
-cp .env.example .env            # set COACTOS_DOMAIN
-docker compose up -d            # start (or restart after a change)
-docker compose logs app | grep "Setup code"
-```
+| Service | Purpose |
+|---|---|
+| `init` | one-shot: creates any missing generated secrets, then exits |
+| `app` | the instance server — setup, API, web app, encrypted-chat relay; app data and the **self-hosted trust DB** are both SQLite in the `appdata` volume |
+| `caddy` | HTTPS on 80/443 with automatic Let's Encrypt certificates (the only service with open ports) |
+
+One organization per instance. People identities and keys stay on their phones;
+the instance hosts the organization's shared work and **self-hosts the P2P Trust
+Stack in-process** (it issues and holds the VTCs, VMCs and VICs in its own SQLite
+trust DB), so no separate database or utility server is required to stand it up.
+
+### Deploy from scratch (e.g. `truststackers.coactos.com`)
+
+0. **Server + DNS.** A Linux host with Docker Compose v2, and an `A` record for
+   `truststackers.coactos.com` pointing at its public IP. Ports 80 and 443 (and
+   UDP 443) must be open — HTTPS is mandatory (the web app needs `crypto.subtle`
+   and the phone verifies the certificate).
+
+1. **Get the code** and enter the deploy directory:
+
+   ```bash
+   git clone https://github.com/ebjune/CoActOS-Sovereign.git
+   cd CoActOS-Sovereign/deploy
+   ```
+
+2. **Configure** the one required setting:
+
+   ```bash
+   cp .env.example .env
+   # edit .env:
+   COACTOS_DOMAIN=truststackers.coactos.com
+   # recommended for production: pin the image you deploy
+   # COACTOS_VERSION=1.0.0
+   ```
+
+   Everything else (the session secret, the community-key secret and the
+   one-time setup code) is generated into the `secrets` volume on first start —
+   operators never handle them.
+
+3. **Build and start** (the first build is slow — it installs dependencies and
+   exports the web UI into the image; allow a few minutes and ~2 GB RAM):
+
+   ```bash
+   docker compose up -d --build
+   docker compose ps                  # wait for app -> healthy, caddy -> running
+   ```
+
+4. **Verify before claiming** (these do not consume the setup code):
+
+   ```bash
+   dig +short truststackers.coactos.com                 # must print the server's public IP
+   curl -sSI https://truststackers.coactos.com/healthz  # expect HTTP/... 200
+   docker compose logs app | grep "Setup code"          # your one-time setup code
+   ```
+
+   A freshly created DNS record can appear missing just from resolver caching;
+   [deploy/QUICKSTART.md](deploy/QUICKSTART.md) §5 explains how to rule that out.
+
+5. **Claim the instance — this creates the admin VTA.** Open
+   `https://truststackers.coactos.com/setup`, enter the setup code and the
+   organization name ("Trust Stackers"), and a QR appears. On the phone, open
+   CoActOS, create your identity (write down the 24-word recovery phrase), scan
+   the QR, and choose *Set up and become admin*. That phone's VTA is now the
+   organization's founding admin. The setup code works once and is then deleted.
+
+6. **Verify a Space (VTC) end-to-end.** Sign in on the web (scan the sign-in QR),
+   create a Space (a team) and **Make it formal**. Formalizing funds the
+   community's VTC on the instance's trust DB and gives every member a verifiable
+   VMC — proving the sovereign trust path works end-to-end.
+
+### Day-to-day
 
 | To… | Run (in `deploy/`) | Data |
 |---|---|---|
@@ -179,10 +242,31 @@ docker compose logs app | grep "Setup code"
 | Stop, keeping the containers | `docker compose stop` | kept |
 | Start again after `stop` | `docker compose start` | kept |
 | Stop and remove the containers | `docker compose down` | kept (in volumes) |
-| Back up | `./backup.sh` | — |
+| Back up | `./backup.sh` | → `./backups/<UTC timestamp>/` |
 
-`docker compose down -v` **deletes all data and the organization's secrets**;
-only use it to wipe an instance on purpose, after a backup.
+`docker compose down -v` **deletes all data and the organization's secrets** —
+only to wipe an instance on purpose, after a backup. Back up daily
+(`0 3 * * * cd /opt/coactos/deploy && ./backup.sh`), keep it encrypted and
+off-site, and restore with `./restore.sh ./backups/<stamp>`. Updates:
+`./backup.sh && docker compose pull && docker compose up -d`.
+
+### The trust hub (optional, later)
+
+By default the instance runs standalone. When you want cross-app interop,
+namespaces, VTA recovery or TSP relaying, run the org's own **utility server**
+co-located on the same host — **one hub per instance**, per the sovereign
+topology decision — and point the instance at it:
+
+```bash
+# .env
+COACTOS_TRUST_HUB_URL=http://host.docker.internal:8787
+COACTOS_TRUST_HUB_VTN=truststackers.coactos.com
+```
+
+See [deploy/utility-hub/README.md](deploy/utility-hub/README.md) and
+[deploy/README.md](deploy/README.md) for the full operator reference (backups,
+the AI assistant, security).
+
 
 ## Troubleshooting
 
