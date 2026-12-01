@@ -11,6 +11,7 @@ import { configuredPage, setupPage, SETUP_SCRIPT_HASH } from './setup/setup-page
 import { MemberService, type AuthedMember } from './identity/member-service.js';
 import { DeviceService } from './identity/device-service.js';
 import { CircleService } from './circles/circle-service.js';
+import { SpaceModuleService } from './circles/space-module-service.js';
 import { SpaceDirectoryService } from './directory/space-directory-service.js';
 import { renderLandingPage, renderNotListedPage } from './directory/landing-page.js';
 import { PolicyService } from './policy/policy-service.js';
@@ -97,6 +98,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     communityKeySecret: readSecret(deps.secretsDir, 'community_key_secret'),
     governance,
   });
+  const spaceModules = new SpaceModuleService({ db: deps.db, governance });
   const signatures = new SignatureService({ db: deps.db, trust: deps.trust });
   const roles = new RoleService({ db: deps.db, governance, signatures, notifications });
   const agreements = new AgreementService({ db: deps.db, governance, signatures, notifications });
@@ -354,6 +356,10 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     circles.setAdmin(req.member!, req.params.id, String(req.body?.did ?? ''), req.body?.isAdmin === true));
   app.post<Id & { Body: Record<string, unknown> }>(`${API}/circles/:id/formalize`, { preHandler: requireMember }, async (req) =>
     circles.formalize(req.member!, req.params.id, req.body ?? {}));
+  app.get<Id>(`${API}/circles/:id/modules`, { preHandler: requireMember }, async (req) =>
+    spaceModules.view(req.member!, req.params.id));
+  app.put<Id & { Body: { modules?: Array<{ module: string; enabled: boolean }> } }>(`${API}/circles/:id/modules`, { preHandler: requireMember }, async (req) =>
+    spaceModules.set(req.member!, req.params.id, req.body?.modules ?? []));
 
   // ── the directory and join petitions (P10) ───────────────────────────────
   // A listing is signed BY the Space (its VTC key), so the directory is an index that

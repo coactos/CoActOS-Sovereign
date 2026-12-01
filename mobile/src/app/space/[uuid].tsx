@@ -11,7 +11,8 @@ import { useCallback, useState } from 'react';
 import { Text, View } from 'react-native';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import type { CircleDetail, CommunityPolicy, Petition, SpaceListing } from '@coactos/client-core';
-import { Body, Button, Card, ErrorText, Field, Screen, SectionTitle, shortDid, useTheme } from '../../ui';
+import { SPACE_MODULES, type SpaceModule } from '@coactos/client-core';
+import { Body, Button, Card, Checkbox, ErrorText, Field, Screen, SectionTitle, shortDid, useTheme } from '../../ui';
 import { spaces, type GovernanceProposal, type Space, type SpaceDetail } from '../../spaces';
 import { inDeviceShell } from '../../device-bridge';
 import { orgParam } from '../../session';
@@ -50,12 +51,15 @@ export default function SpaceScreen() {
   const [joinMessage, setJoinMessage] = useState('');
   const [note, setNote] = useState<string | null>(null);
   const [proposals, setProposals] = useState<GovernanceProposal[]>([]);
+  // Which modules are on for this Space (null = unknown/device-only → show everything).
+  const [modules, setModules] = useState<Set<SpaceModule> | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const reload = useCallback(() => {
     void (async () => {
       try {
+        setModules(null);
         const found = (await spaces.list()).find((s) => s.uuid === uuid) ?? null;
         setSpace(found);
         if (found?.did) {
@@ -78,6 +82,10 @@ export default function SpaceScreen() {
           const view = await api.spacePetitions(token, circle);
           setAccess({ member: view.youAreAMember, admin: view.youAreAnAdmin });
           setOpen(view.petitions.filter((p) => p.status === 'pending'));
+          try {
+            const mods = await api.spaceModules(token, circle);
+            setModules(new Set(mods.modules.filter((m) => m.enabled).map((m) => m.module)));
+          } catch { setModules(null); }
         }
       } catch (e) { setError((e as Error).message); }
     })();
@@ -118,6 +126,25 @@ export default function SpaceScreen() {
       setNote(out?.success ? 'Recorded your co-signature on the rule change.' : (out?.error ?? 'Could not co-sign.'));
       reload();
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
+  };
+
+  /** Turn one module on or off — an admin act, recorded on the Space's server. */
+  const saveModule = async (key: SpaceModule, enabled: boolean) => {
+    const before = modules === null ? new Set(SPACE_MODULES.map((m) => m.key)) : new Set(modules);
+    setModules((prev) => {
+      const next = new Set(prev ?? new Set(SPACE_MODULES.map((m) => m.key)));
+      if (enabled) next.add(key); else next.delete(key);
+      return next;
+    });
+    setBusy(true); setError(null);
+    try {
+      const h = await spaceHost();
+      if (!h) { setError('This Space is not hosted by an organization this device is signed in to.'); reload(); return; }
+      const token = await h.c.accessToken(h.org);
+      const out = await h.c.client(h.org).setSpaceModules(token, h.circle, [{ module: key, enabled }]);
+      setModules(new Set(out.modules.filter((m) => m.enabled).map((m) => m.module)));
+    } catch (e) { setError((e as Error).message); setModules(before); }
+    finally { setBusy(false); }
   };
 
   // ── the directory side (P10): what this Space publishes, and who may act on it ──
@@ -293,6 +320,26 @@ export default function SpaceScreen() {
         </>
       ) : null}
 
+      {access?.admin ? (
+        <>
+          <SectionTitle>Modules</SectionTitle>
+          <Card>
+            <Body muted>
+              Choose which parts of this Space are available to its members. Turning one off hides its section, and who
+              can do what still follows the Space's own rules.
+            </Body>
+            {SPACE_MODULES.map((m) => (
+              <Checkbox
+                key={m.key}
+                label={m.label}
+                checked={modules === null ? true : modules.has(m.key)}
+                onChange={(checked) => saveModule(m.key, checked)}
+              />
+            ))}
+          </Card>
+        </>
+      ) : null}
+
       <SectionTitle>Workspace</SectionTitle>
       {base ? (
         <>
@@ -300,7 +347,7 @@ export default function SpaceScreen() {
             Everything a Space does lives here, on {host}. The sections a Space owns open on the Space's own scope.
           </Body>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-            {SECTIONS.map(([label, path, scoped]) => (
+            {SECTIONS.filter(([, path]) => modules === null || modules.has(path as SpaceModule)).map(([label, path, scoped]) => (
               <Button
                 key={path}
                 label={label}

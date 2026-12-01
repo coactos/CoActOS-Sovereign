@@ -3,6 +3,7 @@ import type { GovernedAction, RuleCondition, RuleSource } from './governance.js'
 import type { AgreementKind, RatifyThreshold, SignerScope } from './agreements.js';
 import type { AgendaItemKind, MeetingKind, Recurrence, Rsvp } from './meetings.js';
 import type { DecisionType, Position, PositionKind, ProcessMode, VoteOption, VoteResults, VoteType } from './decisions.js';
+import type { SpaceModuleState } from './space-modules.js';
 
 /** What the governance rules let the signed-in member do in a scope. */
 export type Permissions = Record<GovernedAction, boolean>;
@@ -689,6 +690,18 @@ export class InstanceClient {
   /** A community's rules: the stack's catalog resolved for it, params included. */
   communityPolicy(token: string, did: string) {
     return this.#call<CommunityPolicy>('GET', `/api/v1/community-policy?did=${encodeURIComponent(did)}`, { token });
+  }
+
+  // ── a Space's modules (app-level enable-set) ─────────────────────────
+
+  /** A Space's enabled modules, defaults filled in. Member-only. */
+  spaceModules(token: string, circleId: string) {
+    return this.#call<{ modules: SpaceModuleState[] }>('GET', `/api/v1/circles/${encodeURIComponent(circleId)}/modules`, { token });
+  }
+
+  /** Turn a Space's modules on or off — an admin act (`group.edit`). */
+  setSpaceModules(token: string, circleId: string, modules: Array<{ module: string; enabled: boolean }>) {
+    return this.#call<{ modules: SpaceModuleState[] }>('PUT', `/api/v1/circles/${encodeURIComponent(circleId)}/modules`, { token, body: { modules } });
   }
 
   /**

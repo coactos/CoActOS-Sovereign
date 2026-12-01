@@ -12,7 +12,8 @@
     "./governance": "./src/governance.ts",
     "./decisions": "./src/decisions.ts",
     "./agreements": "./src/agreements.ts",
-    "./meetings": "./src/meetings.ts"
+    "./meetings": "./src/meetings.ts",
+    "./space-modules": "./src/space-modules.ts"
   },
   "scripts": {
     "test": "node --no-warnings --loader ../test-loader.mjs --test test/*.test.ts"
