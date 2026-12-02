@@ -7,7 +7,8 @@ import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useTheme } from './ui';
 import { ConnectionsIcon, LobbyIcon, ProfileIcon } from './icons';
-import { currentOrg, instances } from './shell-client';
+import { currentOrg } from './shell-client';
+import { knownOrgs } from './session';
 
 export type TopTab = 'lobby' | 'connections' | 'profile';
 
@@ -56,10 +57,13 @@ function OrgHeader() {
   const [cur, setCur] = useState<string | null>(null);
 
   useFocusEffect(useCallback(() => {
-    try {
-      setOrgs(instances.list().map((o) => ({ url: o.url, orgName: o.orgName })));
-      setCur(currentOrg.get());
-    } catch { setOrgs([]); setCur(null); }
+    void (async () => {
+      try {
+        const orgs = await knownOrgs();
+        setOrgs(orgs.map((o) => ({ url: o.url, orgName: o.orgName })));
+        setCur(currentOrg.get());
+      } catch { setOrgs([]); setCur(null); }
+    })();
   }, []));
 
   const active = cur ?? (orgs.length === 1 ? orgs[0].url : null);

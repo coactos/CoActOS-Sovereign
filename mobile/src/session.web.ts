@@ -60,8 +60,16 @@ export async function knownOrgs(): Promise<SavedInstance[]> {
   if (inDeviceShell()) return instances.list();
   const c = await browserClient();
   if (!(await c.linked())) return [];
-  const info = await c.api.info();
-  return [{ url: WEB_INSTANCE, orgName: info.orgName ?? 'Organization', role: 'member', addedAt: 0 }];
+  try {
+    // A stored link can be stale (e.g. the instance was re-deployed): prove it is still
+    // accepted by getting a fresh token, and clear it otherwise so the sign-in QR shows again.
+    await c.accessToken();
+    const info = await c.api.info();
+    return [{ url: WEB_INSTANCE, orgName: info.orgName ?? 'Organization', role: 'member', addedAt: 0 }];
+  } catch {
+    await c.unlink().catch(() => {});
+    return [];
+  }
 }
 
 export const orgParam = (instance: string) => encodeURIComponent(instance);
