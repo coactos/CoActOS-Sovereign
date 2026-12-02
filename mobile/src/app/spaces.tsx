@@ -409,9 +409,7 @@ export default function Lobby() {
                 : null}
             </View>
             <View style={{ flexDirection: 'row', gap: 12, alignItems: 'center' }}>
-              <Button
-                label="Open"
-                kind="secondary"
+              <Pressable
                 onPress={() => {
                   const twin = twins.circleOfSpace[s.uuid];
                   if (IS_WEB) {
@@ -424,7 +422,13 @@ export default function Lobby() {
                       : `/space/${s.uuid}`) as never,
                   );
                 }}
-              />
+                accessibilityRole="button"
+                accessibilityLabel={`Open ${s.name}`}
+                hitSlop={12}
+                style={({ pressed }) => ({ padding: 8, borderRadius: 8, borderWidth: 1, borderColor: t.border, opacity: pressed ? 0.6 : 1 })}
+              >
+                <ArrowRightIcon color={t.accent} size={20} />
+              </Pressable>
               {IS_WEB ? null : <Button label="Invite" kind="secondary" onPress={() => { setInviteTarget(s); setInviteOobi(null); setError(null); }} />}
             </View>
           </View>
