@@ -60,7 +60,7 @@ export default function Lobby() {
         const c = shellClient();
         const token = await c.accessToken(o.url);
         const { circles } = await c.client(o.url).circles(token);
-        byOrg[o.url] = circles.filter((x) => x.formality === 'formal' && !x.archived);
+        byOrg[o.url] = circles.filter((x) => x.formality === 'formal' && !x.archived && !x.parentId);
       } catch { byOrg[o.url] = []; }
     }
     setOrgSpaces(byOrg);
@@ -114,7 +114,7 @@ export default function Lobby() {
           const token = await c.accessToken();
           const { circles } = await c.api.circles(token);
           const info = await c.api.info();
-          const formal = circles.filter((x) => x.formality === 'formal' && !x.archived);
+          const formal = circles.filter((x) => x.formality === 'formal' && !x.archived && !x.parentId);
           setOrgs([{ url: WEB_INSTANCE, orgName: info.orgName || 'Organization' }]);
           setOrgSpaces({ [WEB_INSTANCE]: formal });
           setMine(formal.map((c) => ({ uuid: c.id, name: c.name, did: c.vtcDid ?? undefined })));
@@ -139,7 +139,7 @@ export default function Lobby() {
               const c = shellClient();
               const token = await c.accessToken(o.url);
               const { circles } = await c.client(o.url).circles(token);
-              for (const circle of circles.filter((x) => x.formality === 'formal' && !x.archived)) {
+              for (const circle of circles.filter((x) => x.formality === 'formal' && !x.archived && !x.parentId)) {
                 const twin = list.find((s) => Boolean(s.did) && s.did === circle.vtcDid);
                 if (!twin) continue;
                 const [entry, view] = await Promise.all([
