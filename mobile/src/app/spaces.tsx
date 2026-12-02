@@ -87,6 +87,22 @@ export default function Lobby() {
     return { circleOfSpace, matched };
   })();
 
+  /**
+   * An organization's formal Spaces the device has not materialized locally yet (P11):
+   * shown straight from the server's circles, so a Space found on any device appears
+   * immediately in this Lobby. Opening one uses the org group screen.
+   */
+  const serverSpaces = (() => {
+    const out: Array<{ circleId: string; name: string; instance: string; orgName: string }> = [];
+    for (const o of orgs) {
+      for (const c of orgSpaces[o.url] ?? []) {
+        if (twins.matched.has(c.id)) continue;
+        out.push({ circleId: c.id, name: c.name, instance: o.url, orgName: o.orgName });
+      }
+    }
+    return out;
+  })();
+
   const reload = useCallback(() => {
     void (async () => {
       try {
@@ -397,7 +413,7 @@ export default function Lobby() {
           </Pressable>
         </View>
       </Card>
-      {mine.length === 0 ? <Body muted>You are not in any other Space yet.</Body> : null}
+      {mine.length === 0 && serverSpaces.length === 0 ? <Body muted>You are not in any Space yet.</Body> : null}
       {mine.map((s) => (
         <Card key={s.uuid}>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -469,6 +485,25 @@ export default function Lobby() {
               ))}
             </View>
           ) : null}
+        </Card>
+      ))}
+      {serverSpaces.map((s) => (
+        <Card key={`org-${s.circleId}`}>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+            <View style={{ flexShrink: 1 }}>
+              <Text style={{ color: t.fg, fontSize: 16, fontWeight: '600' }}>{s.name}</Text>
+              <Text style={{ color: t.muted, fontSize: 11 }}>hosted by {s.orgName}</Text>
+            </View>
+            <Pressable
+              onPress={() => router.push(`/org/${orgParam(s.instance)}/group/${encodeURIComponent(s.circleId)}` as never)}
+              accessibilityRole="button"
+              accessibilityLabel={`Open ${s.name}`}
+              hitSlop={12}
+              style={({ pressed }) => ({ padding: 8, borderRadius: 8, borderWidth: 1, borderColor: t.border, opacity: pressed ? 0.6 : 1 })}
+            >
+              <ArrowRightIcon color={t.accent} size={20} />
+            </Pressable>
+          </View>
         </Card>
       ))}
       {inviteOobi ? (
