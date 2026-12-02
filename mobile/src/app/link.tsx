@@ -31,6 +31,8 @@ function LinkBrowser() {
       setError(null);
       setQr(null);
       const c = await browserClient();
+      // Already linked (and still accepted)? Straight to the app — no QR.
+      try { await c.accessToken(); router.replace('/spaces'); return; } catch { /* not linked yet */ }
       setOrgName((await c.api.info()).orgName);
       // The browser's chat key goes into the link, so the phone's approval covers it too.
       const start = await c.startLink(browserLabel(), (await chatKeys(true))!.publicKey);

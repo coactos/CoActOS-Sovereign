@@ -94,7 +94,7 @@ export default function Lobby() {
           // A linked browser has one organization: the page's instance. Its formal
           // circles are its Spaces; Connections + Personal Space arrive with P2/P3.
           const c = await browserClient();
-          if (!(await c.linked())) { setOrgs([]); setOrgSpaces({}); setMine([]); return; }
+          if (!(await c.linked())) { router.replace('/link' as never); return; }
           const token = await c.accessToken();
           const { circles } = await c.api.circles(token);
           const info = await c.api.info();
