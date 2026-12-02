@@ -7,7 +7,7 @@ import { Text, View } from 'react-native';
 import { Redirect, useRouter } from 'expo-router';
 import { SvgXml } from 'react-native-svg';
 import QRCode from 'qrcode';
-import { IS_WEB, WEB_INSTANCE, browserClient, orgParam } from '../session';
+import { IS_WEB, browserClient } from '../session';
 import { browserLabel, chatKeys } from '../browser-key';
 import { Body, Button, Card, ErrorText, Screen, useTheme } from '../ui';
 
@@ -36,7 +36,7 @@ function LinkBrowser() {
       const start = await c.startLink(browserLabel(), (await chatKeys(true))!.publicKey);
       setQr({ svg: await QRCode.toString(start.linkUrl, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' }), fingerprint: start.fingerprint });
       await c.waitForApproval(start.sessionId, { signal: abort.current!.signal });
-      router.replace(`/org/${orgParam(WEB_INSTANCE)}`);
+      router.replace('/spaces');
     })().catch((e) => setError((e as Error).message));
     return () => abort.current?.abort();
   }, [attempt, router]);
