@@ -4,6 +4,7 @@ import { Pressable, Text, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import * as Clipboard from 'expo-clipboard';
 import { Body, Button, Card, ErrorText, Field, SectionTitle, shortDid, useTheme } from '../ui';
+import { InfoIcon, LinkIcon, LockIcon, ScanIcon } from '../icons';
 import { TabScreen } from '../tabs';
 import { profile, type ProfileClaim, type ProfileRow, type RegisteredName } from '../profile';
 import { biometricSupport, enrolledAgent, forgetBiometric, type BiometricSupport } from '../biometric';
@@ -129,6 +130,7 @@ export default function Profile() {
       {me?.did && expandDid ? (
         <Button
           label={copied ? 'Copied' : 'Copy DID'}
+          icon={<LinkIcon color={t.accent} size={18} />}
           kind="secondary"
           onPress={() => { void Clipboard.setStringAsync(me.did!); setCopied(true); }}
         />
@@ -213,10 +215,10 @@ export default function Profile() {
           )}
         </Card>
       ) : null}
-      <Button label="Show my recovery phrase" kind="secondary" onPress={() => router.push('/phrase')} />
-      <Button label="Connect to an organization" kind="secondary" onPress={() => router.push('/connect-org')} />
-      <Button label="Scan a code" kind="secondary" onPress={() => router.push('/add')} />
-      <Button label="Diagnostics" kind="link" onPress={() => router.push('/diagnostics')} />
+      <Button label="Show my recovery phrase" kind="secondary" icon={<LockIcon color={t.accent} size={18} />} onPress={() => router.push('/phrase')} />
+      <Button label="Connect to an organization" kind="secondary" icon={<LinkIcon color={t.accent} size={18} />} onPress={() => router.push('/connect-org')} />
+      <Button label="Scan a code" kind="secondary" icon={<ScanIcon color={t.accent} size={18} />} onPress={() => router.push('/add')} />
+      <Button label="Diagnostics" kind="link" icon={<InfoIcon color={t.muted} size={16} />} onPress={() => router.push('/diagnostics')} />
       <Body muted style={{ fontSize: 12, marginTop: 8 }}>
         Your keys live in the embedded agent on this device, never on a server.
       </Body>

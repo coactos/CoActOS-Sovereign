@@ -14,6 +14,7 @@ import { browserClient, IS_WEB } from '../session';
 import { SvgXml } from 'react-native-svg';
 import QRCode from 'qrcode';
 import { Body, Button, Card, ErrorText, Field, SectionTitle, shortDid, useTheme } from '../ui';
+import { LinkIcon, ProfileIcon, ScanIcon } from '../icons';
 import { TabScreen } from '../tabs';
 import { QrScanner } from '../qr-scanner';
 import { connections, type Relationship } from '../connections';
@@ -111,11 +112,11 @@ export default function Connections() {
 
       {scanning
         ? <QrScanner onData={(text) => void connect(text)} onClose={() => setScanning(false)} />
-        : <Button label="Scan their code" onPress={() => { setScanning(true); setError(null); setMessage(null); }} busy={busy} />}
+        : <Button label="Scan their code" icon={<ScanIcon color={t.onAccent} size={18} />} onPress={() => { setScanning(true); setError(null); setMessage(null); }} busy={busy} />}
 
       <Body muted style={{ marginTop: 8, fontSize: 13 }}>…or paste their code instead (less certain, but useful when you cannot meet):</Body>
       <Field label="Their code" value={pasted} onChangeText={setPasted} autoCapitalize="none" autoCorrect={false} multiline placeholder="ooobi:…" />
-      <Button label="Connect" kind="secondary" onPress={() => connect(pasted)} busy={busy} disabled={!pasted.trim()} />
+      <Button label="Connect" kind="secondary" icon={<LinkIcon color={t.accent} size={18} />} onPress={() => connect(pasted)} busy={busy} disabled={!pasted.trim()} />
 
       <SectionTitle>Your connections</SectionTitle>
       {peers.length === 0 && spacePeers.length === 0 ? <Body muted>No connections yet — meet someone and exchange codes.</Body> : null}
@@ -123,7 +124,10 @@ export default function Connections() {
       {peers.length > 0 ? <Body muted style={{ fontWeight: '600', marginBottom: 4 }}>Met in person</Body> : null}
       {peers.map((p) => (
         <Card key={p.remoteDid}>
-          <Text style={{ color: t.fg, fontSize: 16, fontWeight: '600' }}>{p.remoteName ?? shortDid(p.remoteDid)}</Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 4 }}>
+            <ProfileIcon color={t.accent} size={18} />
+            <Text style={{ color: t.fg, fontSize: 16, fontWeight: '600', marginLeft: 8 }}>{p.remoteName ?? shortDid(p.remoteDid)}</Text>
+          </View>
           <Text style={{ color: t.muted, fontSize: 12 }}>
             {p.status}{p.direction ? ` · ${p.direction}` : ''}{p.personhoodStatus ? ` · ${p.personhoodStatus}` : ''}
           </Text>
@@ -137,7 +141,10 @@ export default function Connections() {
       {spacePeers.length > 0 ? <Body muted style={{ fontWeight: '600', marginBottom: 4 }}>Through a Space (not yet met in person)</Body> : null}
       {spacePeers.map((p) => (
         <Card key={p.did}>
-          <Text style={{ color: t.fg, fontSize: 16, fontWeight: '600' }}>{p.name}</Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 4 }}>
+            <ProfileIcon color={t.accent} size={18} />
+            <Text style={{ color: t.fg, fontSize: 16, fontWeight: '600', marginLeft: 8 }}>{p.name}</Text>
+          </View>
           <Text style={{ color: t.muted, fontSize: 12 }}>shares {p.spaceName} with you</Text>
           <Text style={{ color: t.muted, fontSize: 11, marginTop: 2 }} selectable>{shortDid(p.did)}</Text>
           <Body muted style={{ fontSize: 12, marginTop: 6, marginBottom: 0 }}>
@@ -171,7 +178,10 @@ function WebConnections() {
       {rows === null ? <Body muted>Loading…</Body> : rows.length === 0 ? <Body muted>No connections yet. Meet someone on your phone and they will show here.</Body> : null}
       {rows?.map((r) => (
         <Card key={r.peerDid}>
-          <Text style={{ color: t.fg, fontSize: 16, fontWeight: '600' }}>{r.peerName || shortDid(r.peerDid)}</Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 4 }}>
+            <ProfileIcon color={t.accent} size={18} />
+            <Text style={{ color: t.fg, fontSize: 16, fontWeight: '600', marginLeft: 8 }}>{r.peerName || shortDid(r.peerDid)}</Text>
+          </View>
           <Text style={{ color: t.muted, fontSize: 12 }}>{r.status}</Text>
           <Text style={{ color: t.muted, fontSize: 11, marginTop: 2 }} selectable>{shortDid(r.peerDid)}</Text>
         </Card>
