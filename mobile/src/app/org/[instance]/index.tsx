@@ -11,6 +11,7 @@ import { IS_WEB, orgParam } from '../../../session';
 import { getDevice } from '../../../device';
 import { useLoad } from '../../../use-load';
 import { Body, Button, Card, ErrorText, Field, Screen, shortDid, useTheme } from '../../../ui';
+import { AgreementsIcon, BellIcon, MeetingsIcon, PencilIcon, RolesIcon } from '../../../icons';
 
 export default function OrgHome() {
   const t = useTheme();
@@ -102,7 +103,7 @@ export default function OrgHome() {
                 {me.signedInWith === 'linked-browser' ? ' · signed in through your phone' : ''}
               </Text>
               <Text style={{ color: t.muted, fontSize: 12, marginTop: 6 }} selectable>{shortDid(me.did)}</Text>
-              <Button label="Change my name here" kind="link" onPress={() => { setName(me.displayName); setEditing(true); }} />
+              <Button label="Change my name here" icon={<PencilIcon color={t.accent} size={16} />} kind="link" onPress={() => { setName(me.displayName); setEditing(true); }} />
             </>
           )}
         </Card>
@@ -114,14 +115,14 @@ export default function OrgHome() {
         </Body>
       ) : null}
       {unreadNotifications ? (
-        <Button label={`${unreadNotifications} new notification${unreadNotifications === 1 ? '' : 's'}`} onPress={() => router.push(`${base}/notifications` as never)} />
+        <Button label={`${unreadNotifications} new notification${unreadNotifications === 1 ? '' : 's'}`} icon={<BellIcon color={t.onAccent} size={18} />} onPress={() => router.push(`${base}/notifications` as never)} />
       ) : null}
       {toSign.data?.requests.length ? (
         <Card>
           <Text style={{ color: t.fg, fontSize: 17, fontWeight: '600', marginBottom: 4 }}>Waiting for your signature</Text>
           {IS_WEB ? <Body muted style={{ marginBottom: 4 }}>Sign these in the CoActOS app on your phone.</Body> : null}
           {toSign.data.requests.map((r) => (
-            <Button key={r.ceremonyId} kind="link" label={requestLabel(r)} onPress={() => router.push(`${base}/sign/${r.ceremonyId}` as never)} />
+            <Button key={r.ceremonyId} kind="link" icon={<PencilIcon color={t.accent} size={16} />} label={requestLabel(r)} onPress={() => router.push(`${base}/sign/${r.ceremonyId}` as never)} />
           ))}
         </Card>
       ) : null}
@@ -129,7 +130,7 @@ export default function OrgHome() {
         <Card>
           <Text style={{ color: t.fg, fontSize: 17, fontWeight: '600', marginBottom: 4 }}>Agreements for you to sign</Text>
           {agreementsToSign.data.agreements.map((a) => (
-            <Button key={a.id} kind="link" label={`${a.title}${a.circleName ? ` · ${a.circleName}` : ''}`} onPress={() => router.push(`${base}/agreement/${a.id}` as never)} />
+            <Button key={a.id} kind="link" icon={<AgreementsIcon color={t.accent} size={16} />} label={`${a.title}${a.circleName ? ` · ${a.circleName}` : ''}`} onPress={() => router.push(`${base}/agreement/${a.id}` as never)} />
           ))}
         </Card>
       ) : null}
@@ -138,6 +139,7 @@ export default function OrgHome() {
           <Text style={{ color: t.fg, fontSize: 17, fontWeight: '600', marginBottom: 4 }}>Coming up</Text>
           {upcoming.data.occurrences.filter((o) => !o.cancelled).slice(0, 4).map((o) => (
             <Button key={`${o.meetingId}${o.occurrenceStart}`} kind="link"
+              icon={<MeetingsIcon color={t.accent} size={16} />}
               label={`${new Date(o.startsAt).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })} · ${o.title}${o.circleName ? ` (${o.circleName})` : ''}`}
               onPress={() => router.push(`${base}/meeting/${o.meetingId}` as never)} />
           ))}
@@ -148,6 +150,7 @@ export default function OrgHome() {
           <Text style={{ color: t.fg, fontSize: 18, fontWeight: '600', marginTop: 8, marginBottom: 8 }}>Your roles</Text>
           {myRoles.data.roles.map((r) => (
             <Button key={r.assignmentId} kind="link"
+              icon={<RolesIcon color={t.accent} size={16} />}
               label={`${r.name}${r.circleName ? ` · ${r.circleName}` : ''}${r.status === 'offered' ? ' — offered to you, tap to answer' : ''}`}
               onPress={() => router.push(`${base}/role/${r.roleId}` as never)} />
           ))}

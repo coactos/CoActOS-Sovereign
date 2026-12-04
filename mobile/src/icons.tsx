@@ -288,3 +288,19 @@ export function InfoIcon({ color, size = 24 }: { color: string; size?: number })
     </>
   ));
 }
+
+
+/** Edit / amend / sign — a pen. */
+export function PencilIcon({ color, size = 24 }: { color: string; size?: number }) {
+  return icon(color, size, <Path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z" />);
+}
+
+/** Notifications — a bell. */
+export function BellIcon({ color, size = 24 }: { color: string; size?: number }) {
+  return icon(color, size, (
+    <>
+      <Path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
+      <Path d="M13.73 21a2 2 0 0 1-3.46 0" />
+    </>
+  ));
+}

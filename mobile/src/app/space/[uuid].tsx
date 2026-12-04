@@ -13,7 +13,7 @@ import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import type { CircleDetail, CommunityPolicy, Petition, SpaceListing } from '@coactos/client-core';
 import { SPACE_MODULES, type SpaceModule } from '@coactos/client-core';
 import { Body, Button, Card, Checkbox, ErrorText, Field, Screen, SectionTitle, shortDid, useTheme } from '../../ui';
-import { AgreementsIcon, AssetsIcon, ChatIcon, DecisionsIcon, GroupsIcon, MeetingsIcon, MembersIcon, MetricsIcon, PurposeIcon, RolesIcon, RulesIcon, SkillsIcon, TensionsIcon, VotesIcon } from '../../icons';
+import { AgreementsIcon, AssetsIcon, ChatIcon, DecisionsIcon, GroupsIcon, LinkIcon, LobbyIcon, MeetingsIcon, MembersIcon, MetricsIcon, PurposeIcon, RolesIcon, RulesIcon, SkillsIcon, TensionsIcon, VotesIcon } from '../../icons';
 import { spaces, type GovernanceProposal, type Space, type SpaceDetail } from '../../spaces';
 import { inDeviceShell } from '../../device-bridge';
 import { orgParam } from '../../session';
@@ -263,6 +263,7 @@ export default function SpaceScreen() {
           {circle ? (
             <Button
               label="This Space on the server"
+              icon={<LinkIcon color={t.accent} size={16} />}
               kind="link"
               onPress={() => router.push(`${base}/group/${encodeURIComponent(circle)}` as never)}
             />
@@ -488,7 +489,7 @@ export default function SpaceScreen() {
         )
       ) : null}
 
-      <Button label="Invitations &amp; the Lobby" kind="link" onPress={() => router.replace('/spaces')} />
+      <Button label="Invitations &amp; the Lobby" icon={<LobbyIcon color={t.accent} size={16} />} kind="link" onPress={() => router.replace('/spaces')} />
     </Screen>
   );
 }
