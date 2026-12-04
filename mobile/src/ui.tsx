@@ -12,9 +12,9 @@ import {
   type TextInputProps,
 } from 'react-native';
 
-const LIGHT = { bg: '#ffffff', card: '#f4f5f7', fg: '#1f2328', muted: '#59636e', border: '#d0d7de', accent: '#0969da', onAccent: '#ffffff', danger: '#cf222e', ok: '#1a7f37' };
+const LIGHT = { bg: '#f6f7f9', card: '#ffffff', fg: '#111318', muted: '#5f6b7a', border: '#e8e9ee', accent: '#4f46e5', onAccent: '#ffffff', danger: '#dc2626', ok: '#16a34a' };
 /** Kept for a follow-up light/dark toggle; the UI is light for now. */
-export const DARK = { bg: '#0d1117', card: '#161b22', fg: '#e6edf3', muted: '#9198a1', border: '#30363d', accent: '#4493f8', onAccent: '#0d1117', danger: '#f85149', ok: '#3fb950' };
+export const DARK = { bg: '#0d1117', card: '#161b22', fg: '#e6edf3', muted: '#8b949e', border: '#30363d', accent: '#818cf8', onAccent: '#ffffff', danger: '#f85149', ok: '#3fb950' };
 export type Theme = typeof LIGHT;
 
 export function useTheme(): Theme {
@@ -45,7 +45,7 @@ export function Body({ children, muted, style }: { children: ReactNode; muted?: 
 
 export function Card({ children }: { children: ReactNode }) {
   const t = useTheme();
-  return <View style={[styles.card, { backgroundColor: t.card }]}>{children}</View>;
+  return <View style={[styles.card, { backgroundColor: t.card, borderColor: t.border }]}>{children}</View>;
 }
 
 export function Button({ label, icon, onPress, kind = 'primary', busy, disabled }: {
@@ -72,13 +72,13 @@ export function Button({ label, icon, onPress, kind = 'primary', busy, disabled 
       accessibilityState={{ disabled: !!off, busy: !!busy }}
       style={({ pressed }) => [
         styles.button,
-        { flexDirection: 'row', justifyContent: 'center', backgroundColor: primary ? t.accent : 'transparent', borderColor: t.accent, opacity: off ? 0.5 : pressed ? 0.8 : 1 },
+        { flexDirection: 'row', justifyContent: 'center', backgroundColor: primary ? t.accent : t.card, borderColor: primary ? t.accent : t.border, opacity: off ? 0.5 : pressed ? 0.8 : 1 },
       ]}
     >
       {busy ? <ActivityIndicator color={primary ? t.onAccent : t.accent} /> : (
         <>
           {icon ? <View style={{ marginRight: 8 }}>{icon}</View> : null}
-          <Text style={{ color: primary ? t.onAccent : t.accent, fontWeight: '600', fontSize: 16 }}>{label}</Text>
+          <Text style={{ color: primary ? t.onAccent : t.fg, fontWeight: '600', fontSize: 16 }}>{label}</Text>
         </>
       )}
     </Pressable>
@@ -88,13 +88,13 @@ export function Button({ label, icon, onPress, kind = 'primary', busy, disabled 
 export function Field({ label, ...props }: TextInputProps & { label: string }) {
   const t = useTheme();
   return (
-    <View style={{ marginBottom: 12 }}>
-      <Text style={{ color: t.fg, fontWeight: '600', marginBottom: 4 }}>{label}</Text>
+    <View style={{ marginBottom: 18 }}>
+      <Text style={{ color: t.fg, fontWeight: '600', fontSize: 14, marginBottom: 6 }}>{label}</Text>
       <TextInput
         placeholderTextColor={t.muted}
         {...props}
         accessibilityLabel={label}
-        style={[styles.input, { color: t.fg, borderColor: t.border, backgroundColor: t.bg }, props.multiline && { minHeight: 96, textAlignVertical: 'top' }]}
+        style={[styles.input, { color: t.fg, borderColor: t.border, backgroundColor: t.card }, props.multiline && { minHeight: 96, textAlignVertical: 'top' }]}
       />
     </View>
   );
@@ -109,12 +109,12 @@ export function ErrorText({ error }: { error: string | null }) {
 export const shortDid = (did: string) => (did.length > 28 ? `${did.slice(0, 18)}…${did.slice(-6)}` : did);
 
 export const styles = StyleSheet.create({
-  screen: { paddingTop: 64, paddingHorizontal: 16, paddingBottom: 48 },
-  title: { fontSize: 26, fontWeight: '700', marginBottom: 12 },
-  body: { fontSize: 15, lineHeight: 22, marginBottom: 12 },
-  card: { borderRadius: 12, padding: 16, marginBottom: 12 },
-  button: { borderWidth: 1.5, borderRadius: 10, paddingVertical: 13, alignItems: 'center', marginTop: 8 },
-  input: { borderWidth: 1, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 10, fontSize: 16 },
+  screen: { paddingTop: 64, paddingHorizontal: 20, paddingBottom: 56 },
+  title: { fontSize: 28, fontWeight: '800', letterSpacing: -0.4, marginBottom: 20 },
+  body: { fontSize: 15, lineHeight: 22, marginBottom: 16 },
+  card: { borderRadius: 16, padding: 18, marginBottom: 14, borderWidth: 1, shadowColor: '#0b1020', shadowOpacity: 0.05, shadowRadius: 12, shadowOffset: { width: 0, height: 2 }, elevation: 1 },
+  button: { borderWidth: 1, borderRadius: 12, paddingVertical: 14, alignItems: 'center', marginTop: 12 },
+  input: { borderWidth: 1, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12, fontSize: 16 },
 });
 
 export function Badge({ label, tone = 'muted' }: { label: string; tone?: 'muted' | 'accent' | 'ok' | 'danger' }) {
@@ -171,7 +171,7 @@ export function PersonPicker({ people, onPick, emptyText }: {
 
 export function SectionTitle({ children }: { children: ReactNode }) {
   const t = useTheme();
-  return <Text style={{ color: t.fg, fontSize: 18, fontWeight: '600', marginTop: 16, marginBottom: 8 }}>{children}</Text>;
+  return <Text style={{ color: t.muted, fontSize: 13, fontWeight: '700', letterSpacing: 0.6, textTransform: 'uppercase', marginTop: 26, marginBottom: 10 }}>{children}</Text>;
 }
 
 export function Checkbox({ label, checked, onChange }: { label: string; checked: boolean; onChange: (v: boolean) => void }) {

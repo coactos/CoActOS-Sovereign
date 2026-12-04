@@ -81,9 +81,9 @@ function OrgHeader() {
         onPress={() => setOpen((v) => !v)}
         accessibilityRole="button"
         accessibilityLabel="Switch organization"
-        style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingVertical: 8, paddingHorizontal: 16, opacity: pressed ? 0.6 : 1 })}
+        style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingVertical: 10, paddingHorizontal: 16, opacity: pressed ? 0.6 : 1 })}
       >
-        <Text style={{ color: t.fg, fontSize: 14, fontWeight: '600' }}>{label}</Text>
+        <Text style={{ color: t.fg, fontSize: 15, fontWeight: '700' }}>{label}</Text>
         <Text style={{ color: t.muted, fontSize: 12, marginLeft: 6 }}>{open ? '▲' : '▼'}</Text>
       </Pressable>
       {open ? (
@@ -113,8 +113,8 @@ export function TabScreen({ active, title, children }: { active: TopTab; title: 
         <OrgHeader />
         <TopTabs active={active} />
       </View>
-      <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 16, paddingBottom: 48 }} keyboardShouldPersistTaps="handled">
-        <Text accessibilityRole="header" style={{ fontSize: 26, fontWeight: '700', color: t.fg, marginBottom: 12 }}>{title}</Text>
+      <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 20, paddingBottom: 56 }} keyboardShouldPersistTaps="handled">
+        <Text accessibilityRole="header" style={{ fontSize: 28, fontWeight: '800', letterSpacing: -0.4, color: t.fg, marginBottom: 20 }}>{title}</Text>
         {children}
       </ScrollView>
     </View>
