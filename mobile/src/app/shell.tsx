@@ -1,7 +1,8 @@
 /** Device-shell onboarding: create (or unlock) the identity, then land in the Lobby. */
 import { useEffect, useState } from 'react';
 import { useRouter } from 'expo-router';
-import { Body, Button, ErrorText, Field, Screen } from '../ui';
+import { Body, Button, ErrorText, Field, Screen, useTheme } from '../ui';
+import { CloseIcon, LockIcon, SparkIcon } from '../icons';
 import { openAgent, request } from '../agent';
 import {
   BiometricError, afterPassphraseUnlock, biometricSupport, enrolledAgent, enrollBiometric,
@@ -13,6 +14,7 @@ const NAME_KEY = 'coactos-shell:identity-name';
 
 export default function Shell() {
   const router = useRouter();
+  const t = useTheme();
   const [name, setName] = useState('');
   const [passphrase, setPassphrase] = useState('');
   const [busy, setBusy] = useState(false);
@@ -129,7 +131,7 @@ export default function Shell() {
         </Body>
         <ErrorText error={error} />
         {bio.available && enrolled ? (
-          <Button label={`Unlock with ${bio.label}`} onPress={unlockByBiometric} busy={busy} />
+          <Button label={`Unlock with ${bio.label}`} icon={<LockIcon color={t.onAccent} size={18} />} onPress={unlockByBiometric} busy={busy} />
         ) : null}
         <Field
           label="Passphrase"
@@ -141,6 +143,7 @@ export default function Shell() {
         />
         <Button
           label="Unlock"
+          icon={<LockIcon color={bio.available && enrolled ? t.accent : t.onAccent} size={18} />}
           kind={bio.available && enrolled ? 'secondary' : 'primary'}
           onPress={unlock}
           busy={busy}
@@ -162,9 +165,10 @@ export default function Shell() {
           available, so changing your biometrics can never lock you out of your identity.
         </Body>
         <ErrorText error={error} />
-        <Button label={`Turn on ${bio.label} unlock`} onPress={enableBiometrics} busy={busy} />
+        <Button label={`Turn on ${bio.label} unlock`} icon={<LockIcon color={t.onAccent} size={18} />} onPress={enableBiometrics} busy={busy} />
         <Button
           label="Not now"
+          icon={<CloseIcon color={t.muted} size={15} />}
           kind="link"
           onPress={() => { setOfferEnroll(null); setUnlockedWith(null); setLocked(false); router.replace('/spaces'); }}
         />
@@ -179,7 +183,7 @@ export default function Shell() {
         <Field label="Your name" value={name} onChangeText={setName} autoCapitalize="words" maxLength={80} />
         <Field label="Passphrase" value={passphrase} onChangeText={setPassphrase} secureTextEntry autoCapitalize="none" autoCorrect={false} />
         <ErrorText error={error} />
-        <Button label="Create my identity" onPress={create} busy={busy} disabled={!name.trim() || !passphrase} />
+        <Button label="Create my identity" icon={<SparkIcon color={t.onAccent} size={18} />} onPress={create} busy={busy} disabled={!name.trim() || !passphrase} />
       </Screen>
     );
   }
