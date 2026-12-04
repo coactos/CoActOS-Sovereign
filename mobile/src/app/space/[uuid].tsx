@@ -7,35 +7,39 @@
  * device also knows the community on the stack, the roster and governance come from
  * the stack; the two views are the same Space, matched by DID.
  */
-import { useCallback, useState } from 'react';
-import { Text, View } from 'react-native';
+import { useCallback, type ReactNode, useState } from 'react';
+import { Pressable, Text, View } from 'react-native';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import type { CircleDetail, CommunityPolicy, Petition, SpaceListing } from '@coactos/client-core';
 import { SPACE_MODULES, type SpaceModule } from '@coactos/client-core';
 import { Body, Button, Card, Checkbox, ErrorText, Field, Screen, SectionTitle, shortDid, useTheme } from '../../ui';
+import { AgreementsIcon, AssetsIcon, ChatIcon, DecisionsIcon, GroupsIcon, MeetingsIcon, MembersIcon, MetricsIcon, PurposeIcon, RolesIcon, RulesIcon, SkillsIcon, TensionsIcon, VotesIcon } from '../../icons';
 import { spaces, type GovernanceProposal, type Space, type SpaceDetail } from '../../spaces';
 import { inDeviceShell } from '../../device-bridge';
 import { orgParam } from '../../session';
 
-/** label, path on the instance, and whether the section has its own Space scope. */
-const SECTIONS: Record<'Productivity' | 'Governance', Array<[string, string, boolean]>> = {
+/** A workspace section: label, instance path, its own Space scope, and its icon. */
+type Icon = (props: { color: string; size?: number }) => ReactNode;
+type Section = { label: string; path: string; scoped: boolean; icon: Icon };
+
+const SECTIONS: Record<'Productivity' | 'Governance', Section[]> = {
   Productivity: [
-    ['Members', 'members', false],
-    ['Skills', 'skills', true],
-    ['Teams & projects', 'groups', false],
-    ['Chat', 'chats', false],
-    ['Meetings', 'meetings', true],
-    ['Quick votes', 'votes', true],
-    ['Metrics', 'metrics', true],
-    ['Assets', 'assets', true],
+    { label: 'Members', path: 'members', scoped: false, icon: MembersIcon },
+    { label: 'Skills', path: 'skills', scoped: true, icon: SkillsIcon },
+    { label: 'Teams & projects', path: 'groups', scoped: false, icon: GroupsIcon },
+    { label: 'Chat', path: 'chats', scoped: false, icon: ChatIcon },
+    { label: 'Meetings', path: 'meetings', scoped: true, icon: MeetingsIcon },
+    { label: 'Quick votes', path: 'votes', scoped: true, icon: VotesIcon },
+    { label: 'Metrics', path: 'metrics', scoped: true, icon: MetricsIcon },
+    { label: 'Assets', path: 'assets', scoped: true, icon: AssetsIcon },
   ],
   Governance: [
-    ['Purpose', 'purpose', false],
-    ['Tensions', 'tensions', true],
-    ['Roles', 'roles', true],
-    ['Decisions', 'decisions', true],
-    ['Agreements', 'agreements', true],
-    ['Rules', 'rules', true],
+    { label: 'Purpose', path: 'purpose', scoped: false, icon: PurposeIcon },
+    { label: 'Tensions', path: 'tensions', scoped: true, icon: TensionsIcon },
+    { label: 'Roles', path: 'roles', scoped: true, icon: RolesIcon },
+    { label: 'Decisions', path: 'decisions', scoped: true, icon: DecisionsIcon },
+    { label: 'Agreements', path: 'agreements', scoped: true, icon: AgreementsIcon },
+    { label: 'Rules', path: 'rules', scoped: true, icon: RulesIcon },
   ],
 };
 
@@ -229,6 +233,48 @@ export default function SpaceScreen() {
         {circleDetail ? <Text style={{ color: t.muted, fontSize: 12, marginTop: 4 }}>Hosted by {host}</Text> : null}
       </Card>
 
+      <SectionTitle>Workspace</SectionTitle>
+      {base ? (
+        <>
+          <Body muted>
+            Everything a Space does lives here, on {host}. The sections a Space owns open on the Space's own scope.
+          </Body>
+          {(Object.keys(SECTIONS) as Array<'Productivity' | 'Governance'>).map((group) => (
+            <View key={group} style={{ marginTop: 12 }}>
+              <SectionTitle>{group}</SectionTitle>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
+                {SECTIONS[group]
+                  .filter((sec) => modules === null || modules.has(sec.path as SpaceModule))
+                  .map(({ label, path, scoped, icon: Icon }) => (
+                    <Pressable
+                      key={path}
+                      accessibilityRole="button"
+                      accessibilityLabel={label}
+                      onPress={() => router.push((base + '/' + path + (scoped && circle ? `?circleId=${encodeURIComponent(circle)}` : '')) as never)}
+                      style={({ pressed }) => ({ width: 116, alignItems: 'center', paddingVertical: 16, paddingHorizontal: 8, borderWidth: 1, borderColor: t.border, borderRadius: 12, backgroundColor: t.card, opacity: pressed ? 0.7 : 1 })}
+                    >
+                      <Icon color={t.accent} size={22} />
+                      <Text style={{ color: t.fg, fontSize: 13, fontWeight: '600', marginTop: 8, textAlign: 'center' }}>{label}</Text>
+                    </Pressable>
+                  ))}
+              </View>
+            </View>
+          ))}
+          {circle ? (
+            <Button
+              label="This Space on the server"
+              kind="link"
+              onPress={() => router.push(`${base}/group/${encodeURIComponent(circle)}` as never)}
+            />
+          ) : null}
+        </>
+      ) : (
+        <Body muted>
+          This Space is not hosted by an organization this device is signed in to, so its workspace cannot open here
+          yet. Set up or join the organization that runs it.
+        </Body>
+      )}
+
       {stackDetail?.governance ? (
         <>
           <SectionTitle>Governance</SectionTitle>
@@ -345,44 +391,6 @@ export default function SpaceScreen() {
           </Card>
         </>
       ) : null}
-
-      <SectionTitle>Workspace</SectionTitle>
-      {base ? (
-        <>
-          <Body muted>
-            Everything a Space does lives here, on {host}. The sections a Space owns open on the Space's own scope.
-          </Body>
-          {(Object.keys(SECTIONS) as Array<'Productivity' | 'Governance'>).map((group) => (
-            <View key={group} style={{ marginTop: 8 }}>
-              <SectionTitle>{group}</SectionTitle>
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-                {SECTIONS[group].filter(([, path]) => modules === null || modules.has(path as SpaceModule)).map(([label, path, scoped]) => (
-                  <Button
-                    key={path}
-                    label={label}
-                    kind="secondary"
-                    onPress={() => router.push(
-                      (base + '/' + path + (scoped && circle ? `?circleId=${encodeURIComponent(circle)}` : '')) as never,
-                    )}
-                  />
-                ))}
-              </View>
-            </View>
-          ))}
-          {circle ? (
-            <Button
-              label="This Space on the server"
-              kind="link"
-              onPress={() => router.push(`${base}/group/${encodeURIComponent(circle)}` as never)}
-            />
-          ) : null}
-        </>
-      ) : (
-        <Body muted>
-          This Space is not hosted by an organization this device is signed in to, so its workspace cannot open here
-          yet. Set up or join the organization that runs it.
-        </Body>
-      )}
 
       <SectionTitle>Directory &amp; joining</SectionTitle>
       {!access || !listing ? null : (
