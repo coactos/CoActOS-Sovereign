@@ -7,10 +7,10 @@ import { useCallback, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { DEFAULT_SPACE_MODULES, SPACE_MODULES, type CircleSummary, type Petition } from '@coactos/client-core';
-import { Body, Button, Card, Checkbox, ErrorText, Field, SectionTitle, shortDid, useTheme } from '../ui';
+import { Body, Button, Card, Checkbox, EmptyState, ErrorText, Field, SectionTitle, shortDid, useTheme } from '../ui';
 import { TabScreen } from '../tabs';
 import { spaces, petitions, type Invitation, type JoinRequest, type Space } from '../spaces';
-import { ArrowRightIcon } from '../icons';
+import { ChevronRightIcon, PlusIcon, ScanIcon } from '../icons';
 import { connections, type Relationship } from '../connections';
 import { profile } from '../profile';
 import { inDeviceShell } from '../device-bridge';
@@ -306,15 +306,16 @@ export default function Lobby() {
       {message ? <Body>{message}</Body> : null}
 
       {IS_WEB ? (
-        <Button label="New Space" onPress={() => router.push(`/org/${orgParam(WEB_INSTANCE)}/new-group` as never)} />
+        <Button label="New Space" icon={<PlusIcon color={t.onAccent} size={18} />} onPress={() => router.push(`/org/${orgParam(WEB_INSTANCE)}/new-group` as never)} />
       ) : (
         <>
           <Button
             label="New Space"
+            icon={<PlusIcon color={t.onAccent} size={18} />}
             onPress={() => { setFound((f) => !f); setError(null); }}
             disabled={orgs.length === 0}
           />
-          <Button label="Scan a code" kind="secondary" onPress={() => router.push('/add' as never)} />
+          <Button label="Scan a code" kind="secondary" icon={<ScanIcon color={t.accent} size={18} />} onPress={() => router.push('/add' as never)} />
         </>
       )}
       {orgs.length === 0 ? (
@@ -360,14 +361,14 @@ export default function Lobby() {
       ) : null}
 
       <SectionTitle>Invitations</SectionTitle>
-      {invites.length === 0 ? <Body muted>No invitations.</Body> : null}
+      {invites.length === 0 ? <EmptyState title="No invitations" hint="When someone invites you to a Space, it appears here." /> : null}
       {invites.map((inv) => (
         <Card key={inv.uuid}>
           <Text style={{ color: t.fg, fontSize: 16, fontWeight: '600' }}>{inv.communityName ?? 'A Space'}</Text>
           <Body muted>Accepting joins you to this Space.</Body>
           <View style={{ flexDirection: 'row', gap: 16, marginTop: 8 }}>
             <Button label="Accept" kind="secondary" onPress={() => accept(inv)} busy={busy} />
-            <Button label="Decline" kind="link" onPress={() => decline(inv)} />
+            <Button label="Decline" kind="ghost" onPress={() => decline(inv)} />
           </View>
         </Card>
       ))}
@@ -409,11 +410,11 @@ export default function Lobby() {
             hitSlop={12}
             style={({ pressed }) => ({ marginLeft: 12, padding: 8, borderRadius: 8, borderWidth: 1, borderColor: t.border, opacity: pressed ? 0.6 : 1 })}
           >
-            <ArrowRightIcon color={t.accent} size={20} />
+            <ChevronRightIcon color={t.accent} size={20} />
           </Pressable>
         </View>
       </Card>
-      {mine.length === 0 && serverSpaces.length === 0 ? <Body muted>You are not in any Space yet.</Body> : null}
+      {mine.length === 0 && serverSpaces.length === 0 ? <EmptyState title="No Spaces yet" hint="Found a Space, scan an invitation, or accept one above." /> : null}
       {mine.map((s) => (
         <Card key={s.uuid}>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -443,7 +444,7 @@ export default function Lobby() {
                 hitSlop={12}
                 style={({ pressed }) => ({ padding: 8, borderRadius: 8, borderWidth: 1, borderColor: t.border, opacity: pressed ? 0.6 : 1 })}
               >
-                <ArrowRightIcon color={t.accent} size={20} />
+                <ChevronRightIcon color={t.accent} size={20} />
               </Pressable>
               {IS_WEB ? null : <Button label="Invite" kind="secondary" onPress={() => { setInviteTarget(s); setInviteOobi(null); setError(null); }} />}
             </View>
@@ -479,7 +480,7 @@ export default function Lobby() {
                   </Text>
                   <View style={{ flexDirection: 'row', gap: 16, marginTop: 6 }}>
                     <Button label="Endorse" kind="secondary" onPress={() => endorseJoin(s, r)} busy={busy} />
-                    <Button label="Decline" kind="link" onPress={() => declineJoin(s, r)} />
+                    <Button label="Decline" kind="ghost" onPress={() => declineJoin(s, r)} />
                   </View>
                 </View>
               ))}
@@ -501,7 +502,7 @@ export default function Lobby() {
               hitSlop={12}
               style={({ pressed }) => ({ padding: 8, borderRadius: 8, borderWidth: 1, borderColor: t.border, opacity: pressed ? 0.6 : 1 })}
             >
-              <ArrowRightIcon color={t.accent} size={20} />
+              <ChevronRightIcon color={t.accent} size={20} />
             </Pressable>
           </View>
         </Card>
