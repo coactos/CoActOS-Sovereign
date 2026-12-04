@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'expo-router';
 import { Body, Button, ErrorText, Field, Screen, useTheme } from '../ui';
-import { CloseIcon, LockIcon, SparkIcon } from '../icons';
+import { LockIcon, SparkIcon } from '../icons';
 import { openAgent, request } from '../agent';
 import {
   BiometricError, afterPassphraseUnlock, biometricSupport, enrolledAgent, enrollBiometric,
@@ -168,8 +168,7 @@ export default function Shell() {
         <Button label={`Turn on ${bio.label} unlock`} icon={<LockIcon color={t.onAccent} size={18} />} onPress={enableBiometrics} busy={busy} />
         <Button
           label="Not now"
-          icon={<CloseIcon color={t.muted} size={15} />}
-          kind="link"
+          kind="secondary"
           onPress={() => { setOfferEnroll(null); setUnlockedWith(null); setLocked(false); router.replace('/spaces'); }}
         />
       </Screen>

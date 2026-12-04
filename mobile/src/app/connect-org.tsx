@@ -6,6 +6,7 @@
  * bar at the top with Profile highlighted, and this header beneath it.
  */
 import { useEffect, useState } from 'react';
+import { View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Body, Button, Card, ErrorText, Field } from '../ui';
 import { TabScreen } from '../tabs';
@@ -88,6 +89,7 @@ export default function ConnectOrg() {
 
       {!scanning ? (
         <>
+          <View style={{ height: 14 }} />
           <Field label="Setup or invite link (coactos://…)" value={link} onChangeText={(v) => { setLink(v); setPreview(null); setLinkErr(null); }} autoCapitalize="none" autoCorrect={false} placeholder="coactos://join?…" />
           <ErrorText error={linkErr} />
           {preview
