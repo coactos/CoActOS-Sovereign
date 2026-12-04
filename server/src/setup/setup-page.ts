@@ -80,5 +80,5 @@ export function configuredPage(orgName: string): string {
   return page(orgName, `
 <h1>${esc(orgName)}</h1>
 <p class="lead">This organization runs on CoActOS.</p>
-<div class="card"><p style="margin:0">Open the CoActOS app to join or sign in.</p></div>`);
+<div class="card"><p style="margin:0">Open the CoActOS app to join or sign in. <a href="/directory">Browse the public Spaces</a>.</p></div>`);
 }

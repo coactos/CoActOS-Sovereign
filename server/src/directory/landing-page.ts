@@ -34,6 +34,7 @@ export function renderNotListedPage(domain: string): string {
   <p>A Space appears here only after it chooses to be listed, and this address is not on
   the list at <strong>${esc(domain)}</strong>. It may have withdrawn its listing, or the
   address may be mistyped.</p>
+  <p><a href="/directory">Browse the public directory</a>.</p>
 </main></body>
 </html>`;
 }
@@ -87,7 +88,72 @@ export function renderLandingPage(view: SpaceListingView): string {
       <dt>Listed</dt><dd>${esc(view.listedAt)}</dd>
     </dl>
   </details>
-  <footer>This page is an index entry published by the Space. Joining is decided inside the Space.</footer>
+  <footer>This page is an index entry published by the Space. Joining is decided inside the Space. <a href="/directory">Browse all Spaces</a>.</footer>
+</main>
+</body>
+</html>`;
+}
+
+
+/** The public directory: this instance's listed Spaces, as a page anyone can read (P10). */
+export function renderDirectoryPage(input: { orgName: string; vtnDid: string | null; domain: string; spaces: SpaceListingView[] }): string {
+  const items = input.spaces.map((s) => {
+    const n = s.join.minApprovals ?? 3;
+    const join = s.join.mode === 'petition'
+      ? `Petition to join · ${n} member${n === 1 ? '' : 's'} must endorse`
+      : 'Invitation only';
+    return `    <a class="space" href="/s/${encodeURIComponent(s.circleId)}">
+` +
+           `      <span class="title">${esc(s.title)}</span>
+` +
+           `      <span class="meta">${esc(s.kind)} · ${s.memberCount} member${s.memberCount === 1 ? '' : 's'}</span>
+` +
+           `      <span class="purpose">${esc(s.purpose) || '<em>No purpose given yet.</em>'}</span>
+` +
+           `      <span class="join">${join}</span>
+    </a>`;
+  }).join('\n');
+  const list = input.spaces.length
+    ? `  <section class="grid">${items}</section>`
+    : '  <p class="empty">No Spaces are listed yet. A Space appears here only after it chooses to be listed.</p>';
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${esc(input.orgName)} — Spaces</title>
+<meta name="description" content="The public Spaces of ${esc(input.orgName)} on CoActOS.">
+<style>
+ :root { color-scheme: light dark; }
+ body { font: 16px/1.5 system-ui, -apple-system, Segoe UI, sans-serif; margin: 0; padding: 2.5rem 1.25rem;
+        display: flex; justify-content: center; color: #1f2328; background: #fff; }
+ @media (prefers-color-scheme: dark) { body { color: #e6edf3; background: #0d1117; } }
+ .space { border-color: #d0d7de; }
+ @media (prefers-color-scheme: dark) { .space { border-color: #30363d; } }
+ main { max-width: 44rem; width: 100%; }
+ h1 { font-size: 1.9rem; margin: 0 0 .4rem; }
+ .lead { opacity: .8; margin: 0 0 1rem; }
+ .vtn { font-size: .85rem; opacity: .7; margin: 0 0 1.5rem; word-break: break-all; }
+ .vtn code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+ .grid { display: grid; gap: .9rem; }
+ .space { display: block; padding: 1rem 1.1rem; border: 1px solid; border-radius: .75rem; text-decoration: none; color: inherit; }
+ .space:hover { border-color: #2563eb; }
+ .title { display: block; font-size: 1.15rem; font-weight: 700; margin-bottom: .15rem; }
+ .meta { display: block; font-size: .8rem; opacity: .6; text-transform: uppercase; letter-spacing: .05em; }
+ .purpose { display: block; margin: .45rem 0; opacity: .9; }
+ .join { font-size: .85rem; opacity: .75; }
+ .empty { opacity: .7; }
+ footer { margin-top: 2rem; font-size: .8rem; opacity: .6; }
+ a { color: #2563eb; }
+</style>
+</head>
+<body>
+<main>
+  <h1>${esc(input.orgName)}</h1>
+  <p class="lead">The public Spaces of this organization's trust network.</p>
+  ${input.vtnDid ? `<p class="vtn">VTN <code>${esc(input.vtnDid)}</code></p>` : ''}
+  ${list}
+  <footer>Each listing is signed by the Space itself, so anyone can check it. The directory is an index, never an authority.</footer>
 </main>
 </body>
 </html>`;

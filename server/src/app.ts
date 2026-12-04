@@ -15,7 +15,7 @@ import { SpaceModuleService } from './circles/space-module-service.js';
 import { SkillService } from './circles/skill-service.js';
 import { AssetService } from './circles/asset-service.js';
 import { SpaceDirectoryService } from './directory/space-directory-service.js';
-import { renderLandingPage, renderNotListedPage } from './directory/landing-page.js';
+import { renderDirectoryPage, renderLandingPage, renderNotListedPage } from './directory/landing-page.js';
 import { PolicyService } from './policy/policy-service.js';
 import { RoleService } from './roles/role-service.js';
 import { GovernanceService } from './governance/governance-service.js';
@@ -291,6 +291,16 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     const view = await spaceDirectory.landing(req.params.space).catch(() => null);
     if (!view) return reply.status(404).type('text/html').header('cache-control', 'no-store').send(renderNotListedPage(deps.domain));
     return reply.type('text/html').header('cache-control', 'public, max-age=60').send(renderLandingPage(view));
+  });
+
+  // The public directory: every Space this instance currently lists, as a page (P10).
+  app.get('/directory', async (_req, reply) => {
+    const info = await setup.instance();
+    if (!info) return reply.redirect('/setup');
+    const { spaces } = await spaceDirectory.list().catch(() => ({ spaces: [] }));
+    return reply.type('text/html').header('cache-control', 'public, max-age=60').send(renderDirectoryPage({
+      orgName: info.orgName, vtnDid: info.vtnDid ?? null, domain: deps.domain, spaces,
+    }));
   });
 
   // Client-side routes of the web app (e.g. /org/…, /link) get the app shell.
