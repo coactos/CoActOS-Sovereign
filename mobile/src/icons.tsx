@@ -268,6 +268,17 @@ export function AssetsIcon({ color, size = 24 }: { color: string; size?: number 
   ));
 }
 
+/** Workboards — kanban columns. */
+export function BoardIcon({ color, size = 24 }: { color: string; size?: number }) {
+  return icon(color, size, (
+    <>
+      <Rect x="3" y="3" width="6" height="18" rx="1.5" />
+      <Rect x="11" y="3" width="6" height="12" rx="1.5" />
+      <Rect x="19" y="3" width="2.5" height="18" rx="1.25" />
+    </>
+  ));
+}
+
 /** Rules / governance — a shield. */
 export function RulesIcon({ color, size = 24 }: { color: string; size?: number }) {
   return icon(color, size, (

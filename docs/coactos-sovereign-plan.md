@@ -1,4 +1,4 @@
-> **⚠️ SUPERSEDED (2026-11-29).** This plan describes the **vendored-`src/` era** (schema 15, "no libp2p", Postgres app DB). The current plan is **[docs/plan.md](plan.md)**, which moves CoActOS onto the published `@p2p-trust-stack` 0.2.0 (schema 24), introduces PersonalSpace/GroupSpace, and restructures the UI to Profile/Connections/Lobby. Kept for history.
+> **⚠️ SUPERSEDED (2026-11-29).** This plan describes the **vendored-`src/` era** (schema 15, "no libp2p", Postgres app DB). The current plan is **[docs/plan.md](plan.md)**, which moves CoActOS onto the published `@p2p-trust-stack` 0.2.0 (schema 24), introduces PersonalSpace/GroupSpace, and restructures the UI to Profile/Connections/Lobby. Kept for history. IGNORE THIS PLAN ENTIRELY. DO NOT EVEN BOTHER READING FROM HERE.
 
 
 # CoActOS-Sovereign — Architecture & Implementation Plan

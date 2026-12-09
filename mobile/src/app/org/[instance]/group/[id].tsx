@@ -89,6 +89,13 @@ export default function Group() {
         <Button label="Leave this group" kind="link" onPress={() => void act((s, tok) => s.api.removeCircleMember(tok, id, me!.did)).then((ok) => ok && router.back())} />
       ) : null}
 
+      <SectionTitle>Workboards</SectionTitle>
+      {circle.youAreMember ? (
+        <Button label="Open workboards" onPress={() => router.push(`${base}/workboards?circleId=${id}` as never)} />
+      ) : (
+        <Body muted>Join this {circle.kind} to work its boards.</Body>
+      )}
+
       <SectionTitle>Decide together</SectionTitle>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 16 }}>
         {circle.youAreMember ? (

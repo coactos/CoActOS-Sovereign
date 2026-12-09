@@ -14,6 +14,7 @@ import { CircleService } from './circles/circle-service.js';
 import { SpaceModuleService } from './circles/space-module-service.js';
 import { SkillService } from './circles/skill-service.js';
 import { AssetService } from './circles/asset-service.js';
+import { WorkboardService } from './circles/workboard-service.js';
 import { SpaceDirectoryService } from './directory/space-directory-service.js';
 import { renderDirectoryPage, renderLandingPage, renderNotListedPage } from './directory/landing-page.js';
 import { PolicyService } from './policy/policy-service.js';
@@ -104,6 +105,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const spaceModules = new SpaceModuleService({ db: deps.db, governance });
   const skills = new SkillService({ db: deps.db, governance });
   const assets = new AssetService({ db: deps.db, governance });
+  const workboards = new WorkboardService({ db: deps.db, governance });
   const signatures = new SignatureService({ db: deps.db, trust: deps.trust });
   const roles = new RoleService({ db: deps.db, governance, signatures, notifications });
   const agreements = new AgreementService({ db: deps.db, governance, signatures, notifications });
@@ -387,6 +389,39 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     assets.create(req.member!, req.params.id, req.body ?? {}));
   app.post<{ Params: { id: string; assetId: string } } & { Body: Record<string, unknown> }>(`${API}/circles/:id/assets/:assetId/versions`, { preHandler: requireMember }, async (req) =>
     assets.addVersion(req.member!, req.params.id, req.params.assetId, req.body ?? {}));
+  // A group's workboards and tasks (D-34) — multiple boards per team/project, member-writable.
+  type Board = { Params: { id: string; boardId: string } };
+  type TaskId = { Params: { id: string; taskId: string } };
+  app.get<Id>(`${API}/circles/:id/workboards`, { preHandler: requireMember }, async (req) =>
+    workboards.list(req.member!, req.params.id));
+  app.post<Id & { Body: Record<string, unknown> }>(`${API}/circles/:id/workboards`, { preHandler: requireMember }, async (req) =>
+    workboards.create(req.member!, req.params.id, req.body ?? {}));
+  app.get<Board>(`${API}/circles/:id/workboards/:boardId`, { preHandler: requireMember }, async (req) =>
+    workboards.get(req.member!, req.params.id, req.params.boardId));
+  app.patch<Board & { Body: Record<string, unknown> }>(`${API}/circles/:id/workboards/:boardId`, { preHandler: requireMember }, async (req) =>
+    workboards.update(req.member!, req.params.id, req.params.boardId, req.body ?? {}));
+  app.delete<Board>(`${API}/circles/:id/workboards/:boardId`, { preHandler: requireMember }, async (req) =>
+    workboards.remove(req.member!, req.params.id, req.params.boardId));
+  app.post<Board & { Body: Record<string, unknown> }>(`${API}/circles/:id/workboards/:boardId/tasks`, { preHandler: requireMember }, async (req) =>
+    workboards.addToBoard(req.member!, req.params.id, req.params.boardId, req.body ?? {}));
+  app.put<Board & TaskId & { Body: Record<string, unknown> }>(`${API}/circles/:id/workboards/:boardId/tasks/:taskId/move`, { preHandler: requireMember }, async (req) =>
+    workboards.moveOnBoard(req.member!, req.params.id, req.params.boardId, req.params.taskId, req.body ?? {}));
+  app.delete<Board & TaskId>(`${API}/circles/:id/workboards/:boardId/tasks/:taskId`, { preHandler: requireMember }, async (req) =>
+    workboards.removeFromBoard(req.member!, req.params.id, req.params.boardId, req.params.taskId));
+  app.get<Id>(`${API}/circles/:id/tasks`, { preHandler: requireMember }, async (req) =>
+    workboards.listTasks(req.member!, req.params.id));
+  app.post<Id & { Body: Record<string, unknown> }>(`${API}/circles/:id/tasks`, { preHandler: requireMember }, async (req) =>
+    workboards.createTask(req.member!, req.params.id, req.body ?? {}));
+  app.get<TaskId>(`${API}/circles/:id/tasks/:taskId`, { preHandler: requireMember }, async (req) =>
+    workboards.task(req.member!, req.params.id, req.params.taskId));
+  app.patch<TaskId & { Body: Record<string, unknown> }>(`${API}/circles/:id/tasks/:taskId`, { preHandler: requireMember }, async (req) =>
+    workboards.updateTask(req.member!, req.params.id, req.params.taskId, req.body ?? {}));
+  app.post<TaskId>(`${API}/circles/:id/tasks/:taskId/archive`, { preHandler: requireMember }, async (req) =>
+    workboards.archiveTask(req.member!, req.params.id, req.params.taskId, true));
+  app.post<TaskId>(`${API}/circles/:id/tasks/:taskId/unarchive`, { preHandler: requireMember }, async (req) =>
+    workboards.archiveTask(req.member!, req.params.id, req.params.taskId, false));
+  app.delete<TaskId>(`${API}/circles/:id/tasks/:taskId`, { preHandler: requireMember }, async (req) =>
+    workboards.removeTask(req.member!, req.params.id, req.params.taskId));
   app.put<Id & { Body: { modules?: Array<{ module: string; enabled: boolean }> } }>(`${API}/circles/:id/modules`, { preHandler: requireMember }, async (req) =>
     spaceModules.set(req.member!, req.params.id, req.body?.modules ?? []));
 

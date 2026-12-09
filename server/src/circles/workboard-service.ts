@@ -1,0 +1,538 @@
+/**
+ * Workboards and tasks (D-34, ported from the SaaS and re-keyed to Sovereign).
+ *
+ * A workboard belongs to a group — a circle of kind `team` or `project` — and a
+ * circle may have several. A task belongs to the same circle and sits on exactly
+ * one board (a `task_board_positions` row); its `status` is the name of the column
+ * it is in, and moving into the board's `done_column` marks it completed. People are
+ * the VTA's UUID (`identity_uuid`) throughout; the API accepts assignee DIDs (what
+ * the app has) and resolves them.
+ *
+ * Who may do what: reading, creating, editing and moving tasks is open to the
+ * circle's members; the board structure (create, rename/move columns, delete a
+ * board) is the circle's admins (`group.edit`).
+ */
+import { randomUUID } from 'node:crypto';
+import { IdentityError } from '../identity/member-identity.js';
+import type { AuthedMember } from '../identity/member-service.js';
+import type { Db } from '../db/sqlite.js';
+import type { GovernanceService } from '../governance/governance-service.js';
+import type { TaskPriority } from '@coactos/client-core/workboards';
+
+const PRIORITIES = new Set(['low', 'medium', 'high', 'urgent']);
+const DONE_NAMES = new Set(['done', 'complete', 'completed', 'finished']);
+
+interface ColumnRow { id: string; name: string; order: number }
+
+export class WorkboardService {
+  readonly #db: Db;
+  readonly #gov: GovernanceService;
+
+  constructor(deps: { db: Db; governance: GovernanceService }) {
+    this.#db = deps.db;
+    this.#gov = deps.governance;
+  }
+
+  // ── workboards ────────────────────────────────────────────────────────────
+
+  async list(m: AuthedMember, circleId: string): Promise<{ workboards: unknown[] }> {
+    await this.#memberOf(circleId, m);
+    const boards = (await this.#db.query(
+      `SELECT id, circle_id, name, description, columns, done_column_id, is_default, created_by, created_at, updated_at
+         FROM app.workboards WHERE circle_id = $1 ORDER BY is_default DESC, created_at ASC`, [circleId],
+    )).rows;
+    const ids = boards.map((b) => b.id as string);
+    const positions = ids.length ? (await this.#positions(ids)).positions : [];
+    const assignees = ids.length ? await this.#assignees(ids) : new Map<string, unknown[]>();
+    return { workboards: boards.map((b) => this.#shapeBoard(b, positions, assignees)) };
+  }
+
+  async get(m: AuthedMember, circleId: string, boardId: string): Promise<{ workboard: unknown }> {
+    await this.#memberOf(circleId, m);
+    const b = (await this.#db.query(
+      `SELECT id, circle_id, name, description, columns, done_column_id, is_default, created_by, created_at, updated_at
+         FROM app.workboards WHERE id = $1 AND circle_id = $2`, [boardId, circleId],
+    )).rows[0];
+    if (!b) throw new IdentityError('No such workboard in this group.', 404);
+    const positions = (await this.#positions([boardId])).positions;
+    const assignees = await this.#assignees([boardId]);
+    return { workboard: this.#shapeBoard(b, positions, assignees) };
+  }
+
+  /** Create a board from an explicit column list (from a template or scratch). */
+  async create(m: AuthedMember, circleId: string, body: { name?: unknown; description?: unknown; columns?: unknown; isDefault?: unknown }) {
+    await this.#memberOf(circleId, m);
+    await this.#gov.require(m, 'group.edit', circleId);
+    const name = text(body.name, 'name', 1, 120);
+    const description = body.description === undefined ? '' : text(body.description, 'description', 0, 4000);
+    const columns = parseColumns(body.columns);
+    const isDefault = body.isDefault === true;
+    const id = randomUUID();
+    if (isDefault) {
+      await this.#db.query('UPDATE app.workboards SET is_default = false WHERE circle_id = $1', [circleId]);
+    }
+    await this.#db.query(
+      `INSERT INTO app.workboards (id, circle_id, name, description, columns, done_column_id, is_default, created_by)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+      [id, circleId, name, description, JSON.stringify(columns), detectDone(columns), isDefault, m.identityUuid],
+    );
+    return this.get(m, circleId, id);
+  }
+
+  /**
+   * Rename, reorder, add or remove columns — the whole column list is replaced.
+   * Renaming a column updates the `status` of every task in it; pointing
+   * `doneColumnId` at a column marks its tasks completed.
+   */
+  async update(m: AuthedMember, circleId: string, boardId: string, body: { name?: unknown; description?: unknown; columns?: unknown; doneColumnId?: unknown }) {
+    await this.#memberOf(circleId, m);
+    await this.#gov.require(m, 'group.edit', circleId);
+    const b = (await this.#db.query('SELECT id, columns, done_column_id FROM app.workboards WHERE id = $1 AND circle_id = $2', [boardId, circleId])).rows[0];
+    if (!b) throw new IdentityError('No such workboard in this group.', 404);
+
+    const updates: string[] = [];
+    const vals: unknown[] = [];
+    const set = (col: string, v: unknown) => { vals.push(v); updates.push(`${col} = $${vals.length + 1}`); };
+
+    if (body.name !== undefined) set('name', text(body.name, 'name', 1, 120));
+    if (body.description !== undefined) set('description', text(body.description, 'description', 0, 4000));
+
+    if (body.columns !== undefined) {
+      const next = parseColumns(body.columns);
+      const old: ColumnRow[] = Array.isArray(b.columns) ? b.columns : [];
+      for (const col of next) {
+        const before = old.find((c) => c.id === col.id);
+        if (before && before.name !== col.name) {
+          await this.#db.query(
+            'UPDATE app.tasks SET status = $3, updated_at = now() WHERE id IN (SELECT task_id FROM app.task_board_positions WHERE workboard_id = $1 AND column_id = $2)',
+            [boardId, col.id, col.name],
+          );
+        }
+      }
+      set('columns', JSON.stringify(next));
+    }
+
+    if (body.doneColumnId !== undefined) {
+      const doneColumnId = body.doneColumnId === null || body.doneColumnId === '' ? null : text(body.doneColumnId, 'doneColumnId', 1, 200);
+      set('done_column_id', doneColumnId);
+      // Recompute completion for every task on the board against the (possibly null) done column.
+      await this.#db.query(
+        `UPDATE app.tasks SET is_completed = CASE WHEN $2 IS NULL THEN 0
+             ELSE EXISTS(SELECT 1 FROM app.task_board_positions p WHERE p.task_id = app.tasks.id AND p.workboard_id = $1 AND p.column_id = $2) END,
+           completed_at = CASE
+             WHEN $2 IS NULL THEN NULL
+             WHEN EXISTS(SELECT 1 FROM app.task_board_positions p WHERE p.task_id = app.tasks.id AND p.workboard_id = $1 AND p.column_id = $2)
+               THEN coalesce(completed_at, now()) ELSE NULL END, updated_at = now()
+           WHERE id IN (SELECT task_id FROM app.task_board_positions WHERE workboard_id = $1)`,
+        [boardId, doneColumnId],
+      );
+    }
+
+    if (!updates.length) return this.get(m, circleId, boardId);
+    updates.push('updated_at = now()');
+    await this.#db.query(`UPDATE app.workboards SET ${updates.join(', ')} WHERE id = $1`, [boardId, ...vals]);
+    return this.get(m, circleId, boardId);
+  }
+
+  async remove(m: AuthedMember, circleId: string, boardId: string) {
+    await this.#memberOf(circleId, m);
+    await this.#gov.require(m, 'group.edit', circleId);
+    const r = await this.#db.query('DELETE FROM app.workboards WHERE id = $1 AND circle_id = $2', [boardId, circleId]);
+    if (!r.rowCount) throw new IdentityError('No such workboard in this group.', 404);
+    return { removed: true };
+  }
+
+  // ── tasks ─────────────────────────────────────────────────────────────────
+
+  async createTask(m: AuthedMember, circleId: string, body: Record<string, unknown>) {
+    await this.#memberOf(circleId, m);
+    const fields = this.#taskFields(body);
+    const assigneeUuids = await this.#assigneeUuids(circleId, body.assignees ?? []);
+
+    let board = null as null | { id: string; columns: ColumnRow[] };
+    if (typeof body.workboardId === 'string' && body.workboardId) {
+      board = (await this.#db.query('SELECT id, columns FROM app.workboards WHERE id = $1 AND circle_id = $2', [body.workboardId, circleId])).rows[0] ?? null;
+    }
+    if (!board) {
+      board = (await this.#db.query('SELECT id, columns FROM app.workboards WHERE circle_id = $1 ORDER BY is_default DESC, created_at ASC LIMIT 1', [circleId])).rows[0] ?? null;
+    }
+    if (!board) throw new IdentityError('This group has no workboard yet. Create one first.', 409);
+
+    const columns: ColumnRow[] = Array.isArray(board.columns) ? board.columns : [];
+    const column = pickColumn(columns, typeof body.columnId === 'string' ? body.columnId : undefined);
+
+    const id = randomUUID();
+    const client = await this.#db.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(
+        `INSERT INTO app.tasks (id, circle_id, name, description, goals, definition_of_done, status, priority, estimated_hours, actual_hours, due_date, tags, created_by)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+        [id, circleId, fields.name, fields.description, fields.goals, fields.definitionOfDone, column.name, fields.priority,
+          fields.estimatedHours, fields.actualHours, fields.dueDate, JSON.stringify(fields.tags), m.identityUuid],
+      );
+      for (const uuid of assigneeUuids) {
+        await client.query('INSERT INTO app.task_assignees (id, task_id, identity_uuid) VALUES ($1, $2, $3)', [randomUUID(), id, uuid]);
+      }
+      const inColumn = (await client.query(
+        'SELECT count(*)::int AS n FROM app.task_board_positions WHERE workboard_id = $1 AND column_id = $2', [board.id, column.id],
+      )).rows[0].n;
+      await client.query(
+        'INSERT INTO app.task_board_positions (id, task_id, workboard_id, column_id, position) VALUES ($1, $2, $3, $4, $5)',
+        [randomUUID(), id, board.id, column.id, inColumn],
+      );
+      const done = await this.#doneColumn(board.id);
+      if (done && done === column.id) {
+        await client.query('UPDATE app.tasks SET is_completed = true, completed_at = now() WHERE id = $1', [id]);
+      }
+      await client.query('COMMIT');
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw err;
+    } finally {
+      client.release();
+    }
+    return this.#taskView(circleId, id);
+  }
+
+  async task(m: AuthedMember, circleId: string, taskId: string) {
+    await this.#memberOf(circleId, m);
+    return this.#taskView(circleId, taskId);
+  }
+
+  async listTasks(m: AuthedMember, circleId: string) {
+    await this.#memberOf(circleId, m);
+    const rows = (await this.#db.query('SELECT id FROM app.tasks WHERE circle_id = $1 AND is_archived = false ORDER BY created_at DESC', [circleId])).rows;
+    const out: unknown[] = [];
+    for (const r of rows) out.push((await this.#taskView(circleId, r.id as string)).task);
+    return { tasks: out };
+  }
+
+  async updateTask(m: AuthedMember, circleId: string, taskId: string, body: Record<string, unknown>) {
+    await this.#memberOf(circleId, m);
+    const task = (await this.#db.query('SELECT id FROM app.tasks WHERE id = $1 AND circle_id = $2', [taskId, circleId])).rows[0];
+    if (!task) throw new IdentityError('No such task in this group.', 404);
+
+    const updates: string[] = [];
+    const vals: unknown[] = [];
+    const set = (col: string, v: unknown) => { vals.push(v); updates.push(`${col} = $${vals.length + 1}`); };
+
+    if (body.name !== undefined) set('name', text(body.name, 'name', 1, 200));
+    if (body.description !== undefined) set('description', text(body.description, 'description', 0, 8000));
+    if (body.goals !== undefined) set('goals', text(body.goals, 'goals', 0, 8000));
+    if (body.definitionOfDone !== undefined) set('definition_of_done', text(body.definitionOfDone, 'definitionOfDone', 0, 8000));
+    if (body.priority !== undefined) set('priority', priority(body.priority));
+    if (body.estimatedHours !== undefined) set('estimated_hours', optionalNumber(body.estimatedHours, 'estimatedHours', 0, 1_000_000));
+    if (body.actualHours !== undefined) set('actual_hours', optionalNumber(body.actualHours, 'actualHours', 0, 1_000_000));
+    if (body.dueDate !== undefined) set('due_date', optionalDate(body.dueDate, 'dueDate'));
+    if (body.tags !== undefined) set('tags', JSON.stringify(tags(body.tags)));
+    if (body.isArchived !== undefined) set('is_archived', body.isArchived === true);
+
+    if (body.assignees !== undefined) {
+      const uuids = await this.#assigneeUuids(circleId, body.assignees);
+      await this.#syncAssignees(taskId, uuids);
+    }
+
+    if (updates.length) {
+      updates.push('updated_at = now()');
+      await this.#db.query(`UPDATE app.tasks SET ${updates.join(', ')} WHERE id = $1`, [taskId, ...vals]);
+    }
+    return this.#taskView(circleId, taskId);
+  }
+
+  async archiveTask(m: AuthedMember, circleId: string, taskId: string, archive: boolean) {
+    await this.#memberOf(circleId, m);
+    const r = await this.#db.query('UPDATE app.tasks SET is_archived = $3, updated_at = now() WHERE id = $1 AND circle_id = $2', [taskId, circleId, archive]);
+    if (!r.rowCount) throw new IdentityError('No such task in this group.', 404);
+    return this.#taskView(circleId, taskId);
+  }
+
+  async removeTask(m: AuthedMember, circleId: string, taskId: string) {
+    await this.#memberOf(circleId, m);
+    const r = await this.#db.query('DELETE FROM app.tasks WHERE id = $1 AND circle_id = $2', [taskId, circleId]);
+    if (!r.rowCount) throw new IdentityError('No such task in this group.', 404);
+    return { removed: true };
+  }
+
+  /** Move a task to another column and/or position on one board (status follows the column). */
+  async moveOnBoard(m: AuthedMember, circleId: string, boardId: string, taskId: string, body: { columnId?: unknown; position?: unknown }) {
+    await this.#memberOf(circleId, m);
+    const board = (await this.#db.query('SELECT id, columns FROM app.workboards WHERE id = $1 AND circle_id = $2', [boardId, circleId])).rows[0];
+    if (!board) throw new IdentityError('No such workboard in this group.', 404);
+    const columns: ColumnRow[] = Array.isArray(board.columns) ? board.columns : [];
+    const columnId = typeof body.columnId === 'string' && body.columnId ? body.columnId : undefined;
+    const position = Number(body.position);
+    if (!Number.isInteger(position) || position < 0) throw new IdentityError('position must be a non-negative integer.', 400);
+    const column = pickColumn(columns, columnId);
+
+    const cur = (await this.#db.query('SELECT id, column_id, position FROM app.task_board_positions WHERE task_id = $1 AND workboard_id = $2', [taskId, boardId])).rows[0];
+    if (!cur) throw new IdentityError('That task is not on this workboard.', 404);
+
+    const oldColumn = cur.column_id as string;
+    const oldPos = cur.position as number;
+    if (oldColumn === column.id && oldPos === position) return this.#taskView(circleId, taskId);
+
+    if (oldColumn === column.id) {
+      if (oldPos < position) {
+        await this.#db.query('UPDATE app.task_board_positions SET position = position - 1 WHERE workboard_id = $1 AND column_id = $2 AND position > $3 AND position <= $4', [boardId, column.id, oldPos, position]);
+      } else {
+        await this.#db.query('UPDATE app.task_board_positions SET position = position + 1 WHERE workboard_id = $1 AND column_id = $2 AND position >= $3 AND position < $4', [boardId, column.id, position, oldPos]);
+      }
+    } else {
+      await this.#db.query('UPDATE app.task_board_positions SET position = position - 1 WHERE workboard_id = $1 AND column_id = $2 AND position > $3', [boardId, oldColumn, oldPos]);
+      await this.#db.query('UPDATE app.task_board_positions SET position = position + 1 WHERE workboard_id = $1 AND column_id = $2 AND position >= $3', [boardId, column.id, position]);
+    }
+    await this.#db.query('UPDATE app.task_board_positions SET column_id = $2, position = $3, updated_at = now() WHERE id = $1', [cur.id, column.id, position]);
+
+    const done = await this.#doneColumn(boardId);
+    await this.#db.query(
+      'UPDATE app.tasks SET status = $2, is_completed = $3, completed_at = $4, updated_at = now() WHERE id = $1',
+      [taskId, column.name, column.id === done, column.id === done ? new Date() : null],
+    );
+    return this.#taskView(circleId, taskId);
+  }
+
+  /** Put an existing circle task onto a board's column (moves it if already on one). */
+  async addToBoard(m: AuthedMember, circleId: string, boardId: string, body: { taskId?: unknown; columnId?: unknown }) {
+    await this.#memberOf(circleId, m);
+    const board = (await this.#db.query('SELECT id, columns FROM app.workboards WHERE id = $1 AND circle_id = $2', [boardId, circleId])).rows[0];
+    if (!board) throw new IdentityError('No such workboard in this group.', 404);
+    const taskId = text(body.taskId, 'taskId', 1, 200);
+    const task = (await this.#db.query('SELECT id FROM app.tasks WHERE id = $1 AND circle_id = $2', [taskId, circleId])).rows[0];
+    if (!task) throw new IdentityError('No such task in this group.', 404);
+    const columns: ColumnRow[] = Array.isArray(board.columns) ? board.columns : [];
+    const columnId = typeof body.columnId === 'string' && body.columnId ? body.columnId : undefined;
+    const column = pickColumn(columns, columnId);
+
+    const inColumn = (await this.#db.query('SELECT count(*)::int AS n FROM app.task_board_positions WHERE workboard_id = $1 AND column_id = $2', [boardId, column.id])).rows[0].n;
+    await this.#db.query(
+      `INSERT INTO app.task_board_positions (id, task_id, workboard_id, column_id, position) VALUES ($1, $2, $3, $4, $5)
+       ON CONFLICT (task_id, workboard_id) DO UPDATE SET column_id = excluded.column_id, position = excluded.position, updated_at = now()`,
+      [randomUUID(), taskId, boardId, column.id, inColumn],
+    );
+    const done = await this.#doneColumn(boardId);
+    await this.#db.query(
+      'UPDATE app.tasks SET status = $2, is_completed = $3, completed_at = $4, updated_at = now() WHERE id = $1',
+      [taskId, column.name, column.id === done, column.id === done ? new Date() : null],
+    );
+    return this.#taskView(circleId, taskId);
+  }
+
+  async removeFromBoard(m: AuthedMember, circleId: string, boardId: string, taskId: string) {
+    await this.#memberOf(circleId, m);
+    const pos = (await this.#db.query('SELECT id, column_id, position FROM app.task_board_positions WHERE task_id = $1 AND workboard_id = $2', [taskId, boardId])).rows[0];
+    if (!pos) throw new IdentityError('That task is not on this workboard.', 404);
+    await this.#db.query('DELETE FROM app.task_board_positions WHERE id = $1', [pos.id]);
+    await this.#db.query('UPDATE app.task_board_positions SET position = position - 1 WHERE workboard_id = $1 AND column_id = $2 AND position > $3', [boardId, pos.column_id, pos.position]);
+    return { removed: true };
+  }
+
+  // ── helpers ───────────────────────────────────────────────────────────────
+
+  async #memberOf(circleId: string, m: AuthedMember) {
+    const c = await this.#db.query('SELECT 1 FROM app.circles WHERE id = $1', [circleId]);
+    if (!c.rowCount) throw new IdentityError('No such group.', 404);
+    const cm = await this.#db.query('SELECT 1 FROM app.circle_members WHERE circle_id = $1 AND identity_uuid = $2', [circleId, m.identityUuid]);
+    if (!cm.rowCount) throw new IdentityError('You are not a member of this group.', 403);
+  }
+
+  #taskFields(body: Record<string, unknown>) {
+    const name = text(body.name, 'name', 1, 200);
+    const description = body.description === undefined || body.description === null ? '' : text(body.description, 'description', 0, 8000);
+    const goals = body.goals === undefined || body.goals === null ? '' : text(body.goals, 'goals', 0, 8000);
+    const definitionOfDone = body.definitionOfDone === undefined || body.definitionOfDone === null ? '' : text(body.definitionOfDone, 'definitionOfDone', 0, 8000);
+    return {
+      name,
+      description,
+      goals,
+      definitionOfDone,
+      priority: body.priority === undefined ? 'medium' as TaskPriority : priority(body.priority),
+      estimatedHours: optionalNumber(body.estimatedHours, 'estimatedHours', 0, 1_000_000),
+      actualHours: optionalNumber(body.actualHours, 'actualHours', 0, 1_000_000),
+      dueDate: optionalDate(body.dueDate, 'dueDate'),
+      tags: tags(body.tags),
+    };
+  }
+
+  /** Resolve assignee DIDs to member UUIDs, verifying each is in the circle. */
+  async #assigneeUuids(circleId: string, raw: unknown): Promise<string[]> {
+    if (!Array.isArray(raw)) throw new IdentityError('assignees must be an array of member DIDs.', 400);
+    const out: string[] = [];
+    for (const did of raw) {
+      if (typeof did !== 'string') throw new IdentityError('assignees must be an array of member DIDs.', 400);
+      const m = (await this.#db.query('SELECT identity_uuid FROM app.members WHERE did = $1', [did])).rows[0];
+      if (!m) throw new IdentityError('That person is not a member of this organization.', 404);
+      const cm = await this.#db.query('SELECT 1 FROM app.circle_members WHERE circle_id = $1 AND identity_uuid = $2', [circleId, m.identity_uuid]);
+      if (!cm.rowCount) throw new IdentityError('Assignees must be members of this group.', 404);
+      if (!out.includes(m.identity_uuid as string)) out.push(m.identity_uuid as string);
+    }
+    return out;
+  }
+
+  /** Differential assignee update, preserving history (removed → inactive). */
+  async #syncAssignees(taskId: string, next: string[]) {
+    const current = (await this.#db.query('SELECT identity_uuid FROM app.task_assignees WHERE task_id = $1 AND status = $2', [taskId, 'active'])).rows.map((r) => r.identity_uuid as string);
+    const removed = current.filter((u) => !next.includes(u));
+    const added = next.filter((u) => !current.includes(u));
+    if (removed.length) {
+      await this.#db.query(
+        'UPDATE app.task_assignees SET status = $3, unassigned_at = now() WHERE task_id = $1 AND identity_uuid = ANY($2) AND status = $4',
+        [taskId, removed, 'inactive', 'active'],
+      );
+    }
+    for (const uuid of added) {
+      const existing = (await this.#db.query('SELECT id FROM app.task_assignees WHERE task_id = $1 AND identity_uuid = $2 AND status = $3', [taskId, uuid, 'inactive'])).rows[0];
+      if (existing) {
+        await this.#db.query('UPDATE app.task_assignees SET status = $3, assigned_at = now(), unassigned_at = NULL WHERE id = $1', [existing.id, taskId, 'active']);
+      } else {
+        await this.#db.query('INSERT INTO app.task_assignees (id, task_id, identity_uuid) VALUES ($1, $2, $3)', [randomUUID(), taskId, uuid]);
+      }
+    }
+  }
+
+  async #positions(boardIds: string[]): Promise<{ positions: Array<Record<string, unknown>> }> {
+    if (!boardIds.length) return { positions: [] };
+    const rows = await this.#db.query(
+      `SELECT p.task_id, p.workboard_id, p.column_id, p.position,
+              t.circle_id, t.name, t.status, t.priority, t.is_archived, t.is_completed,
+              t.estimated_hours, t.actual_hours, t.due_date, t.completed_at, t.tags, t.created_by, t.created_at, t.updated_at
+         FROM app.task_board_positions p JOIN app.tasks t ON t.id = p.task_id
+        WHERE p.workboard_id = ANY($1) AND t.is_archived = false
+        ORDER BY p.workboard_id, p.position ASC`, [boardIds],
+    );
+    return { positions: rows.rows };
+  }
+
+  async #assignees(boardIds: string[]): Promise<Map<string, unknown[]>> {
+    if (!boardIds.length) return new Map();
+    const taskIds = (await this.#db.query(
+      'SELECT DISTINCT task_id FROM app.task_board_positions WHERE workboard_id = ANY($1)', [boardIds],
+    )).rows.map((r) => r.task_id as string);
+    if (!taskIds.length) return new Map();
+    const rows = await this.#db.query(
+      `SELECT a.task_id, a.identity_uuid, m.did, m.display_name
+         FROM app.task_assignees a JOIN app.members m USING (identity_uuid)
+        WHERE a.task_id = ANY($1) AND a.status = 'active' ORDER BY lower(m.display_name)`, [taskIds],
+    );
+    const map = new Map<string, unknown[]>();
+    for (const r of rows.rows) {
+      const arr = map.get(r.task_id as string) ?? [];
+      arr.push({ identityUuid: r.identity_uuid, did: r.did, displayName: r.display_name });
+      map.set(r.task_id as string, arr);
+    }
+    return map;
+  }
+
+  async #taskView(circleId: string, taskId: string): Promise<{ task: unknown }> {
+    const t = (await this.#db.query('SELECT * FROM app.tasks WHERE id = $1 AND circle_id = $2', [taskId, circleId])).rows[0];
+    if (!t) throw new IdentityError('No such task in this group.', 404);
+    const assignees = (await this.#db.query(
+      `SELECT a.identity_uuid, m.did, m.display_name FROM app.task_assignees a JOIN app.members m USING (identity_uuid)
+        WHERE a.task_id = $1 AND a.status = 'active' ORDER BY lower(m.display_name)`, [taskId],
+    )).rows as Array<{ identity_uuid: string; did: string; display_name: string }>;
+    return { task: shapeTask(t, assignees) };
+  }
+
+  async #doneColumn(boardId: string): Promise<string | null> {
+    const r = (await this.#db.query('SELECT done_column_id FROM app.workboards WHERE id = $1', [boardId])).rows[0];
+    return (r?.done_column_id as string | null) ?? null;
+  }
+
+  #shapeBoard(b: Record<string, unknown>, positions: Array<Record<string, unknown>>, assignees: Map<string, unknown[]>): unknown {
+    const cols: ColumnRow[] = Array.isArray(b.columns) ? b.columns : [];
+    const boardPositions = positions
+      .filter((p) => p.workboard_id === b.id)
+      .sort((a, z) => (a.position as number) - (z.position as number))
+      .map((p) => ({
+        taskId: p.task_id as string, columnId: p.column_id as string, position: p.position as number,
+        task: shapeTask(p, (assignees.get(p.task_id as string) ?? []) as Array<{ identity_uuid: string; did: string; display_name: string }>),
+      }));
+    return {
+      id: b.id, circleId: b.circle_id, name: b.name, description: b.description,
+      columns: cols.map((c) => ({ id: c.id, name: c.name, order: c.order })),
+      doneColumnId: b.done_column_id ?? null, isDefault: Boolean(b.is_default),
+      createdBy: b.created_by, createdAt: iso(b.created_at), updatedAt: iso(b.updated_at),
+      taskPositions: boardPositions,
+    };
+  }
+}
+
+// ── pure helpers ─────────────────────────────────────────────────────────────
+
+function text(v: unknown, field: string, min: number, max: number): string {
+  const s = typeof v === 'string' ? v.trim() : '';
+  if (s.length < min || s.length > max) throw new IdentityError(`${field} must be ${min}–${max} characters.`);
+  return s;
+}
+
+function priority(v: unknown): TaskPriority {
+  const s = String(v ?? '').toLowerCase();
+  if (!PRIORITIES.has(s)) throw new IdentityError('priority must be low, medium, high or urgent');
+  return s as TaskPriority;
+}
+
+function tags(v: unknown): string[] {
+  if (v === undefined || v === null) return [];
+  if (!Array.isArray(v)) throw new IdentityError('tags must be an array.');
+  return v.map((t) => text(t, 'tag', 1, 80));
+}
+
+function optionalNumber(v: unknown, field: string, min: number, max: number): number | null {
+  if (v === undefined || v === null || v === '') return null;
+  const n = Number(v);
+  if (!Number.isFinite(n) || n < min || n > max) throw new IdentityError(`${field} must be a number between ${min} and ${max}.`);
+  return n;
+}
+
+function optionalDate(v: unknown, field: string): Date | null {
+  if (v === undefined || v === null || v === '') return null;
+  if (typeof v !== 'string') throw new IdentityError(`${field} must be an ISO date.`);
+  const d = new Date(v);
+  if (Number.isNaN(d.getTime())) throw new IdentityError(`${field} must be an ISO date.`);
+  return d;
+}
+
+function parseColumns(v: unknown): ColumnRow[] {
+  if (!Array.isArray(v) || v.length === 0) throw new IdentityError('columns must be a non-empty array.');
+  const cols = v.map((c, i) => {
+    const id = text((c as { id?: unknown })?.id, 'column id', 1, 200);
+    const name = text((c as { name?: unknown })?.name, 'column name', 1, 120);
+    const order = typeof (c as { order?: unknown })?.order === 'number' ? (c as { order: number }).order : i;
+    return { id, name, order };
+  });
+  if (new Set(cols.map((c) => c.id)).size !== cols.length) throw new IdentityError('Column ids must be unique.');
+  return cols;
+}
+
+/** The first column by order; a requested column is used only if it exists. */
+function pickColumn(columns: ColumnRow[], requested?: string): ColumnRow {
+  const sorted = [...columns].sort((a, b) => a.order - b.order);
+  const hit = requested ? sorted.find((c) => c.id === requested) : undefined;
+  if (hit) return hit;
+  return sorted[0] ?? { id: 'todo', name: 'To Do', order: 0 };
+}
+
+function detectDone(columns: ColumnRow[]): string | null {
+  const done = columns.find((c) => DONE_NAMES.has(c.name.trim().toLowerCase()));
+  return done ? done.id : null;
+}
+
+function iso(v: unknown): string {
+  return v instanceof Date ? v.toISOString() : String(v ?? '');
+}
+
+function shapeTask(t: Record<string, unknown>, assignees: Array<{ identity_uuid: string; did: string; display_name: string }>): unknown {
+  return {
+    id: t.id, circleId: t.circle_id, name: t.name,
+    description: t.description ?? '', goals: t.goals ?? '', definitionOfDone: t.definition_of_done ?? '',
+    status: t.status ?? 'To Do', priority: t.priority ?? 'medium',
+    isArchived: Boolean(t.is_archived), isCompleted: Boolean(t.is_completed),
+    estimatedHours: t.estimated_hours === null || t.estimated_hours === undefined ? null : Number(t.estimated_hours),
+    actualHours: t.actual_hours === null || t.actual_hours === undefined ? null : Number(t.actual_hours),
+    dueDate: t.due_date == null ? null : (t.due_date instanceof Date ? t.due_date.toISOString() : String(t.due_date)),
+    completedAt: t.completed_at == null ? null : (t.completed_at instanceof Date ? t.completed_at.toISOString() : String(t.completed_at)),
+    tags: Array.isArray(t.tags) ? t.tags : [],
+    assignees: assignees.map((a) => ({ identityUuid: a.identity_uuid, did: a.did, displayName: a.display_name })),
+    createdBy: t.created_by, createdAt: iso(t.created_at), updatedAt: iso(t.updated_at),
+  };
+}

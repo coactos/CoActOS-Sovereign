@@ -4,6 +4,7 @@ import type { AgreementKind, RatifyThreshold, SignerScope } from './agreements.j
 import type { AgendaItemKind, MeetingKind, Recurrence, Rsvp } from './meetings.js';
 import type { DecisionType, Position, PositionKind, ProcessMode, VoteOption, VoteResults, VoteType } from './decisions.js';
 import type { SpaceModuleState } from './space-modules.js';
+import type { Task, TaskInput, Workboard, WorkboardColumn } from './workboards.js';
 
 /** What the governance rules let the signed-in member do in a scope. */
 export type Permissions = Record<GovernedAction, boolean>;
@@ -1139,7 +1140,46 @@ export class InstanceClient {
     return this.#call<{ assets: SpaceAsset[] }>('POST', `/api/v1/circles/${encodeURIComponent(circleId)}/assets/${encodeURIComponent(assetId)}/versions`, { token, body });
   }
 
-  // ── a member's mirrored Connections + Personal Space (P2/P3) ───────────
+  // ── a group's workboards and tasks (D-34) ──────────────────────────────
+
+  workboards(token: string, circleId: string) {
+    return this.#call<{ workboards: Workboard[] }>('GET', `/api/v1/circles/${encodeURIComponent(circleId)}/workboards`, { token });
+  }
+  workboard(token: string, circleId: string, boardId: string) {
+    return this.#call<{ workboard: Workboard }>('GET', `/api/v1/circles/${encodeURIComponent(circleId)}/workboards/${encodeURIComponent(boardId)}`, { token });
+  }
+  createWorkboard(token: string, circleId: string, body: { name: string; description?: string; columns: WorkboardColumn[]; isDefault?: boolean }) {
+    return this.#call<{ workboard: Workboard }>('POST', `/api/v1/circles/${encodeURIComponent(circleId)}/workboards`, { token, body });
+  }
+  updateWorkboard(token: string, circleId: string, boardId: string, body: { name?: string; description?: string; columns?: WorkboardColumn[]; doneColumnId?: string | null }) {
+    return this.#call<{ workboard: Workboard }>('PATCH', `/api/v1/circles/${encodeURIComponent(circleId)}/workboards/${encodeURIComponent(boardId)}`, { token, body });
+  }
+  deleteWorkboard(token: string, circleId: string, boardId: string) {
+    return this.#call<{ removed: true }>('DELETE', `/api/v1/circles/${encodeURIComponent(circleId)}/workboards/${encodeURIComponent(boardId)}`, { token });
+  }
+
+  tasks(token: string, circleId: string) {
+    return this.#call<{ tasks: Task[] }>('GET', `/api/v1/circles/${encodeURIComponent(circleId)}/tasks`, { token });
+  }
+  task(token: string, circleId: string, taskId: string) {
+    return this.#call<{ task: Task }>('GET', `/api/v1/circles/${encodeURIComponent(circleId)}/tasks/${encodeURIComponent(taskId)}`, { token });
+  }
+  createTask(token: string, circleId: string, body: TaskInput) {
+    return this.#call<{ task: Task }>('POST', `/api/v1/circles/${encodeURIComponent(circleId)}/tasks`, { token, body });
+  }
+  updateTask(token: string, circleId: string, taskId: string, body: Partial<TaskInput>) {
+    return this.#call<{ task: Task }>('PATCH', `/api/v1/circles/${encodeURIComponent(circleId)}/tasks/${encodeURIComponent(taskId)}`, { token, body });
+  }
+  setTaskArchived(token: string, circleId: string, taskId: string, archive: boolean) {
+    return this.#call<{ task: Task }>('POST', `/api/v1/circles/${encodeURIComponent(circleId)}/tasks/${encodeURIComponent(taskId)}/${archive ? 'archive' : 'unarchive'}`, { token, body: {} });
+  }
+  deleteTask(token: string, circleId: string, taskId: string) {
+    return this.#call<{ removed: true }>('DELETE', `/api/v1/circles/${encodeURIComponent(circleId)}/tasks/${encodeURIComponent(taskId)}`, { token });
+  }
+  moveTaskOnBoard(token: string, circleId: string, boardId: string, taskId: string, columnId: string, position: number) {
+    return this.#call<{ task: Task }>('PUT', `/api/v1/circles/${encodeURIComponent(circleId)}/workboards/${encodeURIComponent(boardId)}/tasks/${encodeURIComponent(taskId)}/move`, { token, body: { columnId, position } });
+  }
+
 
   myRelationships(token: string) {
     return this.#call<{ relationships: Array<{ peerDid: string; peerName: string; status: string }> }>('GET', '/api/v1/me/relationships', { token });

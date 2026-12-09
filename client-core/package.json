@@ -13,7 +13,8 @@
     "./decisions": "./src/decisions.ts",
     "./agreements": "./src/agreements.ts",
     "./meetings": "./src/meetings.ts",
-    "./space-modules": "./src/space-modules.ts"
+    "./space-modules": "./src/space-modules.ts",
+    "./workboards": "./src/workboards.ts"
   },
   "scripts": {
     "test": "node --no-warnings --loader ../test-loader.mjs --test test/*.test.ts"

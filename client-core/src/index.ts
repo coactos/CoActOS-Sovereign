@@ -10,3 +10,4 @@ export * from './chat/directory.js';
 export * from './chat/chat-engine.js';
 export * from './meetings.js';
 export * from './space-modules.js';
+export * from './workboards.js';
