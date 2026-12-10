@@ -12,8 +12,8 @@ import { Pressable, Text, View } from 'react-native';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import type { CircleDetail, CommunityPolicy, Petition, SpaceListing } from '@coactos/client-core';
 import { SPACE_MODULES, type SpaceModule } from '@coactos/client-core';
-import { Body, Button, Card, Checkbox, ErrorText, Field, Screen, SectionTitle, shortDid, useTheme } from '../../ui';
-import { AgreementsIcon, AssetsIcon, ChatIcon, DecisionsIcon, GroupsIcon, LinkIcon, LobbyIcon, MeetingsIcon, MembersIcon, MetricsIcon, PurposeIcon, RolesIcon, RulesIcon, SkillsIcon, TensionsIcon, VotesIcon } from '../../icons';
+import { Body, Button, Card, ErrorText, Field, ModuleRow, Row, Screen, SectionTitle, shortDid, useTheme } from '../../ui';
+import { AgreementsIcon, AssetsIcon, ChatIcon, DecisionsIcon, DocumentIcon, GroupsIcon, LinkIcon, LobbyIcon, MeetingsIcon, MembersIcon, MetricsIcon, PurposeIcon, RolesIcon, RulesIcon, SkillsIcon, TensionsIcon, VotesIcon } from '../../icons';
 import { spaces, type GovernanceProposal, type Space, type SpaceDetail } from '../../spaces';
 import { inDeviceShell } from '../../device-bridge';
 import { orgParam } from '../../session';
@@ -26,12 +26,13 @@ const SECTIONS: Record<'Productivity' | 'Governance', Section[]> = {
   Productivity: [
     { label: 'Members', path: 'members', scoped: false, icon: MembersIcon },
     { label: 'Skills', path: 'skills', scoped: true, icon: SkillsIcon },
-    { label: 'Teams & projects', path: 'groups', scoped: false, icon: GroupsIcon },
+    { label: 'Teams & projects', path: 'groups', scoped: true, icon: GroupsIcon },
     { label: 'Chat', path: 'chats', scoped: false, icon: ChatIcon },
     { label: 'Meetings', path: 'meetings', scoped: true, icon: MeetingsIcon },
     { label: 'Quick votes', path: 'votes', scoped: true, icon: VotesIcon },
     { label: 'Metrics', path: 'metrics', scoped: true, icon: MetricsIcon },
     { label: 'Assets', path: 'assets', scoped: true, icon: AssetsIcon },
+    { label: 'Documents', path: 'documents', scoped: true, icon: DocumentIcon },
   ],
   Governance: [
     { label: 'Purpose', path: 'purpose', scoped: false, icon: PurposeIcon },
@@ -333,10 +334,8 @@ export default function SpaceScreen() {
         <>
           <SectionTitle>Inside this Space</SectionTitle>
           {circleDetail.children.map((c) => (
-            <Card key={c.id}>
-              <Text style={{ color: t.fg }}>{c.name}</Text>
-              <Text style={{ color: t.muted, fontSize: 12 }}>{c.kind}{c.formality === 'formal' ? ' · a Space of its own' : ''}</Text>
-            </Card>
+            <Row key={c.id} title={c.name} subtitle={`${c.kind === 'team' ? 'Team' : 'Project'} · ${c.formality === 'formal' ? 'a Space of its own' : 'informal'}`}
+              onPress={() => router.push(`${base}/group/${encodeURIComponent(c.id)}` as never)} />
           ))}
         </>
       ) : null}
@@ -382,12 +381,9 @@ export default function SpaceScreen() {
               can do what still follows the Space's own rules.
             </Body>
             {SPACE_MODULES.map((m) => (
-              <Checkbox
-                key={m.key}
-                label={m.label}
+              <ModuleRow key={m.key} label={m.label} description={m.description}
                 checked={modules === null ? true : modules.has(m.key)}
-                onChange={(checked) => saveModule(m.key, checked)}
-              />
+                onChange={(checked) => saveModule(m.key, checked)} />
             ))}
           </Card>
         </>

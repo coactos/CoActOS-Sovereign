@@ -6,21 +6,22 @@
  * Space's own governance.
  */
 export const SPACE_MODULES = [
-  { key: 'purpose',   label: 'Purpose' },
-  { key: 'chats',     label: 'Chat' },
-  { key: 'meetings',  label: 'Meetings' },
-  { key: 'decisions', label: 'Decisions' },
-  { key: 'votes',     label: 'Quick votes' },
-  { key: 'tensions',  label: 'Tensions' },
-  { key: 'agreements', label: 'Agreements' },
-  { key: 'groups',    label: 'Teams & projects' },
-  { key: 'roles',     label: 'Roles' },
-  { key: 'members',   label: 'Members' },
-  { key: 'rules',     label: 'Rules' },
-  { key: 'metrics',   label: 'Metrics' },
+  { key: 'purpose',   label: 'Purpose',    description: 'What this Space exists to do and become.' },
+  { key: 'chats',     label: 'Chat',       description: 'End-to-end encrypted group chat.' },
+  { key: 'meetings',  label: 'Meetings',   description: 'Schedule and run meetings, keep minutes.' },
+  { key: 'decisions', label: 'Decisions',  description: 'Structured decision processes and records.' },
+  { key: 'votes',     label: 'Quick votes', description: 'Quick polls on any question.' },
+  { key: 'tensions',  label: 'Tensions',   description: 'Raise and resolve the tensions that arise.' },
+  { key: 'agreements', label: 'Agreements', description: 'Ratified agreements among members.' },
+  { key: 'groups',    label: 'Teams & projects', description: 'Teams and projects inside this Space.' },
+  { key: 'roles',     label: 'Roles',      description: 'Roles people hold and fill here.' },
+  { key: 'members',   label: 'Members',    description: 'Who is in this Space.' },
+  { key: 'rules',     label: 'Rules',      description: 'This Space’s own rules and governance.' },
+  { key: 'metrics',   label: 'Metrics',    description: 'Activity and outcomes over time.' },
   // Ported from the SaaS schemas (D-34), re-keyed to circle_id + identity_uuid (VTA uuid).
-  { key: 'skills', label: 'Skills' },
-  { key: 'assets', label: 'Assets' },
+  { key: 'skills',    label: 'Skills',     description: 'The Space’s vocabulary and who holds each.' },
+  { key: 'assets',    label: 'Assets',     description: 'Files and links the Space keeps.' },
+  { key: 'documents', label: 'Documents',  description: 'Co-edited documents with an activity log.' },
 ] as const;
 
 export type SpaceModule = (typeof SPACE_MODULES)[number]['key'];

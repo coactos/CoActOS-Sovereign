@@ -15,6 +15,7 @@ import { SpaceModuleService } from './circles/space-module-service.js';
 import { SkillService } from './circles/skill-service.js';
 import { AssetService } from './circles/asset-service.js';
 import { WorkboardService } from './circles/workboard-service.js';
+import { DocumentService } from './documents/document-service.js';
 import { SpaceDirectoryService } from './directory/space-directory-service.js';
 import { renderDirectoryPage, renderLandingPage, renderNotListedPage } from './directory/landing-page.js';
 import { PolicyService } from './policy/policy-service.js';
@@ -37,6 +38,7 @@ import { DecisionAssistant } from './ai/decision-assistant.js';
 import { ConversationService } from './ai/conversations.js';
 import { RelationshipService } from './relationships/relationship-service.js';
 import { PersonalSpaceService } from './personal/personal-space-service.js';
+import { ProfileMirrorService } from './personal/profile-mirror-service.js';
 import { AuditLog } from './audit/audit-log.js';
 import { IdentityError, storedLog } from './identity/member-identity.js';
 import { RateLimiter } from './rate-limit.js';
@@ -106,6 +108,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const skills = new SkillService({ db: deps.db, governance });
   const assets = new AssetService({ db: deps.db, governance });
   const workboards = new WorkboardService({ db: deps.db, governance });
+  const documents = new DocumentService({ db: deps.db, governance });
   const signatures = new SignatureService({ db: deps.db, trust: deps.trust });
   const roles = new RoleService({ db: deps.db, governance, signatures, notifications });
   const agreements = new AgreementService({ db: deps.db, governance, signatures, notifications });
@@ -144,6 +147,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const conversations = new ConversationService({ db: deps.db, ai, governance, purpose });
   const relationships = new RelationshipService({ db: deps.db, trust: deps.trust.ds, notifications, domain: deps.domain, publicUrl: deps.publicUrl });
   const personalAssets = new PersonalSpaceService({ db: deps.db });
+  const profileMirror = new ProfileMirrorService({ db: deps.db });
   const audit = new AuditLog({ db: deps.db });
   // A community's rules live on the stack (catalog + bindings); this reads and sets them.
   const policy = new PolicyService({ db: deps.db, trust: deps.trust, governance });
@@ -422,6 +426,33 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     workboards.archiveTask(req.member!, req.params.id, req.params.taskId, false));
   app.delete<TaskId>(`${API}/circles/:id/tasks/:taskId`, { preHandler: requireMember }, async (req) =>
     workboards.removeTask(req.member!, req.params.id, req.params.taskId));
+  // A group's documents (D-34) — co-edited by its members, gated by the `documents` module.
+  type Doc = { Params: { id: string; docId: string } };
+  app.get<Id>(`${API}/circles/:id/documents`, { preHandler: requireMember }, async (req) =>
+    documents.listGroup(req.member!, req.params.id));
+  app.post<Id & { Body: Record<string, unknown> }>(`${API}/circles/:id/documents`, { preHandler: requireMember }, async (req) =>
+    documents.create(req.member!, req.params.id, req.body ?? {}));
+  app.get<Doc>(`${API}/circles/:id/documents/:docId`, { preHandler: requireMember }, async (req) =>
+    documents.get(req.member!, req.params.docId));
+  app.patch<Doc & { Body: Record<string, unknown> }>(`${API}/circles/:id/documents/:docId`, { preHandler: requireMember }, async (req) =>
+    documents.update(req.member!, req.params.docId, req.body ?? {}));
+  app.delete<Doc>(`${API}/circles/:id/documents/:docId`, { preHandler: requireMember }, async (req) =>
+    documents.remove(req.member!, req.params.docId));
+  app.get<Doc>(`${API}/circles/:id/documents/:docId/events`, { preHandler: requireMember }, async (req) =>
+    documents.events(req.member!, req.params.docId));
+  // Personal documents (member-scoped, in the Personal Space under Assets).
+  type OwnDoc = { Params: { docId: string } };
+  app.get(`${API}/me/documents`, { preHandler: requireMember }, async (req) => documents.listPersonal(req.member!));
+  app.post<{ Body: Record<string, unknown> }>(`${API}/me/documents`, { preHandler: requireMember }, async (req) =>
+    documents.create(req.member!, null, req.body ?? {}));
+  app.get<OwnDoc>(`${API}/me/documents/:docId`, { preHandler: requireMember }, async (req) =>
+    documents.get(req.member!, req.params.docId));
+  app.patch<OwnDoc & { Body: Record<string, unknown> }>(`${API}/me/documents/:docId`, { preHandler: requireMember }, async (req) =>
+    documents.update(req.member!, req.params.docId, req.body ?? {}));
+  app.delete<OwnDoc>(`${API}/me/documents/:docId`, { preHandler: requireMember }, async (req) =>
+    documents.remove(req.member!, req.params.docId));
+  app.get<OwnDoc>(`${API}/me/documents/:docId/events`, { preHandler: requireMember }, async (req) =>
+    documents.events(req.member!, req.params.docId));
   app.put<Id & { Body: { modules?: Array<{ module: string; enabled: boolean }> } }>(`${API}/circles/:id/modules`, { preHandler: requireMember }, async (req) =>
     spaceModules.set(req.member!, req.params.id, req.body?.modules ?? []));
 
@@ -603,6 +634,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.put<{ Body: { relationships?: unknown } }>(`${API}/me/relationships`, { preHandler: requireMember }, async (req) => relationships.replaceMine(req.member!, req.body ?? {}));
   app.get(`${API}/me/assets`, { preHandler: requireMember }, async (req) => personalAssets.list(req.member!));
   app.put<{ Body: { assets?: unknown } }>(`${API}/me/assets`, { preHandler: requireMember }, async (req) => personalAssets.replace(req.member!, req.body ?? {}));
+  app.get(`${API}/me/profile`, { preHandler: requireMember }, async (req) => profileMirror.list(req.member!));
+  app.put<{ Body: { profiles?: unknown; names?: unknown } }>(`${API}/me/profile`, { preHandler: requireMember }, async (req) => profileMirror.replace(req.member!, req.body ?? {}));
 
   // ── meetings ────────────────────────────────────────────────────────────
   type Range = { Querystring: { circleId?: string; org?: string; from?: string; to?: string } };

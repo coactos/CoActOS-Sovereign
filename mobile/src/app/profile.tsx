@@ -9,7 +9,8 @@ import { TabScreen } from '../tabs';
 import { profile, type ProfileClaim, type ProfileRow, type RegisteredName } from '../profile';
 import { biometricSupport, enrolledAgent, forgetBiometric, type BiometricSupport } from '../biometric';
 import { instances } from '../shell-client';
-import { IS_WEB } from '../session';
+import { browserClient, IS_WEB } from '../session';
+import type { ProfileMirror } from '@coactos/client-core';
 
 export default function Profile() {
   const t = useTheme();
@@ -95,16 +96,8 @@ export default function Profile() {
     try { await profile.revokeName({ name: n.name, namespace: n.namespace }); reload(); }
     catch (e) { setError((e as Error).message); }
   };
-  // P3: the browser will show the same profile once it is mirrored to the server.
-  if (IS_WEB) {
-    return (
-      <TabScreen active="profile" title="Profile">
-        <Body muted>
-          Your profile comes to the web alongside your Connections and Personal Space — one app on any device.
-        </Body>
-      </TabScreen>
-    );
-  }
+  // P3: a linked browser reads the profile mirrored on its instance (same info, read-only).
+  if (IS_WEB) return <WebProfile />;
 
   const disableBio = async () => {
     setError(null);
@@ -221,6 +214,68 @@ export default function Profile() {
       <Button label="Diagnostics" kind="link" icon={<InfoIcon color={t.muted} size={16} />} onPress={() => router.push('/diagnostics')} />
       <Body muted style={{ fontSize: 12, marginTop: 8 }}>
         Your keys live in the embedded agent on this device, never on a server.
+      </Body>
+    </TabScreen>
+  );
+}
+
+/** The Profile page for a linked browser: the same identity, profiles, claims and names, read-only. */
+function WebProfile() {
+  const t = useTheme();
+  const [prof, setProf] = useState<ProfileMirror | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useFocusEffect(useCallback(() => {
+    void (async () => {
+      try {
+        const c = await browserClient();
+        setProf((await c.api.myProfile(await c.accessToken())).profile);
+      } catch (e) { setError((e as Error).message); }
+    })();
+  }, []));
+
+  if (!prof) {
+    return (
+      <TabScreen active="profile" title="Profile">
+        <ErrorText error={error} />
+        <Body muted>Loading your profile…</Body>
+      </TabScreen>
+    );
+  }
+
+  return (
+    <TabScreen active="profile" title="Profile">
+      <ErrorText error={error} />
+      <Card>
+        <Text style={{ color: t.fg, fontSize: 18, fontWeight: '600' }}>{prof.displayName || 'Your identity'}</Text>
+        <Text style={{ color: t.muted, fontSize: 12, marginTop: 4 }} selectable>{shortDid(prof.did)}</Text>
+      </Card>
+
+      <SectionTitle>Profiles &amp; claims</SectionTitle>
+      {prof.profiles.length === 0 ? <Body muted>No profiles yet.</Body> : null}
+      {prof.profiles.map((p) => (
+        <Card key={p.uuid}>
+          <Text style={{ color: t.fg, fontSize: 16, fontWeight: '600' }}>{p.label}{p.isDefault ? ' · default' : ''}</Text>
+          <Text style={{ color: t.muted, fontSize: 12 }}>{p.visibility}{p.purpose ? ` · ${p.purpose}` : ''}</Text>
+          {p.claims.map((c) => (
+            <Text key={c.uuid} style={{ color: t.muted, fontSize: 13, marginTop: 4 }} selectable>
+              {c.claimKey}: {c.claimValue ?? '—'}
+            </Text>
+          ))}
+        </Card>
+      ))}
+
+      <SectionTitle>Agent names</SectionTitle>
+      {prof.names.length === 0 ? <Body muted>No names registered.</Body> : null}
+      {prof.names.map((n) => (
+        <Card key={`${n.namespace}:${n.name}`}>
+          <Text style={{ color: t.fg }}>{n.name}</Text>
+          <Text style={{ color: t.muted, fontSize: 12 }}>{n.namespace}</Text>
+        </Card>
+      ))}
+
+      <Body muted style={{ fontSize: 12, marginTop: 12 }}>
+        Profiles, claims and names are managed on your phone, where your keys live. They are mirrored here so the web
+        shows the same Profile.
       </Body>
     </TabScreen>
   );

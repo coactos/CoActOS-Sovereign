@@ -1,7 +1,7 @@
 /** Organization home: your membership, your display name here, and (admins) invitations. */
-import { useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { Text, View, useWindowDimensions } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import * as Clipboard from 'expo-clipboard';
 import { SvgXml } from 'react-native-svg';
 import QRCode from 'qrcode';
@@ -34,23 +34,35 @@ export default function OrgHome() {
   const { width } = useWindowDimensions();
   const hasSidebar = IS_WEB && width >= 900;
 
-  // Phone: keep this organization's membership credentials in the identity's own store.
-  useEffect(() => {
+  // Phone: keep this organization's membership credentials in the identity's own store,
+  // and mirror this device's relationships + Personal Space to the instance (P2/P3) so a
+  // linked browser can see them. Runs on every focus so it re-syncs after you add assets.
+  const mirror = useCallback(() => {
     if (IS_WEB || !session) return;
     void getDevice().then((d) => d.client.syncCredentials(session.instance)).then(setCredentials).catch(() => {});
-    // Mirror this device's relationships + Personal Space to the instance (P2/P3) so a
-    // linked browser can see and use them.
     void (async () => {
       try {
         const token = await session.token();
-        const [{ connections }, { personalSpace }] = await Promise.all([import('../../../connections'), import('../../../personal-space')]);
+        const [{ connections }, { personalSpace }, { profile }] = await Promise.all([
+          import('../../../connections'), import('../../../personal-space'), import('../../../profile'),
+        ]);
+        const [profiles, names] = await Promise.all([profile.listProfiles(), profile.listNames()]);
+        const withClaims = await Promise.all(profiles.map(async (p) => ({
+          uuid: p.uuid, label: p.label, purpose: p.purpose, visibility: p.visibility, isDefault: p.isDefault,
+          claims: (await profile.claims(p.uuid)).map((c) => ({ uuid: c.uuid, claimKey: c.claimKey, claimValue: c.claimValue, disclosure: c.disclosure })),
+        })));
         await Promise.all([
           session.api.setMyRelationships(token, (await connections.list()).map((r) => ({ peerDid: r.remoteDid, peerName: r.remoteName ?? '', status: r.status }))),
           session.api.setMyAssets(token, (await personalSpace.listAssets()).map((a) => ({ id: a.uuid, kind: a.kind, name: a.name, contentRef: a.contentRef, contentDigest: a.contentDigest, mime: a.mime, binding: a.binding, status: a.status, version: a.version }))),
+          session.api.setMyProfile(token, { profiles: withClaims, names: names.map((n) => ({ name: n.name, namespace: n.namespace })) }),
         ]);
-      } catch { /* the mirror is best-effort */ }
+      } catch (err) {
+        // The mirror is best-effort, but never silent when it fails.
+        console.warn('Personal Space / profile mirror to the instance failed', err);
+      }
     })();
   }, [session]);
+  useFocusEffect(useCallback(() => { mirror(); }, [mirror]));
 
   const saveName = async () => {
     if (!session) return;

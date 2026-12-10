@@ -6,8 +6,8 @@
 import { useCallback, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
-import { DEFAULT_SPACE_MODULES, SPACE_MODULES, type CircleSummary, type Petition } from '@coactos/client-core';
-import { Body, Button, Card, Checkbox, EmptyState, ErrorText, Field, SectionTitle, shortDid, useTheme } from '../ui';
+import { DEFAULT_SPACE_MODULES, SPACE_MODULES, type CircleSummary, type InstanceClient, type Petition } from '@coactos/client-core';
+import { Body, Button, Card, EmptyState, ErrorText, Field, ModuleRow, SectionTitle, shortDid, useTheme } from '../ui';
 import { TabScreen } from '../tabs';
 import { spaces, petitions, type Invitation, type JoinRequest, type Space } from '../spaces';
 import { ChevronRightIcon, PlusIcon, ScanIcon } from '../icons';
@@ -283,19 +283,35 @@ export default function Lobby() {
     if (!name) { setError('Give the Space a name.'); return; }
     setBusy(true); setError(null); setMessage(null);
     try {
-      const { shellClient } = await import('../shell-client');
-      const c = shellClient();
-      const token = await c.accessToken(o.url);
-      const { circle } = await c.client(o.url).createCircle(token, { name, kind: 'team' });
-      await c.engine().formalizeGroup(o.url, circle.id);
+      let token: string;
+      let api: InstanceClient;
+      if (IS_WEB) {
+        const c = await browserClient();
+        token = await c.accessToken();
+        api = c.api;
+      } else {
+        const { shellClient } = await import('../shell-client');
+        const c = shellClient();
+        token = await c.accessToken(o.url);
+        api = c.client(o.url);
+      }
+      const { circle } = await api.createCircle(token, { name, kind: 'team' });
       // Persist the module selection made at founding (the rest stay off).
       const selected = selectedModules[o.url] ?? new Set<string>(DEFAULT_SPACE_MODULES);
-      await c.client(o.url).setSpaceModules(token, circle.id, SPACE_MODULES.map((m) => ({ module: m.key, enabled: selected.has(m.key) })));
-      // Let the device learn the new community and its membership credential, so it
-      // shows up as a Space (a panel) rather than only as a conversation.
-      await c.engine().syncCredentials(o.url).catch(() => {});
+      await api.setSpaceModules(token, circle.id, SPACE_MODULES.map((m) => ({ module: m.key, enabled: selected.has(m.key) })));
       setNewNames((m) => ({ ...m, [o.url]: '' }));
-      setMessage(`Space founded — “${name}” is now in ${o.orgName}.`);
+      setFound(false);
+      if (IS_WEB) {
+        // A browser has no signing key, so making the group formal (a verified VTC)
+        // finishes on the phone — just as the group page itself explains.
+        setMessage(`Space “${name}” created. Open it on your phone and tap “Make formal” to finish founding it — that is what makes it a verified community.`);
+        router.push(`/org/${orgParam(WEB_INSTANCE)}/group/${circle.id}` as never);
+      } else {
+        await (await import('../shell-client')).shellClient().engine().formalizeGroup(o.url, circle.id);
+        // Let the device learn the new community and its membership credential.
+        await (await import('../shell-client')).shellClient().engine().syncCredentials(o.url).catch(() => {});
+        setMessage(`Space founded — “${name}” is now in ${o.orgName}.`);
+      }
       reload();
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   };
@@ -306,7 +322,8 @@ export default function Lobby() {
       {message ? <Body>{message}</Body> : null}
 
       {IS_WEB ? (
-        <Button label="New Space" icon={<PlusIcon color={t.onAccent} size={18} />} onPress={() => router.push(`/org/${orgParam(WEB_INSTANCE)}/new-group` as never)} />
+        <Button label="New Space" icon={<PlusIcon color={t.onAccent} size={18} />}
+          onPress={() => { setFound((f) => !f); setError(null); }} />
       ) : (
         <>
           <Button
@@ -338,14 +355,10 @@ export default function Lobby() {
               <Body muted style={{ fontSize: 13, marginTop: 4 }}>
                 Modules this Space starts with (others stay off until an admin turns them on):
               </Body>
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 4 }}>
+              <View style={{ borderWidth: 1, borderColor: t.border, borderRadius: 12, marginTop: 8, paddingHorizontal: 14, backgroundColor: t.card }}>
                 {SPACE_MODULES.map((m) => (
-                  <Checkbox
-                    key={m.key}
-                    label={m.label}
-                    checked={selectFor(o.url).has(m.key)}
-                    onChange={(v) => toggleModule(o.url, m.key, v)}
-                  />
+                  <ModuleRow key={m.key} label={m.label} description={m.description}
+                    checked={selectFor(o.url).has(m.key)} onChange={(v) => toggleModule(o.url, m.key, v)} />
                 ))}
               </View>
               <Button

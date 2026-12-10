@@ -5,6 +5,7 @@ import type { AgendaItemKind, MeetingKind, Recurrence, Rsvp } from './meetings.j
 import type { DecisionType, Position, PositionKind, ProcessMode, VoteOption, VoteResults, VoteType } from './decisions.js';
 import type { SpaceModuleState } from './space-modules.js';
 import type { Task, TaskInput, Workboard, WorkboardColumn } from './workboards.js';
+import type { DocumentDetail, DocumentEvent, DocumentSummary } from './documents.js';
 
 /** What the governance rules let the signed-in member do in a scope. */
 export type Permissions = Record<GovernedAction, boolean>;
@@ -343,6 +344,17 @@ export interface PersonalAsset {
   contentRef: string; contentDigest: string | null; mime: string | null;
   binding: 'reference' | 'pinned'; status: 'active' | 'archived' | 'deleted'; version: number;
   createdAt: string; updatedAt: string;
+}
+
+/** A member's profile mirror (P4 parity): identity + device-held profiles/claims/names. */
+export interface ProfileMirror {
+  did: string;
+  displayName: string;
+  profiles: Array<{
+    uuid: string; label: string; purpose: string | null; visibility: string; isDefault: boolean;
+    claims: Array<{ uuid: string; claimKey: string; claimValue: string | null; disclosure: string }>;
+  }>;
+  names: Array<{ name: string; namespace: string }>;
 }
 
 // ── purpose, metrics, AI ───────────────────────────────────────────────────
@@ -1180,6 +1192,33 @@ export class InstanceClient {
     return this.#call<{ task: Task }>('PUT', `/api/v1/circles/${encodeURIComponent(circleId)}/workboards/${encodeURIComponent(boardId)}/tasks/${encodeURIComponent(taskId)}/move`, { token, body: { columnId, position } });
   }
 
+  // ── documents (Space module + Personal Space) ──────────────────────────
+
+  documents(token: string, circleId?: string) {
+    const path = circleId ? `/api/v1/circles/${encodeURIComponent(circleId)}/documents` : '/api/v1/me/documents';
+    return this.#call<{ documents: DocumentSummary[] }>('GET', path, { token });
+  }
+  document(token: string, docId: string, circleId?: string) {
+    const path = circleId ? `/api/v1/circles/${encodeURIComponent(circleId)}/documents/${encodeURIComponent(docId)}` : `/api/v1/me/documents/${encodeURIComponent(docId)}`;
+    return this.#call<{ document: DocumentDetail }>('GET', path, { token });
+  }
+  createDocument(token: string, circleId: string | undefined, body: { title: string; description?: string; content?: string; docType?: DocumentDetail['docType']; tags?: string[] }) {
+    const path = circleId ? `/api/v1/circles/${encodeURIComponent(circleId)}/documents` : '/api/v1/me/documents';
+    return this.#call<{ document: DocumentDetail }>('POST', path, { token, body });
+  }
+  updateDocument(token: string, docId: string, body: { title?: string; description?: string; content?: string; docType?: DocumentDetail['docType']; tags?: string[] }, circleId?: string) {
+    const path = circleId ? `/api/v1/circles/${encodeURIComponent(circleId)}/documents/${encodeURIComponent(docId)}` : `/api/v1/me/documents/${encodeURIComponent(docId)}`;
+    return this.#call<{ document: DocumentDetail }>('PATCH', path, { token, body });
+  }
+  deleteDocument(token: string, docId: string, circleId?: string) {
+    const path = circleId ? `/api/v1/circles/${encodeURIComponent(circleId)}/documents/${encodeURIComponent(docId)}` : `/api/v1/me/documents/${encodeURIComponent(docId)}`;
+    return this.#call<{ removed: true }>('DELETE', path, { token });
+  }
+  documentEvents(token: string, docId: string, circleId?: string) {
+    const path = circleId ? `/api/v1/circles/${encodeURIComponent(circleId)}/documents/${encodeURIComponent(docId)}/events` : `/api/v1/me/documents/${encodeURIComponent(docId)}/events`;
+    return this.#call<{ events: DocumentEvent[] }>('GET', path, { token });
+  }
+
 
   myRelationships(token: string) {
     return this.#call<{ relationships: Array<{ peerDid: string; peerName: string; status: string }> }>('GET', '/api/v1/me/relationships', { token });
@@ -1192,6 +1231,12 @@ export class InstanceClient {
   }
   setMyAssets(token: string, assets: Array<{ id: string; kind?: string; name: string; contentRef: string; contentDigest?: string | null; mime?: string | null; binding?: 'reference' | 'pinned'; status?: string; version?: number }>) {
     return this.#call<{ assets: PersonalAsset[] }>('PUT', '/api/v1/me/assets', { token, body: { assets } });
+  }
+  myProfile(token: string) {
+    return this.#call<{ profile: ProfileMirror }>('GET', '/api/v1/me/profile', { token });
+  }
+  setMyProfile(token: string, body: { profiles?: unknown; names?: unknown }) {
+    return this.#call<{ profile: ProfileMirror }>('PUT', '/api/v1/me/profile', { token, body });
   }
 
   // ── notifications ───────────────────────────────────────────────────────

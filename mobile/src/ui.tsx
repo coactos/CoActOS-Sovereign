@@ -57,7 +57,7 @@ export function Button({ label, icon, onPress, kind = 'primary', busy, disabled 
     // A quiet, labelled chip: visibly tappable rather than a bare word-link.
     return (
       <Pressable onPress={onPress} disabled={off} accessibilityRole="button" accessibilityState={{ disabled: !!off }}
-        style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', paddingVertical: 7, paddingHorizontal: 12, borderWidth: 1, borderColor: t.border, borderRadius: 999, backgroundColor: t.card, opacity: off ? 0.4 : pressed ? 0.7 : 1 })}>
+        style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', paddingVertical: 10, paddingHorizontal: 16, borderWidth: 1, borderColor: t.border, borderRadius: 10, backgroundColor: t.card, marginVertical: 4, opacity: off ? 0.4 : pressed ? 0.7 : 1 })}>
         {icon ? <View style={{ marginRight: 6 }}>{icon}</View> : null}
         <Text style={{ color: t.fg, fontSize: 15, fontWeight: '500' }}>{label}</Text>
       </Pressable>
@@ -171,7 +171,7 @@ export function PersonPicker({ people, onPick, emptyText }: {
 
 export function SectionTitle({ children }: { children: ReactNode }) {
   const t = useTheme();
-  return <Text style={{ color: t.muted, fontSize: 13, fontWeight: '700', letterSpacing: 0.6, textTransform: 'uppercase', marginTop: 26, marginBottom: 10 }}>{children}</Text>;
+  return <Text style={{ color: t.muted, fontSize: 13, fontWeight: '700', letterSpacing: 0.6, textTransform: 'uppercase', marginTop: 32, marginBottom: 14 }}>{children}</Text>;
 }
 
 export function Checkbox({ label, checked, onChange }: { label: string; checked: boolean; onChange: (v: boolean) => void }) {
@@ -184,6 +184,26 @@ export function Checkbox({ label, checked, onChange }: { label: string; checked:
         {checked ? <Text style={{ color: t.onAccent, fontSize: 14, fontWeight: '700' }}>✓</Text> : null}
       </View>
       <Text style={{ color: t.fg, fontSize: 15, flexShrink: 1 }}>{label}</Text>
+    </Pressable>
+  );
+}
+
+/** A toggle row in a list: checkbox + label on the left, a short description on the right. */
+export function ModuleRow({ label, description, checked, onChange }: {
+  label: string; description?: string; checked: boolean; onChange: (v: boolean) => void;
+}) {
+  const t = useTheme();
+  return (
+    <Pressable onPress={() => onChange(!checked)} accessibilityRole="checkbox" accessibilityState={{ checked }}
+      style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 13, borderBottomWidth: 0.5, borderBottomColor: t.border }}>
+      <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', marginRight: 14 }}>
+        <View style={{ width: 22, height: 22, borderRadius: 5, borderWidth: 1.5, borderColor: checked ? t.accent : t.border,
+          backgroundColor: checked ? t.accent : 'transparent', alignItems: 'center', justifyContent: 'center', marginRight: 12 }}>
+          {checked ? <Text style={{ color: t.onAccent, fontSize: 14, fontWeight: '700' }}>✓</Text> : null}
+        </View>
+        <Text style={{ color: t.fg, fontSize: 15, fontWeight: '600', flexShrink: 1 }}>{label}</Text>
+      </View>
+      {description ? <Text style={{ color: t.muted, fontSize: 12, lineHeight: 16, flex: 1, textAlign: 'right' }}>{description}</Text> : null}
     </Pressable>
   );
 }

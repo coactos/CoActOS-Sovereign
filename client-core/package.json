@@ -14,7 +14,8 @@
     "./agreements": "./src/agreements.ts",
     "./meetings": "./src/meetings.ts",
     "./space-modules": "./src/space-modules.ts",
-    "./workboards": "./src/workboards.ts"
+    "./workboards": "./src/workboards.ts",
+    "./documents": "./src/documents.ts"
   },
   "scripts": {
     "test": "node --no-warnings --loader ../test-loader.mjs --test test/*.test.ts"

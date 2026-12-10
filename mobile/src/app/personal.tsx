@@ -2,9 +2,10 @@
 import { useCallback, useState } from 'react';
 import { Text, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
-import { Body, Button, Card, ErrorText, Field, Screen, SectionTitle, useTheme } from '../ui';
+import { Body, Button, Card, ErrorText, Field, Row, Screen, SectionTitle, useTheme } from '../ui';
 import { personalSpace, type Asset, type AssetVersion } from '../personal-space';
-import { browserClient, IS_WEB } from '../session';
+import { browserClient, IS_WEB, orgParam, WEB_INSTANCE } from '../session';
+import { DOCUMENT_TYPE_LABELS, type DocumentSummary } from '@coactos/client-core';
 
 export default function Personal() {
   const t = useTheme();
@@ -171,13 +172,19 @@ function WebPersonal() {
   const t = useTheme();
   const router = useRouter();
   const [assets, setAssets] = useState<Array<{ id: string; kind: string; name: string; contentRef: string; contentDigest: string | null; binding: string; version: number }> | null>(null);
+  const [docs, setDocs] = useState<DocumentSummary[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   useFocusEffect(useCallback(() => {
     void (async () => {
-      try { const c = await browserClient(); setAssets((await c.api.myAssets(await c.accessToken())).assets); }
-      catch (e) { setError((e as Error).message); }
+      try {
+        const c = await browserClient();
+        const tok = await c.accessToken();
+        setAssets((await c.api.myAssets(tok)).assets);
+        setDocs((await c.api.documents(tok)).documents);
+      } catch (e) { setError((e as Error).message); }
     })();
   }, []));
+  const base = `/org/${orgParam(WEB_INSTANCE)}`;
   return (
     <Screen title="PersonalSpace" onBack={() => router.replace('/spaces')}>
       <ErrorText error={error} />
@@ -189,6 +196,15 @@ function WebPersonal() {
           <Text style={{ color: t.muted, fontSize: 12 }} selectable>{a.kind} · {a.contentRef}</Text>
           <Text style={{ color: t.muted, fontSize: 12 }}>version {a.version} · {a.binding === 'pinned' ? 'pinned to a digest' : 'a live reference'}{a.contentDigest ? ` · ${a.contentDigest.slice(0, 24)}…` : ''}</Text>
         </Card>
+      ))}
+
+      <SectionTitle>Documents</SectionTitle>
+      <Body muted>Write and edit documents in your own space, with a record of every change.</Body>
+      <Button label="New document" kind="secondary" onPress={() => router.push(`${base}/document/new` as never)} />
+      {docs === null ? <Body muted>Loading…</Body> : docs.length === 0 ? <Body muted>No documents yet.</Body> : null}
+      {docs?.map((d) => (
+        <Row key={d.id} title={d.title} subtitle={`${DOCUMENT_TYPE_LABELS[d.docType]} · v${d.version}`}
+          onPress={() => router.push(`${base}/document/${d.id}` as never)} />
       ))}
     </Screen>
   );

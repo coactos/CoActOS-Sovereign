@@ -6,7 +6,7 @@ import { useOrg } from '../../../../org-context';
 import { useLoad } from '../../../../use-load';
 import { IS_WEB, orgParam } from '../../../../session';
 import { getDevice } from '../../../../device';
-import { Badge, Body, Button, Card, ErrorText, PersonPicker, Screen, SectionTitle, shortDid, useTheme } from '../../../../ui';
+import { Badge, Body, Button, Card, ErrorText, PersonPicker, Row, Screen, SectionTitle, shortDid, useTheme } from '../../../../ui';
 
 const EVENT_TEXT: Record<string, string> = {
   created: 'created the group',
@@ -129,9 +129,8 @@ export default function Group() {
         <>
           <SectionTitle>Inside this group</SectionTitle>
           {children.map((c) => (
-            <Pressable key={c.id} accessibilityRole="button" onPress={() => router.push(`${base}/group/${c.id}` as never)} style={{ paddingVertical: 8 }}>
-              <Text style={{ color: t.accent }}>{c.name} · {c.kind} · {c.formality}</Text>
-            </Pressable>
+            <Row key={c.id} title={c.name} subtitle={`${c.kind === 'team' ? 'Team' : 'Project'} · ${c.formality}`}
+              onPress={() => router.push(`${base}/group/${c.id}` as never)} />
           ))}
         </>
       ) : null}
