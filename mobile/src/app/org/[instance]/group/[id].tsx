@@ -55,6 +55,7 @@ export default function Group() {
   }, [id]);
   const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [showModules, setShowModules] = useState(false);
   const base = session ? `/org/${orgParam(session.instance)}` : '';
 
   if (!data) return <Screen title="Group" onBack={() => router.back()}><ErrorText error={error} /></Screen>;
@@ -186,19 +187,6 @@ export default function Group() {
         </>
       ) : null}
 
-      {can['group.edit'] && live ? (
-        <>
-          <SectionTitle>Modules</SectionTitle>
-          <Card>
-            <Body muted>Which functions this {kindLabel.toLowerCase()} offers. Turning one off hides it; who can do what still follows its rules.</Body>
-            {SPACE_MODULES.map((m) => (
-              <ModuleRow key={m.key} label={m.label} description={m.description} checked={enabled.has(m.key)}
-                onChange={(on) => void act((s, tok) => s.api.setSpaceModules(tok, id, SPACE_MODULES.map((x) => ({ module: x.key, enabled: x.key === m.key ? on : enabled.has(x.key) }))))} />
-            ))}
-          </Card>
-        </>
-      ) : null}
-
       {enabled.has('groups') && children.length ? (
         <>
           <SectionTitle>Inside this {kindLabel.toLowerCase()}</SectionTitle>
@@ -228,7 +216,17 @@ export default function Group() {
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
             <Button label={`Rules for this ${kindLabel}`} kind="link" onPress={() => router.push(`${base}/rules?group=${id}` as never)} />
             {can['group.edit'] && live ? <Button label={`Archive this ${kindLabel}`} kind="link" onPress={() => void act((s, tok) => s.api.archiveCircle(tok, id))} /> : null}
+            {can['group.edit'] && live ? <Button label="Space Modules" kind="link" onPress={() => setShowModules((v) => !v)} /> : null}
           </View>
+          {showModules && can['group.edit'] ? (
+            <Card>
+              <Body muted>Which functions this {kindLabel.toLowerCase()} offers. Turning one off hides it; who can do what still follows its rules.</Body>
+              {SPACE_MODULES.map((m) => (
+                <ModuleRow key={m.key} label={m.label} description={m.description} checked={enabled.has(m.key)}
+                  onChange={(on) => void act((s, tok) => s.api.setSpaceModules(tok, id, SPACE_MODULES.map((x) => ({ module: x.key, enabled: x.key === m.key ? on : enabled.has(x.key) }))))} />
+              ))}
+            </Card>
+          ) : null}
         </>
       ) : (
         <Button label={`How this ${kindLabel.toLowerCase()} decides who does what`} kind="link" onPress={() => router.push(`${base}/rules?group=${id}` as never)} />
