@@ -113,7 +113,7 @@ export const styles = StyleSheet.create({
   title: { fontSize: 28, fontWeight: '800', letterSpacing: -0.4, marginBottom: 20 },
   body: { fontSize: 15, lineHeight: 22, marginBottom: 16 },
   card: { borderRadius: 16, padding: 18, marginBottom: 14, borderWidth: 1, shadowColor: '#0b1020', shadowOpacity: 0.05, shadowRadius: 12, shadowOffset: { width: 0, height: 2 }, elevation: 1 },
-  button: { borderWidth: 1, borderRadius: 12, paddingVertical: 14, alignItems: 'center', marginTop: 12 },
+  button: { borderWidth: 1, borderRadius: 12, paddingVertical: 12, paddingHorizontal: 20, alignItems: 'center', alignSelf: 'flex-start', marginTop: 12 },
   input: { borderWidth: 1, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12, fontSize: 16 },
 });
 

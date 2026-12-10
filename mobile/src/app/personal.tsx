@@ -4,7 +4,8 @@ import { Text, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { Body, Button, Card, ErrorText, Field, Row, Screen, SectionTitle, useTheme } from '../ui';
 import { personalSpace, type Asset, type AssetVersion } from '../personal-space';
-import { browserClient, IS_WEB, orgParam, WEB_INSTANCE } from '../session';
+import { browserClient, IS_WEB, openOrg, orgParam, WEB_INSTANCE } from '../session';
+import { currentOrg } from '../shell-client';
 import { DOCUMENT_TYPE_LABELS, type DocumentSummary } from '@coactos/client-core';
 
 export default function Personal() {
@@ -23,12 +24,23 @@ export default function Personal() {
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [docs, setDocs] = useState<DocumentSummary[] | null>(null);
+  const [docInstance, setDocInstance] = useState<string | null>(null);
 
   const reload = useCallback(() => {
     void (async () => {
       if (IS_WEB) return; // P3: a linked browser reads the mirror instead
       try { setAssets(await personalSpace.listAssets()); setSummary(await personalSpace.summary()); }
       catch (e) { setError((e as Error).message); }
+      // Documents live on the organization's server (same as the web app).
+      const o = currentOrg.get();
+      if (o) {
+        try {
+          const s = await openOrg(o);
+          setDocInstance(o);
+          setDocs((await s.api.documents(await s.token())).documents);
+        } catch { setDocs(null); }
+      } else { setDocInstance(null); setDocs(null); }
     })();
   }, []);
   useFocusEffect(reload);
@@ -112,7 +124,7 @@ export default function Personal() {
   };
 
   return (
-    <Screen title="PersonalSpace" onBack={() => router.replace('/spaces')}>
+    <Screen title="My Personal Space" onBack={() => router.replace('/spaces')}>
       <Body muted>Your own space on this device: assets tagged with your identity, kept here — not on any server. You decide what to share.</Body>
       {summary ? <Body muted>{summary.assets} asset{summary.assets === 1 ? '' : 's'} · {summary.shared} shared</Body> : null}
 
@@ -122,7 +134,7 @@ export default function Personal() {
       <Field label="Content digest (optional — pins the content)" value={digest} onChangeText={setDigest} autoCapitalize="none" autoCorrect={false} placeholder="sha256:…" />
       <ErrorText error={error} />
       {message ? <Body muted>{message}</Body> : null}
-      <Button label="Add to my PersonalSpace" onPress={add} busy={busy} disabled={!name.trim() || !ref.trim()} />
+      <Button label="Add to my Personal Space" onPress={add} busy={busy} disabled={!name.trim() || !ref.trim()} />
 
       <SectionTitle>Your assets</SectionTitle>
       {assets.length === 0 ? <Body muted>Nothing here yet.</Body> : null}
@@ -164,6 +176,21 @@ export default function Personal() {
           ) : null}
         </Card>
       ))}
+
+      <SectionTitle>Documents</SectionTitle>
+      {docInstance ? (
+        <>
+          <Body muted>Documents live on your organization's server, so they are the same on every device.</Body>
+          <Button label="New document" kind="secondary" onPress={() => router.push(`/org/${orgParam(docInstance)}/document/new` as never)} />
+          {docs === null ? <Body muted>Loading…</Body> : docs.length === 0 ? <Body muted>No documents yet.</Body> : null}
+          {docs?.map((d) => (
+            <Row key={d.id} title={d.title} subtitle={`${DOCUMENT_TYPE_LABELS[d.docType]} · v${d.version}`}
+              onPress={() => router.push(`/org/${orgParam(docInstance)}/document/${d.id}` as never)} />
+          ))}
+        </>
+      ) : (
+        <Body muted>Connect to an organization to write documents — they live on its server.</Body>
+      )}
     </Screen>
   );
 }
@@ -173,23 +200,41 @@ function WebPersonal() {
   const router = useRouter();
   const [assets, setAssets] = useState<Array<{ id: string; kind: string; name: string; contentRef: string; contentDigest: string | null; binding: string; version: number }> | null>(null);
   const [docs, setDocs] = useState<DocumentSummary[] | null>(null);
+  const [aName, setAName] = useState('');
+  const [aRef, setARef] = useState('');
   const [error, setError] = useState<string | null>(null);
-  useFocusEffect(useCallback(() => {
-    void (async () => {
-      try {
-        const c = await browserClient();
-        const tok = await c.accessToken();
-        setAssets((await c.api.myAssets(tok)).assets);
-        setDocs((await c.api.documents(tok)).documents);
-      } catch (e) { setError((e as Error).message); }
-    })();
-  }, []));
+  const reload = useCallback(async () => {
+    try {
+      const c = await browserClient();
+      const tok = await c.accessToken();
+      setAssets((await c.api.myAssets(tok)).assets);
+      setDocs((await c.api.documents(tok)).documents);
+    } catch (e) { setError((e as Error).message); }
+  }, []);
+  useFocusEffect(useCallback(() => { void reload(); }, [reload]));
+
+  const addAsset = async () => {
+    if (!aName.trim() || !aRef.trim()) return;
+    setError(null);
+    try {
+      const c = await browserClient();
+      await c.api.createMyAsset(await c.accessToken(), { name: aName.trim(), contentRef: aRef.trim(), kind: /^https?:/i.test(aRef.trim()) ? 'external' : 'file' });
+      setAName(''); setARef('');
+      await reload();
+    } catch (e) { setError((e as Error).message); }
+  };
+
   const base = `/org/${orgParam(WEB_INSTANCE)}`;
   return (
-    <Screen title="PersonalSpace" onBack={() => router.replace('/spaces')}>
+    <Screen title="My Personal Space" onBack={() => router.replace('/spaces')}>
       <ErrorText error={error} />
-      <Body muted>Your personal assets, mirrored from your phone so you can see them anywhere.</Body>
-      {assets === null ? <Body muted>Loading…</Body> : assets.length === 0 ? <Body muted>Nothing here yet.</Body> : null}
+
+      <SectionTitle>Assets</SectionTitle>
+      <Body muted>Created on your phone (and mirrored here) or added as a link below.</Body>
+      <Field label="Name" value={aName} onChangeText={setAName} placeholder="Team charter" />
+      <Field label="Where it lives (a link or file path)" value={aRef} onChangeText={setARef} autoCapitalize="none" autoCorrect={false} />
+      <Button label="Add asset" kind="secondary" onPress={addAsset} disabled={!aName.trim() || !aRef.trim()} />
+      {assets === null ? <Body muted>Loading…</Body> : assets.length === 0 ? <Body muted>No assets yet.</Body> : null}
       {assets?.map((a) => (
         <Card key={a.id}>
           <Text style={{ color: t.fg, fontSize: 16, fontWeight: '600' }}>{a.name}</Text>

@@ -1232,6 +1232,9 @@ export class InstanceClient {
   setMyAssets(token: string, assets: Array<{ id: string; kind?: string; name: string; contentRef: string; contentDigest?: string | null; mime?: string | null; binding?: 'reference' | 'pinned'; status?: string; version?: number }>) {
     return this.#call<{ assets: PersonalAsset[] }>('PUT', '/api/v1/me/assets', { token, body: { assets } });
   }
+  createMyAsset(token: string, body: { name: string; kind?: 'file' | 'external' | 'native'; contentRef: string; contentDigest?: string | null; mime?: string | null }) {
+    return this.#call<{ assets: PersonalAsset[] }>('POST', '/api/v1/me/assets', { token, body });
+  }
   myProfile(token: string) {
     return this.#call<{ profile: ProfileMirror }>('GET', '/api/v1/me/profile', { token });
   }

@@ -62,7 +62,7 @@ export default function NewGroup() {
       ) : null}
       <Body muted>
         New groups start informal: quick to set up, with members drawn from the organization. An organization admin can
-        make it formal later, which gives it its own verified membership.
+        make it formal later, which gives it its own verifiable membership.
       </Body>
       {roles.length ? (
         <>

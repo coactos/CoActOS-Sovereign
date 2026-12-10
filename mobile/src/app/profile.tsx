@@ -224,6 +224,8 @@ function WebProfile() {
   const t = useTheme();
   const [prof, setProf] = useState<ProfileMirror | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [expandDid, setExpandDid] = useState(false);
+  const [copied, setCopied] = useState(false);
   useFocusEffect(useCallback(() => {
     void (async () => {
       try {
@@ -245,10 +247,19 @@ function WebProfile() {
   return (
     <TabScreen active="profile" title="Profile">
       <ErrorText error={error} />
-      <Card>
-        <Text style={{ color: t.fg, fontSize: 18, fontWeight: '600' }}>{prof.displayName || 'Your identity'}</Text>
-        <Text style={{ color: t.muted, fontSize: 12, marginTop: 4 }} selectable>{shortDid(prof.did)}</Text>
-      </Card>
+      <Pressable onPress={() => setExpandDid((v) => !v)} accessibilityRole="button" accessibilityLabel="Expand your identity DID">
+        <Card>
+          <Text style={{ color: t.fg, fontSize: 18, fontWeight: '600' }}>{prof.displayName || 'Your identity'}</Text>
+          {expandDid
+            ? <Text style={{ color: t.muted, fontSize: 12, marginTop: 4 }} selectable>{prof.did}</Text>
+            : <Text style={{ color: t.muted, fontSize: 12, marginTop: 4 }}>{shortDid(prof.did)}</Text>}
+          <Text style={{ color: t.accent, fontSize: 12, marginTop: 4 }}>{expandDid ? 'Tap to collapse' : 'Tap to show the full DID'}</Text>
+        </Card>
+      </Pressable>
+      {expandDid ? (
+        <Button label={copied ? 'Copied' : 'Copy DID'} icon={<LinkIcon color={t.accent} size={18} />} kind="secondary"
+          onPress={() => { void Clipboard.setStringAsync(prof.did); setCopied(true); }} />
+      ) : null}
 
       <SectionTitle>Profiles &amp; claims</SectionTitle>
       {prof.profiles.length === 0 ? <Body muted>No profiles yet.</Body> : null}

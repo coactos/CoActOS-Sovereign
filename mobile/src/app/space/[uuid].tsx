@@ -323,7 +323,7 @@ export default function SpaceScreen() {
             <Card key={m.did ?? m.name}>
               <Text style={{ color: t.fg }}>{m.name}</Text>
               <Text style={{ color: t.muted, fontSize: 12 }}>
-                {m.role}{m.status && m.status !== 'active' ? ` · ${m.status}` : ''}{m.personhoodAsserted ? ' · verified' : ''}
+                {m.role}{m.status && m.status !== 'active' ? ` · ${m.status}` : ''}{m.personhoodAsserted ? ' · verifiable' : ''}
               </Text>
             </Card>
           ))}

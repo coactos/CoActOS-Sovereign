@@ -5,6 +5,7 @@
  * keys stay on the device.
  */
 import { randomUUID } from 'node:crypto';
+import { IdentityError } from '../identity/member-identity.js';
 import type { AuthedMember } from '../identity/member-service.js';
 import type { Db } from '../db/sqlite.js';
 
@@ -46,6 +47,24 @@ export class PersonalSpaceService {
         [id, m.identityUuid, kind, name, contentRef, digest, mime, binding, status, version],
       );
     }
+    return this.list(m);
+  }
+
+  /** Add a single asset (e.g. a linked browser creating a reference). */
+  async addAsset(m: AuthedMember, body: { name?: unknown; kind?: unknown; contentRef?: unknown; contentDigest?: unknown; mime?: unknown }) {
+    const name = typeof body.name === 'string' ? body.name.trim() : '';
+    if (!name) throw new IdentityError('name is required');
+    const kind = typeof body.kind === 'string' && (KINDS as readonly string[]).includes(body.kind) ? (body.kind as 'file' | 'external' | 'native') : 'external';
+    const contentRef = typeof body.contentRef === 'string' ? body.contentRef.slice(0, 4000) : '';
+    const digest = typeof body.contentDigest === 'string' && body.contentDigest ? body.contentDigest.slice(0, 200) : null;
+    const mime = typeof body.mime === 'string' && body.mime ? body.mime.slice(0, 120) : null;
+    const binding = digest ? 'pinned' : 'reference';
+    const id = randomUUID();
+    await this.#db.query(
+      `INSERT INTO app.personal_assets (id, identity_uuid, kind, name, content_ref, content_digest, mime, binding, status, version)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'active', 1)`,
+      [id, m.identityUuid, kind, name, contentRef, digest, mime, binding],
+    );
     return this.list(m);
   }
 

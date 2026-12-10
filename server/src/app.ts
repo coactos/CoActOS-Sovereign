@@ -634,6 +634,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.put<{ Body: { relationships?: unknown } }>(`${API}/me/relationships`, { preHandler: requireMember }, async (req) => relationships.replaceMine(req.member!, req.body ?? {}));
   app.get(`${API}/me/assets`, { preHandler: requireMember }, async (req) => personalAssets.list(req.member!));
   app.put<{ Body: { assets?: unknown } }>(`${API}/me/assets`, { preHandler: requireMember }, async (req) => personalAssets.replace(req.member!, req.body ?? {}));
+  app.post<{ Body: Record<string, unknown> }>(`${API}/me/assets`, { preHandler: requireMember }, async (req) => personalAssets.addAsset(req.member!, req.body ?? {}));
   app.get(`${API}/me/profile`, { preHandler: requireMember }, async (req) => profileMirror.list(req.member!));
   app.put<{ Body: { profiles?: unknown; names?: unknown } }>(`${API}/me/profile`, { preHandler: requireMember }, async (req) => profileMirror.replace(req.member!, req.body ?? {}));
 

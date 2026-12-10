@@ -394,7 +394,7 @@ export class WorkboardService {
     if (!boardIds.length) return { positions: [] };
     const rows = await this.#db.query(
       `SELECT p.task_id, p.workboard_id, p.column_id, p.position,
-              t.circle_id, t.name, t.status, t.priority, t.is_archived, t.is_completed,
+              t.id, t.circle_id, t.name, t.description, t.goals, t.definition_of_done, t.status, t.priority, t.is_archived, t.is_completed,
               t.estimated_hours, t.actual_hours, t.due_date, t.completed_at, t.tags, t.created_by, t.created_at, t.updated_at
          FROM app.task_board_positions p JOIN app.tasks t ON t.id = p.task_id
         WHERE p.workboard_id = ANY($1) AND t.is_archived = false

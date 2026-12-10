@@ -34,6 +34,8 @@ export default function Lobby() {
    * canonical for petitions (P10/D-30) — the bar comes from the Space's own governance.
    */
   const [hosted, setHosted] = useState<Record<string, { instance: string; mode: 'petition' | 'invitation'; minApprovals: number | null; petitions: Petition[] }>>({});
+  /** Informal top-level circles (Space drafts awaiting formalization). */
+  const [pending, setPending] = useState<Array<{ circleId: string; name: string; instance: string; orgName: string }>>([]);
   const [showOrgs, setShowOrgs] = useState(false);
   const [found, setFound] = useState(false);
   const [inviteTarget, setInviteTarget] = useState<Space | null>(null);
@@ -55,15 +57,22 @@ export default function Lobby() {
     const joined = instances.list().map((o) => ({ url: o.url, orgName: o.orgName, vtnDid: o.vtnDid ?? null }));
     setOrgs(joined);
     const byOrg: Record<string, CircleSummary[]> = {};
+    const drafts: Array<{ circleId: string; name: string; instance: string; orgName: string }> = [];
     for (const o of joined) {
       try {
         const c = shellClient();
         const token = await c.accessToken(o.url);
         const { circles } = await c.client(o.url).circles(token);
         byOrg[o.url] = circles.filter((x) => x.formality === 'formal' && !x.archived && !x.parentId);
+        for (const x of circles) {
+          if (x.formality === 'informal' && !x.archived && !x.parentId && x.youAreAdmin) {
+            drafts.push({ circleId: x.id, name: x.name, instance: o.url, orgName: o.orgName });
+          }
+        }
       } catch { byOrg[o.url] = []; }
     }
     setOrgSpaces(byOrg);
+    setPending(drafts);
   }, []);
 
   /**
@@ -115,9 +124,11 @@ export default function Lobby() {
           const { circles } = await c.api.circles(token);
           const info = await c.api.info();
           const formal = circles.filter((x) => x.formality === 'formal' && !x.archived && !x.parentId);
+          const drafts = circles.filter((x) => x.formality === 'informal' && !x.archived && !x.parentId && x.youAreAdmin);
           setOrgs([{ url: WEB_INSTANCE, orgName: info.orgName || 'Organization' }]);
           setOrgSpaces({ [WEB_INSTANCE]: formal });
           setMine(formal.map((c) => ({ uuid: c.id, name: c.name, did: c.vtcDid ?? undefined })));
+          setPending(drafts.map((c) => ({ circleId: c.id, name: c.name, instance: WEB_INSTANCE, orgName: info.orgName || 'Organization' })));
           setInvites([]); setPeers([]); setMyDid(null); setRequests({}); setHosted({});
           return;
         }
@@ -302,16 +313,26 @@ export default function Lobby() {
       setNewNames((m) => ({ ...m, [o.url]: '' }));
       setFound(false);
       if (IS_WEB) {
-        // A browser has no signing key, so making the group formal (a verified VTC)
-        // finishes on the phone — just as the group page itself explains.
-        setMessage(`Space “${name}” created. Open it on your phone and tap “Make formal” to finish founding it — that is what makes it a verified community.`);
-        router.push(`/org/${orgParam(WEB_INSTANCE)}/group/${circle.id}` as never);
+        // A browser has no signing key, so formalizing finishes on the phone.
+        setMessage(`Space “${name}” created. Finish founding it on your phone — use “Make formal” below — to make it a verifiable community.`);
       } else {
         await (await import('../shell-client')).shellClient().engine().formalizeGroup(o.url, circle.id);
         // Let the device learn the new community and its membership credential.
         await (await import('../shell-client')).shellClient().engine().syncCredentials(o.url).catch(() => {});
         setMessage(`Space founded — “${name}” is now in ${o.orgName}.`);
       }
+      reload();
+    } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
+  };
+
+  /** Finish founding a Space draft: make it formal (its VTC) on this phone. */
+  const finishFounding = async (p: { circleId: string; name: string; instance: string }) => {
+    setBusy(true); setError(null); setMessage(null);
+    try {
+      const { shellClient } = await import('../shell-client');
+      await shellClient().engine().formalizeGroup(p.instance, p.circleId);
+      await shellClient().engine().syncCredentials(p.instance).catch(() => {});
+      setMessage(`“${p.name}” is now a formal Space — a verifiable community.`);
       reload();
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   };
@@ -386,6 +407,28 @@ export default function Lobby() {
         </Card>
       ))}
 
+      {pending.length ? (
+        <>
+          <SectionTitle>Spaces to finish founding</SectionTitle>
+          {pending.map((p) => (
+            <Card key={`draft-${p.instance}-${p.circleId}`}>
+              <Text style={{ color: t.fg, fontWeight: '600' }}>{p.name}</Text>
+              <Text style={{ color: t.muted, fontSize: 12 }}>{p.orgName} · ready to formalize into a verifiable Space</Text>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 8 }}>
+                {IS_WEB ? (
+                  <Button label="Open" kind="secondary" onPress={() => router.push(`/org/${orgParam(WEB_INSTANCE)}/group/${encodeURIComponent(p.circleId)}` as never)} />
+                ) : (
+                  <>
+                    <Button label="Make formal" kind="secondary" onPress={() => finishFounding(p)} busy={busy} />
+                    <Button label="Open" kind="link" onPress={() => router.push(`/org/${orgParam(p.instance)}/group/${encodeURIComponent(p.circleId)}` as never)} />
+                  </>
+                )}
+              </View>
+            </Card>
+          ))}
+        </>
+      ) : null}
+
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
         <SectionTitle>Your Spaces</SectionTitle>
         <Pressable onPress={() => setShowOrgs((v) => !v)} hitSlop={12} accessibilityRole="button" accessibilityLabel="Where Spaces and their organizations come from">
@@ -413,7 +456,7 @@ export default function Lobby() {
       <Card>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
           <View style={{ flexShrink: 1 }}>
-            <Text style={{ color: t.fg, fontSize: 16, fontWeight: '600' }}>Your Personal Space</Text>
+            <Text style={{ color: t.fg, fontSize: 16, fontWeight: '600' }}>My Personal Space</Text>
             <Text style={{ color: t.muted, fontSize: 12 }}>your own space on this device</Text>
           </View>
           <Pressable
