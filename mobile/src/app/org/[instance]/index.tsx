@@ -11,7 +11,7 @@ import { useAiEnabled } from '../../../ai-drafts';
 import { IS_WEB, orgParam } from '../../../session';
 import { getDevice } from '../../../device';
 import { useLoad } from '../../../use-load';
-import { Body, Button, Card, ErrorText, Field, Screen, shortDid, useTheme } from '../../../ui';
+import { Body, Button, Card, ErrorText, Field, Screen, SectionTitle, shortDid, useTheme } from '../../../ui';
 import { AgreementsIcon, BellIcon, MeetingsIcon, PencilIcon, RolesIcon } from '../../../icons';
 
 export default function OrgHome() {
@@ -96,7 +96,7 @@ export default function OrgHome() {
   };
 
   return (
-    <Screen title={me?.org.name ?? 'Organization'} onBack={IS_WEB ? undefined : () => router.replace('/spaces')}>
+    <Screen title={me?.org.name ?? 'Organization'} onBack={() => router.replace('/spaces')}>
       {session ? <Body muted>{new URL(session.instance).host}</Body> : null}
       <ErrorText error={error} />
       {me ? (
@@ -185,7 +185,10 @@ export default function OrgHome() {
         <Button label="Ask the assistant" kind="secondary" onPress={() => router.push(`${base}/assistant` as never)} />
       ) : null}
       {me?.isOrgAdmin ? (
-        <Button label="AI assistant" kind="secondary" onPress={() => router.push(`${base}/ai-settings` as never)} />
+        <>
+          <SectionTitle>Organization admin</SectionTitle>
+          <Button label="AI assistant settings" kind="secondary" onPress={() => router.push(`${base}/ai-settings` as never)} />
+        </>
       ) : null}
       {me?.can['org.invite'] ? (
         invite ? (

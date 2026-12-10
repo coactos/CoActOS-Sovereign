@@ -8,7 +8,7 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import { useTheme } from './ui';
 import { ConnectionsIcon, LobbyIcon, ProfileIcon } from './icons';
 import { currentOrg } from './shell-client';
-import { knownOrgs } from './session';
+import { knownOrgs, orgParam } from './session';
 
 export type TopTab = 'lobby' | 'connections' | 'profile';
 
@@ -89,6 +89,17 @@ function OrgHeader() {
       {open ? (
         <View style={{ borderTopWidth: 1, borderTopColor: t.border, paddingVertical: 4 }}>
           {orgs.length === 0 ? <Text style={{ color: t.muted, fontSize: 13, paddingHorizontal: 16, paddingVertical: 6 }}>No organizations connected yet.</Text> : null}
+          {active ? (
+            <Pressable
+              onPress={() => { setOpen(false); router.push(`/org/${orgParam(active)}` as never); }}
+              accessibilityRole="button"
+              accessibilityLabel="Organization settings"
+              style={({ pressed }) => ({ paddingVertical: 10, paddingHorizontal: 16, opacity: pressed ? 0.6 : 1 })}
+            >
+              <Text style={{ color: t.fg }}>Organization settings</Text>
+              <Text style={{ color: t.muted, fontSize: 11 }}>{orgs.find((o) => o.url === active)?.orgName ?? active}</Text>
+            </Pressable>
+          ) : null}
           <Pressable onPress={() => choose(null)} accessibilityRole="button" style={({ pressed }) => ({ paddingVertical: 10, paddingHorizontal: 16, backgroundColor: active === null ? t.card : undefined, opacity: pressed ? 0.6 : 1 })}>
             <Text style={{ color: t.fg }}>Personal Space</Text>
           </Pressable>
