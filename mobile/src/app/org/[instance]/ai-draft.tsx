@@ -12,7 +12,7 @@ import { handDraft } from '../../../ai-drafts';
 import { Body, Button, ErrorText, Field, Markdown, Screen, useTheme } from '../../../ui';
 
 const TITLES: Record<AiConversationKind, string> = {
-  purpose: 'Our purpose, with the assistant', role: 'A role, with the assistant', agreement: 'An agreement, with the assistant', project: 'A project, with the assistant',
+  purpose: 'Our purpose, with the assistant', role: 'A role, with the assistant', agreement: 'An agreement, with the assistant', project: 'A project, with the assistant', general: 'Ask the assistant',
 };
 
 export default function AiDraft() {

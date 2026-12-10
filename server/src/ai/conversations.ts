@@ -14,6 +14,7 @@
  */
 import { randomBytes } from 'node:crypto';
 import { AGREEMENT_KINDS, isAgreementKind } from '@coactos/client-core/agreements';
+import type { GovernedAction } from '@coactos/client-core/governance';
 import type { Db } from '../db/sqlite.js';
 import { IdentityError } from '../identity/member-identity.js';
 import type { AuthedMember } from '../identity/member-service.js';
@@ -22,8 +23,11 @@ import type { PurposeService } from '../purpose/purpose-service.js';
 import type { AiService } from './ai-service.js';
 import type { ChatMessage } from './providers.js';
 
-export type ConversationKind = 'purpose' | 'role' | 'agreement' | 'project';
-const KINDS: readonly ConversationKind[] = ['purpose', 'role', 'agreement', 'project'];
+export type ConversationKind = 'purpose' | 'role' | 'agreement' | 'project' | 'general';
+type DraftKind = Exclude<ConversationKind, 'general'>;
+const KINDS: readonly ConversationKind[] = ['purpose', 'role', 'agreement', 'project', 'general'];
+/** The permission (beyond `ai.assist`) each drafting kind needs. General is just a chat and needs none. */
+const PERM: Partial<Record<ConversationKind, GovernedAction>> = { purpose: 'purpose.edit', role: 'role.define', agreement: 'agreement.manage', project: 'group.create' };
 const newId = () => randomBytes(9).toString('base64url');
 const MAX_TURNS = 40;
 
@@ -71,9 +75,17 @@ Step by step (skip what you already know from the context):
 4. Roles: suggest 2-4 roles the project needs, with what each does
 When you have enough, summarize briefly and tell them to press "Use this" to fill in the project form. Do not ask "anything else?".
 ${STYLE}`,
+
+  general: `You are the built-in helper for CoActOS, an application for self-managing teams, organizations and communities. You help people use CoActOS itself: what its features do, where to find them, and how the ideas behind self-management are put into practice here (roles instead of job titles, an organizational purpose, consent-based decision making, working agreements, tensions, and verified memberships).
+
+Things you can help with: the organization's Purpose (mission, vision, values); Roles and their purpose, responsibilities, accountabilities and decision rights, offered and accepted by agreement; Decisions and their process (proposing, discussing, raising objections, and the signed record); Agreements; Tensions and resolving them; Meetings and minutes; Chat; Quick votes; Metrics; Teams, Projects and Spaces and how they nest; Skills, Assets, Documents and Workboards; membership, invitations, profiles and your verified DID; signed-in devices; and, for organizers, rules, which modules a Space has, and the AI assistant itself.
+
+Stay strictly on these topics. If someone asks anything unrelated to using CoActOS or self-management — such as writing code, essays or outside content, general-knowledge questions, or legal, medical or financial advice — decline in one short sentence and offer to help with CoActOS instead. Do not answer the off-topic question, even partially.
+
+Do not invent features. If you are unsure where something lives or how it works, say so plainly rather than guessing. Do not give yourself a name or persona; you are simply the assistant. Be warm, concise and concrete, and offer a next step when it helps.`,
 };
 
-const FINISH: Record<ConversationKind, string> = {
+const FINISH: Record<DraftKind, string> = {
   purpose: `Based on our conversation, answer with a JSON object only:
 { "mission": "the organization's purpose: what it exists to do in the world (1-2 sentences)",
   "vision": "the future it works toward (1-2 sentences, or empty)",
@@ -113,7 +125,7 @@ export class ConversationService {
     const input = (body.context && typeof body.context === 'object' ? body.context : {}) as Record<string, unknown>;
     const circleId = typeof input.circleId === 'string' && input.circleId ? input.circleId : null;
     await this.#gov.require(m, 'ai.assist', circleId);
-    await this.#gov.require(m, ({ purpose: 'purpose.edit', role: 'role.define', agreement: 'agreement.manage', project: 'group.create' } as const)[kind], circleId);
+    if (PERM[kind]) await this.#gov.require(m, PERM[kind]!, circleId);
     const context = await this.#context(kind, circleId, input);
     const id = newId();
     const opening = openingFor(kind, context);
@@ -153,14 +165,17 @@ export class ConversationService {
   /** Turn the conversation into form content (the person reviews it before saving anything). */
   async finish(m: AuthedMember, id: string) {
     const c = await this.#row(m, id);
+    const kind = c.kind as ConversationKind;
+    if (kind === 'general') throw new IdentityError('This is a chat, not a draft: there is nothing to turn into a form.', 409);
+    const draft = kind as DraftKind;
     const history = c.messages as ChatMessage[];
     if (!history.some((x) => x.role === 'user')) throw new IdentityError('Answer at least one question first.', 409);
-    const answer = await this.#ai.json(m, `conversation.${c.kind}.finish`, id, {
-      system: this.#system(c.kind, c.context),
-      messages: [{ role: 'user', content: c.context.opening }, ...history, { role: 'user', content: FINISH[c.kind as ConversationKind] }],
+    const answer = await this.#ai.json(m, `conversation.${kind}.finish`, id, {
+      system: this.#system(kind, c.context),
+      messages: [{ role: 'user', content: c.context.opening }, ...history, { role: 'user', content: FINISH[draft] }],
       maxTokens: 3000,
     });
-    const output = OUTPUT[c.kind as ConversationKind](answer.result);
+    const output = OUTPUT[draft](answer.result);
     await this.#db.query("UPDATE app.ai_conversations SET output = $2, status = 'completed', updated_at = now() WHERE id = $1", [id, JSON.stringify(output)]);
     return this.get(m, id);
   }
@@ -220,6 +235,8 @@ function openingFor(kind: ConversationKind, ctx: Record<string, any>): string {
       return `${already}Introduce yourself warmly as a helper for creating agreements. Ask what kind of collaboration or coordination they want to support. Keep it brief.`;
     case 'project':
       return `${already}Introduce yourself briefly and ask a single focused question to start${already ? ' (if you have a name and description, suggest 2-4 goals and ask if they fit)' : ': what they want to accomplish'}.`;
+    case 'general':
+      return 'Greet the person briefly and invite them to ask how to do something in CoActOS.';
   }
 }
 
@@ -229,7 +246,7 @@ const role = (r: Record<string, any>) => ({
   name: str(r?.name, 120), purpose: str(r?.purpose, 1000), responsibilities: strs(r?.responsibilities), accountabilities: strs(r?.accountabilities),
 });
 
-const OUTPUT: Record<ConversationKind, (r: Record<string, any>) => Record<string, unknown>> = {
+const OUTPUT: Record<DraftKind, (r: Record<string, any>) => Record<string, unknown>> = {
   purpose: (r) => ({
     mission: str(r.mission ?? r.purposeStatement), vision: str(r.vision),
     values: (Array.isArray(r.values) ? r.values : []).slice(0, 10)

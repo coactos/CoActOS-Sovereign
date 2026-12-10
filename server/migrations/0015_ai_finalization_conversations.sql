@@ -35,7 +35,7 @@ CREATE TABLE app.decision_final_review_responses (
 CREATE TABLE app.ai_conversations (
   id             text        PRIMARY KEY,
   identity_uuid  text        NOT NULL REFERENCES app.members (identity_uuid) ON DELETE CASCADE,
-  kind           text        NOT NULL CHECK (kind IN ('purpose', 'role', 'agreement', 'project')),
+  kind           text        NOT NULL CHECK (kind IN ('purpose', 'role', 'agreement', 'project', 'general')),
   context        jsonb       NOT NULL DEFAULT '{}',
   messages       jsonb       NOT NULL DEFAULT '[]',  -- [{ role: 'user' | 'assistant', content }]
   status         text        NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'completed')),

@@ -401,7 +401,7 @@ export interface FinalizeCheck {
   analysis: { result: Record<string, any>; providerKind: string; model: string; createdAt: string } | null;
   canFinalize: boolean; needsFinalReview: boolean; reason: string | null; warnings: string[]; finalReview: FinalReview | null;
 }
-export type AiConversationKind = 'purpose' | 'role' | 'agreement' | 'project';
+export type AiConversationKind = 'purpose' | 'role' | 'agreement' | 'project' | 'general';
 export interface AiConversation {
   id: string; kind: AiConversationKind; status: 'active' | 'completed';
   messages: Array<{ role: 'user' | 'assistant'; content: string }>; output: Record<string, any> | null; createdAt: string;

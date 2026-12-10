@@ -2,13 +2,14 @@
 import { useState, type ReactNode } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import * as Clipboard from 'expo-clipboard';
 import { useOrg } from '../../../../org-context';
 import { useLoad } from '../../../../use-load';
 import { IS_WEB, orgParam } from '../../../../session';
 import { getDevice } from '../../../../device';
 import { SPACE_MODULES, type SpaceModule } from '@coactos/client-core';
 import { Badge, Body, Button, Card, ErrorText, ModuleRow, PersonPicker, Row, Screen, SectionTitle, shortDid, useTheme } from '../../../../ui';
-import { AgreementsIcon, AssetsIcon, BoardIcon, ChatIcon, DecisionsIcon, DocumentIcon, MeetingsIcon, MetricsIcon, PurposeIcon, SkillsIcon, TensionsIcon, VotesIcon } from '../../../../icons';
+import { AgreementsIcon, AssetsIcon, BoardIcon, ChatIcon, DecisionsIcon, DocumentIcon, LinkIcon, MeetingsIcon, MetricsIcon, PurposeIcon, RolesIcon, SkillsIcon, TensionsIcon, VotesIcon } from '../../../../icons';
 
 const EVENT_TEXT: Record<string, string> = {
   created: 'created the group',
@@ -35,6 +36,7 @@ const SECTIONS: Record<'Productivity' | 'Governance', Array<{ key: SpaceModule; 
     { key: 'assets', label: 'Assets', path: 'assets', icon: AssetsIcon },
     { key: 'documents', label: 'Documents', path: 'documents', icon: DocumentIcon },
     { key: 'workboards', label: 'Workboards', path: 'workboards', icon: BoardIcon },
+    { key: 'roles', label: 'Roles', path: 'roles', icon: RolesIcon },
   ],
   Governance: [
     { key: 'purpose', label: 'Purpose', path: 'purpose', icon: PurposeIcon },
@@ -50,16 +52,18 @@ export default function Group() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { me } = useOrg();
   const { data, error, act, session } = useLoad(async (s, tok) => {
-    const [detail, roles, members, mods] = await Promise.all([s.api.circle(tok, id), s.api.roles(tok, { circleId: id }), s.api.members(tok), s.api.spaceModules(tok, id)]);
-    return { ...detail, roles: roles.roles, orgMembers: members.members, enabled: new Set(mods.modules.filter((x) => x.enabled).map((x) => x.module)) };
+    const [detail, members, mods] = await Promise.all([s.api.circle(tok, id), s.api.members(tok), s.api.spaceModules(tok, id)]);
+    return { ...detail, orgMembers: members.members, enabled: new Set(mods.modules.filter((x) => x.enabled).map((x) => x.module)) };
   }, [id]);
   const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
   const [showModules, setShowModules] = useState(false);
+  const [expandDid, setExpandDid] = useState(false);
+  const [copied, setCopied] = useState(false);
   const base = session ? `/org/${orgParam(session.instance)}` : '';
 
   if (!data) return <Screen title="Group" onBack={() => router.back()}><ErrorText error={error} /></Screen>;
-  const { circle, members, children, history, roles, can, enabled } = data;
+  const { circle, members, children, history, can, enabled } = data;
   const live = !circle.archived;
   const canFormalize = circle.formality === 'informal' && can['group.formalize'] && live;
   const notInGroup = data.orgMembers.filter((m) => !members.some((x) => x.did === m.did));
@@ -89,14 +93,17 @@ export default function Group() {
             Its own verifiable community since {new Date(circle.formalizedAt!).toLocaleDateString()}. Every member holds their
             membership from it, and that can be checked at any time.
           </Text>
-          {isSpace ? (
-            <Text style={{ color: t.muted, fontSize: 12, marginTop: 6 }} selectable>{shortDid(circle.vtcDid!)}</Text>
-          ) : (
-            <View style={{ marginTop: 6 }}>
-              <Text style={{ color: t.muted, fontSize: 12, fontWeight: '600' }}>{circle.kind === 'project' ? 'Project ID' : 'Team ID'}</Text>
-              <Text style={{ color: t.muted, fontSize: 12 }} selectable>{shortDid(circle.vtcDid!)}</Text>
-            </View>
-          )}
+          {!isSpace ? (
+            <Text style={{ color: t.muted, fontSize: 12, fontWeight: '600', marginTop: 6 }}>{circle.kind === 'project' ? 'Project ID' : 'Team ID'}</Text>
+          ) : null}
+          <Pressable onPress={() => setExpandDid((v) => !v)} accessibilityRole="button" accessibilityLabel="Show the full DID">
+            <Text style={{ color: t.muted, fontSize: 12, marginTop: 4 }} selectable>{expandDid ? circle.vtcDid : shortDid(circle.vtcDid!)}</Text>
+            <Text style={{ color: t.accent, fontSize: 12, marginTop: 4 }}>{expandDid ? 'Tap to collapse' : 'Tap to show the full ID'}</Text>
+          </Pressable>
+          {expandDid ? (
+            <Button label={copied ? 'Copied' : 'Copy DID'} icon={<LinkIcon color={t.accent} size={16} />} kind="link"
+              onPress={() => { void Clipboard.setStringAsync(circle.vtcDid!); setCopied(true); }} />
+          ) : null}
         </Card>
       ) : null}
       {can['group.create'] && live && enabled.has('groups') ? (
@@ -139,7 +146,6 @@ export default function Group() {
         </>
       ) : null}
 
-      <SectionTitle>Workspace</SectionTitle>
       {(Object.keys(SECTIONS) as Array<'Productivity' | 'Governance'>).map((group) => {
         const items = SECTIONS[group].filter((s) => enabled.has(s.key));
         if (!items.length) return null;
@@ -172,20 +178,6 @@ export default function Group() {
           </View>
         );
       })}
-
-      {enabled.has('roles') ? (
-        <>
-          <SectionTitle>Roles</SectionTitle>
-          {can['role.define'] && live ? (
-            <Button label="Define a role" kind="secondary" onPress={() => router.push(`${base}/new-role?circleId=${id}` as never)} />
-          ) : null}
-          {roles.length === 0 ? <Body muted>No roles defined yet.</Body> : null}
-          {roles.map((r) => (
-            <Row key={r.id} title={r.name} subtitle={r.holders.length ? r.holders.map((h) => h.displayName).join(', ') : 'Nobody holds this role yet'}
-              onPress={() => router.push(`${base}/role/${r.id}` as never)} />
-          ))}
-        </>
-      ) : null}
 
       {enabled.has('groups') && children.length ? (
         <>

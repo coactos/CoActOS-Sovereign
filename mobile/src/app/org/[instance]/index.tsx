@@ -7,6 +7,7 @@ import { SvgXml } from 'react-native-svg';
 import QRCode from 'qrcode';
 import type { InviteCreated } from '@coactos/client-core';
 import { useOrg } from '../../../org-context';
+import { useAiEnabled } from '../../../ai-drafts';
 import { IS_WEB, orgParam } from '../../../session';
 import { getDevice } from '../../../device';
 import { useLoad } from '../../../use-load';
@@ -29,6 +30,7 @@ export default function OrgHome() {
   const upcoming = useLoad((s, tok) => s.api.meetings(tok, { to: new Date(Date.now() + 14 * 86_400_000).toISOString() }).catch(() => ({ occurrences: [] })), []);
   const conversations = useLoad((s, tok) => s.api.conversations(tok).catch(() => ({ conversations: [] })), []);
   const unread = (conversations.data?.conversations ?? []).reduce((n, c) => n + c.unread, 0);
+  const aiEnabled = useAiEnabled();
   const [credentials, setCredentials] = useState<{ held: number; revoked: number } | null>(null);
   // Laptop-width browsers already have these sections in the sidebar.
   const { width } = useWindowDimensions();
@@ -179,6 +181,12 @@ export default function OrgHome() {
           <Button label={IS_WEB ? 'This browser' : 'Signed-in computers'} kind="secondary" onPress={() => router.push(`${base}/devices` as never)} />
         </>
       )}
+      {aiEnabled ? (
+        <Button label="Ask the assistant" kind="secondary" onPress={() => router.push(`${base}/assistant` as never)} />
+      ) : null}
+      {me?.isOrgAdmin ? (
+        <Button label="AI assistant" kind="secondary" onPress={() => router.push(`${base}/ai-settings` as never)} />
+      ) : null}
       {me?.can['org.invite'] ? (
         invite ? (
           <Card>
