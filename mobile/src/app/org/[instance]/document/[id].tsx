@@ -2,9 +2,9 @@
 import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { DOCUMENT_TYPE_LABELS, DOCUMENT_TYPES, type DocumentDetail, type DocumentEvent, type DocumentType } from '@coactos/client-core';
+import type { DocumentDetail, DocumentEvent } from '@coactos/client-core';
 import { useLoad } from '../../../../use-load';
-import { Body, Button, ErrorText, Field, Markdown, Screen, SectionTitle, Segmented, useTheme } from '../../../../ui';
+import { Body, Button, ErrorText, Field, Markdown, Screen, SectionTitle, useTheme } from '../../../../ui';
 
 type Sel = { start: number; end: number };
 
@@ -22,7 +22,6 @@ export default function DocumentScreen() {
   }, [id, circleId]);
 
   const [title, setTitle] = useState('');
-  const [docType, setDocType] = useState<DocumentType>('note');
   const [description, setDescription] = useState('');
   const [tags, setTags] = useState('');
   const [content, setContent] = useState('');
@@ -32,7 +31,7 @@ export default function DocumentScreen() {
   useEffect(() => {
     const e = data?.existing as DocumentDetail | undefined;
     if (!e) return;
-    setTitle(e.title); setDocType(e.docType); setDescription(e.description); setTags(e.tags.join(', ')); setContent(e.content);
+    setTitle(e.title); setDescription(e.description); setTags(e.tags.join(', ')); setContent(e.content);
   }, [data?.existing]);
 
   // ── markdown formatting bar ──────────────────────────────────────────────
@@ -51,7 +50,7 @@ export default function DocumentScreen() {
   const build = () => {
     const t2 = title.trim();
     if (!t2) return null;
-    return { title: t2, description: description.trim(), content, docType, tags: tags.split(',').map((s) => s.trim()).filter(Boolean) };
+    return { title: t2, description: description.trim(), content, tags: tags.split(',').map((s) => s.trim()).filter(Boolean) };
   };
   const save = () => {
     const body = build();
@@ -72,9 +71,6 @@ export default function DocumentScreen() {
       <ScrollView>
         <ErrorText error={error} />
         <Field label="Title" value={title} onChangeText={setTitle} placeholder="Document title" />
-        <Segmented label="Type" value={docType}
-          options={DOCUMENT_TYPES.map((d) => [d, DOCUMENT_TYPE_LABELS[d]] as [DocumentType, string]).slice(0, 8)}
-          onChange={setDocType} />
         <Field label="Description" value={description} onChangeText={setDescription} placeholder="What this is about" multiline />
         <Field label="Tags (comma-separated)" value={tags} onChangeText={setTags} placeholder="roadmap, governance" />
 

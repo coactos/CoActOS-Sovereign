@@ -16,19 +16,19 @@ export const SPACE_MODULES = [
   { key: 'groups',    label: 'Teams & projects', description: 'Teams and projects inside this Space.' },
   { key: 'roles',     label: 'Roles',      description: 'Roles people hold and fill here.' },
   { key: 'members',   label: 'Members',    description: 'Who is in this Space.' },
-  { key: 'rules',     label: 'Rules',      description: 'This Space’s own rules and governance.' },
   { key: 'metrics',   label: 'Metrics',    description: 'Activity and outcomes over time.' },
   // Ported from the SaaS schemas (D-34), re-keyed to circle_id + identity_uuid (VTA uuid).
   { key: 'skills',    label: 'Skills',     description: 'The Space’s vocabulary and who holds each.' },
   { key: 'assets',    label: 'Assets',     description: 'Files and links the Space keeps.' },
   { key: 'documents', label: 'Documents',  description: 'Co-edited documents with an activity log.' },
+  { key: 'workboards', label: 'Workboards', description: 'Kanban boards with tasks and columns.' },
 ] as const;
 
 export type SpaceModule = (typeof SPACE_MODULES)[number]['key'];
 export const SPACE_MODULE_KEYS = SPACE_MODULES.map((m) => m.key);
 
 /** The modules a brand-new Space starts with; the rest are off until turned on. */
-export const DEFAULT_SPACE_MODULES: readonly SpaceModule[] = ['purpose', 'members', 'chats', 'rules'];
+export const DEFAULT_SPACE_MODULES: readonly SpaceModule[] = ['purpose', 'members', 'chats'];
 
 
 /** Type guard so the server can reject unknown module keys from a client. */

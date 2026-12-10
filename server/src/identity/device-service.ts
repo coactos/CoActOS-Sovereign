@@ -110,22 +110,30 @@ export class DeviceService {
       const requestedChat = s.chat_agreement_key ? new Uint8Array(s.chat_agreement_key) : null;
       const delegated = await this.#verifyDeviceDelegation(member, body.delegation, requestedKey, requestedChat);
 
-      const deviceId = randomBytes(12).toString('base64url');
+      const pub = Buffer.from(delegated.signingPublicKey);
+      const chat = Buffer.from(delegated.agreementPublicKey);
       const expiresAt = new Date(Date.now() + LINK_DAYS * 86_400_000);
-      // An earlier, still-active link of this same browser key is replaced by the new one.
-      const replaced = (await client.query(
-        'UPDATE app.linked_devices SET revoked_at = now() WHERE public_key = $1 AND revoked_at IS NULL RETURNING id, identity_uuid',
-        [Buffer.from(delegated.signingPublicKey)],
-      )).rows as Array<{ id: string; identity_uuid: string }>;
-      await client.query(
-        `INSERT INTO app.linked_devices (id, identity_uuid, public_key, label, delegation, expires_at, chat_agreement_key)
-         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-        [deviceId, member.identityUuid, Buffer.from(delegated.signingPublicKey), s.label, JSON.stringify(body.delegation),
-          expiresAt, Buffer.from(delegated.agreementPublicKey)],
-      );
+      // The same browser (same signing key) reuses its device, so one computer is one row.
+      const existing = (await client.query(
+        'SELECT id FROM app.linked_devices WHERE public_key = $1 AND revoked_at IS NULL', [pub],
+      )).rows[0];
+      let deviceId: string;
+      if (existing) {
+        deviceId = existing.id as string;
+        await client.query(
+          'UPDATE app.linked_devices SET label = $2, delegation = $3, chat_agreement_key = $4, expires_at = $5 WHERE id = $1',
+          [deviceId, s.label, JSON.stringify(body.delegation), chat, expiresAt],
+        );
+      } else {
+        deviceId = randomBytes(12).toString('base64url');
+        await client.query(
+          `INSERT INTO app.linked_devices (id, identity_uuid, public_key, label, delegation, expires_at, chat_agreement_key)
+           VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+          [deviceId, member.identityUuid, pub, s.label, JSON.stringify(body.delegation), expiresAt, chat],
+        );
+      }
       await client.query('UPDATE app.link_sessions SET approved_at = now(), device_id = $2 WHERE id = $1', [sessionId, deviceId]);
       await client.query('COMMIT');
-      for (const old of replaced) await this.events.revoked(old.identity_uuid, old.id);
       await this.events.linked(member.identityUuid, deviceId);
       return { deviceId, label: s.label as string, expiresAt };
     } catch (err) {

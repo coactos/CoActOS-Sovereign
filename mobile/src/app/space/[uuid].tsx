@@ -245,7 +245,7 @@ export default function SpaceScreen() {
               <SectionTitle>{group}</SectionTitle>
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
                 {SECTIONS[group]
-                  .filter((sec) => modules === null || modules.has(sec.path as SpaceModule))
+                  .filter((sec) => sec.path === 'rules' || modules === null || modules.has(sec.path as SpaceModule))
                   .map(({ label, path, scoped, icon: Icon }) => (
                     <Pressable
                       key={path}

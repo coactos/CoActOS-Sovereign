@@ -4,7 +4,7 @@ import { Text, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { Body, Button, Card, ErrorText, Field, Row, Screen, SectionTitle, useTheme } from '../ui';
 import { personalSpace, type Asset, type AssetVersion } from '../personal-space';
-import { browserClient, IS_WEB, openOrg, orgParam, WEB_INSTANCE } from '../session';
+import { browserClient, IS_WEB, knownOrgs, openOrg, orgParam, WEB_INSTANCE } from '../session';
 import { currentOrg } from '../shell-client';
 import { DOCUMENT_TYPE_LABELS, type DocumentSummary } from '@coactos/client-core';
 
@@ -33,7 +33,7 @@ export default function Personal() {
       try { setAssets(await personalSpace.listAssets()); setSummary(await personalSpace.summary()); }
       catch (e) { setError((e as Error).message); }
       // Documents live on the organization's server (same as the web app).
-      const o = currentOrg.get();
+      const o = currentOrg.get() ?? (await knownOrgs())[0]?.url ?? null;
       if (o) {
         try {
           const s = await openOrg(o);
@@ -231,7 +231,7 @@ function WebPersonal() {
 
       <SectionTitle>Assets</SectionTitle>
       <Body muted>Created on your phone (and mirrored here) or added as a link below.</Body>
-      <Field label="Name" value={aName} onChangeText={setAName} placeholder="Team charter" />
+      <Field label="Name" value={aName} onChangeText={setAName} />
       <Field label="Where it lives (a link or file path)" value={aRef} onChangeText={setARef} autoCapitalize="none" autoCorrect={false} />
       <Button label="Add asset" kind="secondary" onPress={addAsset} disabled={!aName.trim() || !aRef.trim()} />
       {assets === null ? <Body muted>Loading…</Body> : assets.length === 0 ? <Body muted>No assets yet.</Body> : null}

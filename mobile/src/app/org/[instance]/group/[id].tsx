@@ -6,7 +6,8 @@ import { useOrg } from '../../../../org-context';
 import { useLoad } from '../../../../use-load';
 import { IS_WEB, orgParam } from '../../../../session';
 import { getDevice } from '../../../../device';
-import { Badge, Body, Button, Card, ErrorText, PersonPicker, Row, Screen, SectionTitle, shortDid, useTheme } from '../../../../ui';
+import { SPACE_MODULES, type SpaceModule } from '@coactos/client-core';
+import { Badge, Body, Button, Card, ErrorText, ModuleRow, PersonPicker, Row, Screen, SectionTitle, shortDid, useTheme } from '../../../../ui';
 
 const EVENT_TEXT: Record<string, string> = {
   created: 'created the group',
@@ -19,25 +20,40 @@ const EVENT_TEXT: Record<string, string> = {
   formalized: 'made the group formal',
 };
 
+/** The module-gated sections a Space (or team/project) opens, each to its own screen. */
+const WORKSPACE: Array<{ key: SpaceModule; label: string; path: string }> = [
+  { key: 'purpose', label: 'Purpose', path: 'purpose' },
+  { key: 'meetings', label: 'Meetings', path: 'meetings' },
+  { key: 'decisions', label: 'Decisions', path: 'decisions' },
+  { key: 'votes', label: 'Quick votes', path: 'votes' },
+  { key: 'tensions', label: 'Tensions', path: 'tensions' },
+  { key: 'agreements', label: 'Agreements', path: 'agreements' },
+  { key: 'metrics', label: 'Metrics', path: 'metrics' },
+  { key: 'skills', label: 'Skills', path: 'skills' },
+  { key: 'assets', label: 'Assets', path: 'assets' },
+  { key: 'documents', label: 'Documents', path: 'documents' },
+];
+
 export default function Group() {
   const t = useTheme();
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id: string }>();
   const { me } = useOrg();
   const { data, error, act, session } = useLoad(async (s, tok) => {
-    const [detail, roles, members] = await Promise.all([s.api.circle(tok, id), s.api.roles(tok, { circleId: id }), s.api.members(tok)]);
-    return { ...detail, roles: roles.roles, orgMembers: members.members };
+    const [detail, roles, members, mods] = await Promise.all([s.api.circle(tok, id), s.api.roles(tok, { circleId: id }), s.api.members(tok), s.api.spaceModules(tok, id)]);
+    return { ...detail, roles: roles.roles, orgMembers: members.members, enabled: new Set(mods.modules.filter((x) => x.enabled).map((x) => x.module)) };
   }, [id]);
   const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
   const base = session ? `/org/${orgParam(session.instance)}` : '';
 
   if (!data) return <Screen title="Group" onBack={() => router.back()}><ErrorText error={error} /></Screen>;
-  const { circle, members, children, history, roles, can } = data;
+  const { circle, members, children, history, roles, can, enabled } = data;
   const live = !circle.archived;
   const canFormalize = circle.formality === 'informal' && can['group.formalize'] && live;
   const notInGroup = data.orgMembers.filter((m) => !members.some((x) => x.did === m.did));
   const isSpace = circle.formality === 'formal' && circle.parentId === null;
+  const isSpaceDraft = circle.formality === 'informal' && circle.parentId === null;
   const kindLabel = isSpace ? 'Space' : circle.kind === 'team' ? 'Team' : 'Project';
 
   const formalize = async () => {
@@ -49,8 +65,8 @@ export default function Group() {
   return (
     <Screen title={circle.name} onBack={() => router.back()}>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginBottom: 12 }}>
-        <Badge label={circle.kind === 'team' ? 'Team' : 'Project'} />
-        <Badge label={circle.formality === 'formal' ? 'Formal' : 'Informal'} tone={circle.formality === 'formal' ? 'accent' : 'muted'} />
+        <Badge label={isSpace ? 'Space' : circle.kind === 'team' ? 'Team' : 'Project'} />
+        {!isSpace ? <Badge label={circle.formality === 'formal' ? 'Formal' : 'Informal'} tone={circle.formality === 'formal' ? 'accent' : 'muted'} /> : null}
         {circle.kind === 'project' ? <Badge label={circle.status.replace('_', ' ')} /> : null}
         {circle.archived ? <Badge label="Archived" tone="danger" /> : null}
       </View>
@@ -72,76 +88,96 @@ export default function Group() {
           )}
         </Card>
       ) : null}
-      {can['group.create'] && live ? (
+      {can['group.create'] && live && enabled.has('groups') ? (
         <Button label={isSpace ? 'Create a Project or Team' : 'Add a Team or Project inside'} kind="secondary"
           onPress={() => router.push(`${base}/new-group?parentId=${id}` as never)} />
       ) : null}
       <ErrorText error={error} />
 
-      <SectionTitle>Members ({members.length})</SectionTitle>
-      {can['group.members'] && live ? (
-        adding ? (
-          <View style={{ marginBottom: 12 }}>
-            <PersonPicker people={notInGroup} emptyText="Everyone in the organization is already in this group."
-              onPick={(did) => void act((s, tok) => s.api.addCircleMember(tok, id, did)).then(() => setAdding(false))} />
-            <Button label="Done" kind="link" onPress={() => setAdding(false)} />
-          </View>
-        ) : (
-          <Button label="Add a member" kind="secondary" onPress={() => setAdding(true)} />
-        )
-      ) : null}
-      {members.map((m) => (
-        <Card key={m.did}>
-          <Text style={{ color: t.fg, fontSize: 16, fontWeight: '600' }}>{m.displayName}{m.did === me?.did ? '  (you)' : ''}{m.isAdmin ? '  · admin' : ''}</Text>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 8 }}>
-            {m.did === me?.did ? (
-              circle.youAreMember && live
-                ? <Button label={`Leave this ${kindLabel}`} kind="link" onPress={() => void act((s, tok) => s.api.removeCircleMember(tok, id, me!.did)).then((ok) => ok && router.back())} />
-                : null
+      {enabled.has('members') ? (
+        <>
+          <SectionTitle>Members ({members.length})</SectionTitle>
+          {can['group.members'] && live ? (
+            adding ? (
+              <View style={{ marginBottom: 12 }}>
+                <PersonPicker people={notInGroup} emptyText="Everyone in the organization is already in this group."
+                  onPick={(did) => void act((s, tok) => s.api.addCircleMember(tok, id, did)).then(() => setAdding(false))} />
+                <Button label="Done" kind="link" onPress={() => setAdding(false)} />
+              </View>
             ) : (
-              <>
-                {can['group.admins'] ? <Button label={m.isAdmin ? 'Remove admin' : 'Make admin'} kind="link" onPress={() => void act((s, tok) => s.api.setCircleAdmin(tok, id, m.did, !m.isAdmin))} /> : null}
-                {can['group.members'] ? <Button label="Remove" kind="link" onPress={() => void act((s, tok) => s.api.removeCircleMember(tok, id, m.did))} /> : null}
-              </>
-            )}
-          </View>
-        </Card>
-      ))}
-
-      <SectionTitle>Workboards</SectionTitle>
-      {circle.youAreMember ? (
-        <Button label="Open workboards" onPress={() => router.push(`${base}/workboards?circleId=${id}` as never)} />
-      ) : (
-        <Body muted>Join this {circle.kind} to work its boards.</Body>
-      )}
-
-      <SectionTitle>Decide together</SectionTitle>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 16 }}>
-        {circle.youAreMember ? (
-          <Button label="Group chat" kind="link" onPress={() => void act(async (s, tok) => {
-            const c = (await s.api.conversations(tok)).conversations.find((x) => x.circleId === id);
-            if (c) router.push(`${base}/chat/${c.id}` as never);
-          })} />
-        ) : null}
-        <Button label="Meetings" kind="link" onPress={() => router.push(`${base}/meetings?circleId=${id}` as never)} />
-        <Button label="Decisions" kind="link" onPress={() => router.push(`${base}/decisions?circleId=${id}` as never)} />
-        <Button label="Quick votes" kind="link" onPress={() => router.push(`${base}/votes?circleId=${id}` as never)} />
-        <Button label="Tensions" kind="link" onPress={() => router.push(`${base}/tensions?circleId=${id}` as never)} />
-        <Button label="Agreements" kind="link" onPress={() => router.push(`${base}/agreements?circleId=${id}` as never)} />
-        <Button label="Metrics" kind="link" onPress={() => router.push(`${base}/metrics?circleId=${id}` as never)} />
-      </View>
-
-      <SectionTitle>Roles</SectionTitle>
-      {can['role.define'] && live ? (
-        <Button label="Define a role" kind="secondary" onPress={() => router.push(`${base}/new-role?circleId=${id}` as never)} />
+              <Button label="Add a member" kind="secondary" onPress={() => setAdding(true)} />
+            )
+          ) : null}
+          {members.map((m) => (
+            <Card key={m.did}>
+              <Text style={{ color: t.fg, fontSize: 16, fontWeight: '600' }}>{m.displayName}{m.did === me?.did ? '  (you)' : ''}{m.isAdmin ? '  · admin' : ''}</Text>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 8 }}>
+                {m.did === me?.did ? (
+                  circle.youAreMember && live
+                    ? <Button label={`Leave this ${kindLabel}`} kind="link" onPress={() => void act((s, tok) => s.api.removeCircleMember(tok, id, me!.did)).then((ok) => ok && router.back())} />
+                    : null
+                ) : (
+                  <>
+                    {can['group.admins'] ? <Button label={m.isAdmin ? 'Remove admin' : 'Make admin'} kind="link" onPress={() => void act((s, tok) => s.api.setCircleAdmin(tok, id, m.did, !m.isAdmin))} /> : null}
+                    {can['group.members'] ? <Button label="Remove" kind="link" onPress={() => void act((s, tok) => s.api.removeCircleMember(tok, id, m.did))} /> : null}
+                  </>
+                )}
+              </View>
+            </Card>
+          ))}
+        </>
       ) : null}
-      {roles.length === 0 ? <Body muted>No roles defined yet.</Body> : null}
-      {roles.map((r) => (
-        <Row key={r.id} title={r.name} subtitle={r.holders.length ? r.holders.map((h) => h.displayName).join(', ') : 'Nobody holds this role yet'}
-          onPress={() => router.push(`${base}/role/${r.id}` as never)} />
+
+      {enabled.has('workboards') ? (
+        <>
+          <SectionTitle>Workboards</SectionTitle>
+          {circle.youAreMember ? (
+            <Button label="Open workboards" onPress={() => router.push(`${base}/workboards?circleId=${id}` as never)} />
+          ) : (
+            <Body muted>Join this {circle.kind} to work its boards.</Body>
+          )}
+        </>
+      ) : null}
+
+      <SectionTitle>Workspace</SectionTitle>
+      {circle.youAreMember && enabled.has('chats') ? (
+        <Row title="Chat" onPress={() => void act(async (s, tok) => {
+          const c = (await s.api.conversations(tok)).conversations.find((x) => x.circleId === id);
+          if (c) router.push(`${base}/chat/${c.id}` as never);
+        })} />
+      ) : null}
+      {WORKSPACE.filter((s) => enabled.has(s.key)).map((s) => (
+        <Row key={s.key} title={s.label} onPress={() => router.push(`${base}/${s.path}?circleId=${id}` as never)} />
       ))}
 
-      {children.length ? (
+      {enabled.has('roles') ? (
+        <>
+          <SectionTitle>Roles</SectionTitle>
+          {can['role.define'] && live ? (
+            <Button label="Define a role" kind="secondary" onPress={() => router.push(`${base}/new-role?circleId=${id}` as never)} />
+          ) : null}
+          {roles.length === 0 ? <Body muted>No roles defined yet.</Body> : null}
+          {roles.map((r) => (
+            <Row key={r.id} title={r.name} subtitle={r.holders.length ? r.holders.map((h) => h.displayName).join(', ') : 'Nobody holds this role yet'}
+              onPress={() => router.push(`${base}/role/${r.id}` as never)} />
+          ))}
+        </>
+      ) : null}
+
+      {can['group.edit'] && live ? (
+        <>
+          <SectionTitle>Modules</SectionTitle>
+          <Card>
+            <Body muted>Which functions this {kindLabel.toLowerCase()} offers. Turning one off hides it; who can do what still follows its rules.</Body>
+            {SPACE_MODULES.map((m) => (
+              <ModuleRow key={m.key} label={m.label} description={m.description} checked={enabled.has(m.key)}
+                onChange={(on) => void act((s, tok) => s.api.setSpaceModules(tok, id, SPACE_MODULES.map((x) => ({ module: x.key, enabled: x.key === m.key ? on : enabled.has(x.key) }))))} />
+            ))}
+          </Card>
+        </>
+      ) : null}
+
+      {enabled.has('groups') && children.length ? (
         <>
           <SectionTitle>Inside this {kindLabel.toLowerCase()}</SectionTitle>
           {children.map((c) => (
@@ -153,14 +189,14 @@ export default function Group() {
 
       {canFormalize ? (
         <Card>
-          <Text style={{ color: t.fg, fontWeight: '600' }}>Make this {kindLabel.toLowerCase()} formal</Text>
+          <Text style={{ color: t.fg, fontWeight: '600' }}>{isSpaceDraft ? 'Claim this Space' : `Make this ${kindLabel.toLowerCase()} formal`}</Text>
           <Body muted style={{ marginTop: 4 }}>
             It becomes its own verifiable community within the organization, and every member receives their membership
             from it. You sign this with your identity; it can’t be undone.
           </Body>
           {IS_WEB
             ? <Body muted style={{ marginBottom: 0 }}>Open this in the CoActOS app on your phone to do this.</Body>
-            : <Button label="Make formal" onPress={formalize} busy={busy} />}
+            : <Button label={isSpaceDraft ? 'Claim Space' : 'Make formal'} onPress={formalize} busy={busy} />}
         </Card>
       ) : null}
 

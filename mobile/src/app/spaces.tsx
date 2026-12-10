@@ -332,7 +332,7 @@ export default function Lobby() {
       const { shellClient } = await import('../shell-client');
       await shellClient().engine().formalizeGroup(p.instance, p.circleId);
       await shellClient().engine().syncCredentials(p.instance).catch(() => {});
-      setMessage(`“${p.name}” is now a formal Space — a verifiable community.`);
+      setMessage(`“${p.name}” is now a Space — its verifiable identity is live.`);
       reload();
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   };
@@ -413,16 +413,11 @@ export default function Lobby() {
           {pending.map((p) => (
             <Card key={`draft-${p.instance}-${p.circleId}`}>
               <Text style={{ color: t.fg, fontWeight: '600' }}>{p.name}</Text>
-              <Text style={{ color: t.muted, fontSize: 12 }}>{p.orgName} · ready to formalize into a verifiable Space</Text>
+              <Text style={{ color: t.muted, fontSize: 12 }}>{p.orgName} · ready to claim</Text>
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 8 }}>
-                {IS_WEB ? (
-                  <Button label="Open" kind="secondary" onPress={() => router.push(`/org/${orgParam(WEB_INSTANCE)}/group/${encodeURIComponent(p.circleId)}` as never)} />
-                ) : (
-                  <>
-                    <Button label="Make formal" kind="secondary" onPress={() => finishFounding(p)} busy={busy} />
-                    <Button label="Open" kind="link" onPress={() => router.push(`/org/${orgParam(p.instance)}/group/${encodeURIComponent(p.circleId)}` as never)} />
-                  </>
-                )}
+                {IS_WEB
+                  ? <Body muted>Claim this Space from your phone.</Body>
+                  : <Button label="Claim Space" kind="secondary" onPress={() => finishFounding(p)} busy={busy} />}
               </View>
             </Card>
           ))}
