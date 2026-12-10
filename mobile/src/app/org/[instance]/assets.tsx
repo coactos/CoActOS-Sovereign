@@ -41,7 +41,7 @@ export default function Assets() {
     <Screen title="Assets" onBack={() => router.back()}>
       <ErrorText error={error} />
       <Body muted>Documents and other things your Space keeps: created here (pinned to a digest) or linked from another app (a live reference).</Body>
-      <Field label="Name" value={name} onChangeText={setName} placeholder="Team charter" />
+      <Field label="Name" value={name} onChangeText={setName} />
       <Field label="Where it lives (a link or file path)" value={ref} onChangeText={setRef} autoCapitalize="none" autoCorrect={false} />
       <Field label="Content digest (optional — pins the content)" value={digest} onChangeText={setDigest} autoCapitalize="none" autoCorrect={false} placeholder="sha256:…" />
       <Button label="Add asset" onPress={add} disabled={!name.trim() || !ref.trim()} />

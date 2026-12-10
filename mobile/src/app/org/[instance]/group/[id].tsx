@@ -1,5 +1,5 @@
 /** One team or project: members, roles, sub-groups, history, and admin actions. */
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useOrg } from '../../../../org-context';
@@ -8,6 +8,7 @@ import { IS_WEB, orgParam } from '../../../../session';
 import { getDevice } from '../../../../device';
 import { SPACE_MODULES, type SpaceModule } from '@coactos/client-core';
 import { Badge, Body, Button, Card, ErrorText, ModuleRow, PersonPicker, Row, Screen, SectionTitle, shortDid, useTheme } from '../../../../ui';
+import { AgreementsIcon, AssetsIcon, BoardIcon, ChatIcon, DecisionsIcon, DocumentIcon, MeetingsIcon, MetricsIcon, PurposeIcon, SkillsIcon, TensionsIcon, VotesIcon } from '../../../../icons';
 
 const EVENT_TEXT: Record<string, string> = {
   created: 'created the group',
@@ -20,19 +21,28 @@ const EVENT_TEXT: Record<string, string> = {
   formalized: 'made the group formal',
 };
 
-/** The module-gated sections a Space (or team/project) opens, each to its own screen. */
-const WORKSPACE: Array<{ key: SpaceModule; label: string; path: string }> = [
-  { key: 'purpose', label: 'Purpose', path: 'purpose' },
-  { key: 'meetings', label: 'Meetings', path: 'meetings' },
-  { key: 'decisions', label: 'Decisions', path: 'decisions' },
-  { key: 'votes', label: 'Quick votes', path: 'votes' },
-  { key: 'tensions', label: 'Tensions', path: 'tensions' },
-  { key: 'agreements', label: 'Agreements', path: 'agreements' },
-  { key: 'metrics', label: 'Metrics', path: 'metrics' },
-  { key: 'skills', label: 'Skills', path: 'skills' },
-  { key: 'assets', label: 'Assets', path: 'assets' },
-  { key: 'documents', label: 'Documents', path: 'documents' },
-];
+/** One function a Space (or team/project) opens, as a tappable icon tile. */
+type Icon = (props: { color: string; size?: number }) => ReactNode;
+
+/** The Space's functions, grouped and shown as icon tiles when their module is on. */
+const SECTIONS: Record<'Productivity' | 'Governance', Array<{ key: SpaceModule; label: string; path: string; icon: Icon }>> = {
+  Productivity: [
+    { key: 'chats', label: 'Chat', path: 'chats', icon: ChatIcon },
+    { key: 'meetings', label: 'Meetings', path: 'meetings', icon: MeetingsIcon },
+    { key: 'votes', label: 'Quick votes', path: 'votes', icon: VotesIcon },
+    { key: 'metrics', label: 'Metrics', path: 'metrics', icon: MetricsIcon },
+    { key: 'skills', label: 'Skills', path: 'skills', icon: SkillsIcon },
+    { key: 'assets', label: 'Assets', path: 'assets', icon: AssetsIcon },
+    { key: 'documents', label: 'Documents', path: 'documents', icon: DocumentIcon },
+    { key: 'workboards', label: 'Workboards', path: 'workboards', icon: BoardIcon },
+  ],
+  Governance: [
+    { key: 'purpose', label: 'Purpose', path: 'purpose', icon: PurposeIcon },
+    { key: 'tensions', label: 'Tensions', path: 'tensions', icon: TensionsIcon },
+    { key: 'decisions', label: 'Decisions', path: 'decisions', icon: DecisionsIcon },
+    { key: 'agreements', label: 'Agreements', path: 'agreements', icon: AgreementsIcon },
+  ],
+};
 
 export default function Group() {
   const t = useTheme();
@@ -128,27 +138,39 @@ export default function Group() {
         </>
       ) : null}
 
-      {enabled.has('workboards') ? (
-        <>
-          <SectionTitle>Workboards</SectionTitle>
-          {circle.youAreMember ? (
-            <Button label="Open workboards" onPress={() => router.push(`${base}/workboards?circleId=${id}` as never)} />
-          ) : (
-            <Body muted>Join this {circle.kind} to work its boards.</Body>
-          )}
-        </>
-      ) : null}
-
       <SectionTitle>Workspace</SectionTitle>
-      {circle.youAreMember && enabled.has('chats') ? (
-        <Row title="Chat" onPress={() => void act(async (s, tok) => {
-          const c = (await s.api.conversations(tok)).conversations.find((x) => x.circleId === id);
-          if (c) router.push(`${base}/chat/${c.id}` as never);
-        })} />
-      ) : null}
-      {WORKSPACE.filter((s) => enabled.has(s.key)).map((s) => (
-        <Row key={s.key} title={s.label} onPress={() => router.push(`${base}/${s.path}?circleId=${id}` as never)} />
-      ))}
+      {(Object.keys(SECTIONS) as Array<'Productivity' | 'Governance'>).map((group) => {
+        const items = SECTIONS[group].filter((s) => enabled.has(s.key));
+        if (!items.length) return null;
+        return (
+          <View key={group} style={{ marginTop: 8 }}>
+            <SectionTitle>{group}</SectionTitle>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
+              {items.map(({ key, label, path, icon: Icon }) => (
+                <Pressable
+                  key={key}
+                  accessibilityRole="button"
+                  accessibilityLabel={label}
+                  onPress={() => {
+                    if (key === 'chats') {
+                      void act(async (s, tok) => {
+                        const c = (await s.api.conversations(tok)).conversations.find((x) => x.circleId === id);
+                        if (c) router.push(`${base}/chat/${c.id}` as never);
+                      });
+                      return;
+                    }
+                    router.push(`${base}/${path}?circleId=${id}` as never);
+                  }}
+                  style={({ pressed }) => ({ width: 116, alignItems: 'center', paddingVertical: 16, paddingHorizontal: 8, borderWidth: 1, borderColor: t.border, borderRadius: 12, backgroundColor: t.card, opacity: pressed ? 0.7 : 1 })}
+                >
+                  <Icon color={t.accent} size={22} />
+                  <Text style={{ color: t.fg, fontSize: 13, fontWeight: '600', marginTop: 8, textAlign: 'center' }}>{label}</Text>
+                </Pressable>
+              ))}
+            </View>
+          </View>
+        );
+      })}
 
       {enabled.has('roles') ? (
         <>
