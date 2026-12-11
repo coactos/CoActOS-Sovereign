@@ -8,7 +8,7 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import { useTheme } from './ui';
 import { ConnectionsIcon, LobbyIcon, ProfileIcon } from './icons';
 import { currentOrg } from './shell-client';
-import { knownOrgs, orgParam } from './session';
+import { knownOrgs } from './session';
 
 export type TopTab = 'lobby' | 'connections' | 'profile';
 
@@ -66,10 +66,11 @@ function OrgHeader() {
     })();
   }, []));
 
-  const active = cur ?? (orgs.length === 1 ? orgs[0].url : null);
-  const label = active ? (orgs.find((o) => o.url === active)?.orgName ?? 'Organization') : 'Personal Space';
+  const active = cur && orgs.some((o) => o.url === cur) ? cur : (orgs[0]?.url ?? null);
+  const joined = orgs.length > 0;
+  const label = joined ? (orgs.find((o) => o.url === active)?.orgName ?? orgs[0].orgName) : 'No Orgs Joined Yet';
 
-  const choose = (url: string | null) => {
+  const choose = (url: string) => {
     currentOrg.set(url);
     setOpen(false);
     router.replace('/spaces' as never);
@@ -79,30 +80,16 @@ function OrgHeader() {
     <View style={{ backgroundColor: t.bg, borderBottomWidth: 1, borderBottomColor: t.border }}>
       <Pressable
         onPress={() => setOpen((v) => !v)}
+        disabled={!joined}
         accessibilityRole="button"
         accessibilityLabel="Switch organization"
         style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingVertical: 10, paddingHorizontal: 16, opacity: pressed ? 0.6 : 1 })}
       >
-        <Text style={{ color: t.fg, fontSize: 15, fontWeight: '700' }}>{label}</Text>
-        <Text style={{ color: t.muted, fontSize: 12, marginLeft: 6 }}>{open ? '▲' : '▼'}</Text>
+        <Text style={{ color: joined ? t.fg : t.muted, fontSize: 15, fontWeight: '700' }}>{label}</Text>
+        {joined ? <Text style={{ color: t.muted, fontSize: 12, marginLeft: 6 }}>{open ? '▲' : '▼'}</Text> : null}
       </Pressable>
       {open ? (
         <View style={{ borderTopWidth: 1, borderTopColor: t.border, paddingVertical: 4 }}>
-          {orgs.length === 0 ? <Text style={{ color: t.muted, fontSize: 13, paddingHorizontal: 16, paddingVertical: 6 }}>No organizations connected yet.</Text> : null}
-          {active ? (
-            <Pressable
-              onPress={() => { setOpen(false); router.push(`/org/${orgParam(active)}` as never); }}
-              accessibilityRole="button"
-              accessibilityLabel="Organization settings"
-              style={({ pressed }) => ({ paddingVertical: 10, paddingHorizontal: 16, opacity: pressed ? 0.6 : 1 })}
-            >
-              <Text style={{ color: t.fg }}>Organization settings</Text>
-              <Text style={{ color: t.muted, fontSize: 11 }}>{orgs.find((o) => o.url === active)?.orgName ?? active}</Text>
-            </Pressable>
-          ) : null}
-          <Pressable onPress={() => choose(null)} accessibilityRole="button" style={({ pressed }) => ({ paddingVertical: 10, paddingHorizontal: 16, backgroundColor: active === null ? t.card : undefined, opacity: pressed ? 0.6 : 1 })}>
-            <Text style={{ color: t.fg }}>Personal Space</Text>
-          </Pressable>
           {orgs.map((o) => (
             <Pressable key={o.url} onPress={() => choose(o.url)} accessibilityRole="button" style={({ pressed }) => ({ paddingVertical: 10, paddingHorizontal: 16, backgroundColor: active === o.url ? t.card : undefined, opacity: pressed ? 0.6 : 1 })}>
               <Text style={{ color: t.fg }}>{o.orgName}</Text>

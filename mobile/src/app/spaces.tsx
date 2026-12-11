@@ -3,18 +3,19 @@
  * changes to co-sign, and founding a Space **through an organization** — the Space
  * is a VTC inside that organization's VTN.
  */
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { DEFAULT_SPACE_MODULES, SPACE_MODULES, type CircleSummary, type InstanceClient, type Petition } from '@coactos/client-core';
 import { Body, Button, Card, EmptyState, ErrorText, Field, ModuleRow, SectionTitle, shortDid, useTheme } from '../ui';
 import { TabScreen } from '../tabs';
 import { spaces, petitions, type Invitation, type JoinRequest, type Space } from '../spaces';
-import { ChevronRightIcon, PlusIcon, ScanIcon } from '../icons';
+import { ChevronRightIcon, PlusIcon, ScanIcon, SparkIcon } from '../icons';
 import { connections, type Relationship } from '../connections';
 import { profile } from '../profile';
 import { inDeviceShell } from '../device-bridge';
 import { browserClient, IS_WEB, orgParam, WEB_INSTANCE } from '../session';
+import { currentOrg } from '../shell-client';
 
 export default function Lobby() {
   const t = useTheme();
@@ -45,6 +46,11 @@ export default function Lobby() {
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const activeUrl = (() => {
+    const cur = currentOrg.get();
+    return cur && orgs.some((o) => o.url === cur) ? cur : (orgs[0]?.url ?? null);
+  })();
+  const [activeMeta, setActiveMeta] = useState<{ admin: boolean; ai: boolean } | null>(null);
 
   /**
    * The organizations this device is signed into, and the Spaces (formal circles =
@@ -172,6 +178,33 @@ export default function Lobby() {
     })();
   }, [loadOrgs]);
   useFocusEffect(reload);
+
+  useEffect(() => {
+    if (!activeUrl) { setActiveMeta(null); return; }
+    let live = true;
+    setActiveMeta(null);
+    void (async () => {
+      try {
+        let admin = false; let ai = false;
+        if (IS_WEB) {
+          const c = await browserClient();
+          const tok = await c.accessToken();
+          const [me, s] = await Promise.all([c.api.me(tok), c.api.aiStatus(tok)]);
+          admin = me.isOrgAdmin; ai = s.enabled;
+        } else {
+          const { shellClient } = await import('../shell-client');
+          const c = shellClient();
+          const tok = await c.accessToken(activeUrl);
+          const [me, s] = await Promise.all([c.client(activeUrl).me(tok), c.client(activeUrl).aiStatus(tok)]);
+          admin = me.isOrgAdmin; ai = s.enabled;
+        }
+        if (live) setActiveMeta({ admin, ai });
+      } catch {
+        if (live) setActiveMeta(null);
+      }
+    })();
+    return () => { live = false; };
+  }, [activeUrl]);
 
   const accept = async (inv: Invitation) => {
     setBusy(true); setError(null); setMessage(null);
@@ -342,20 +375,27 @@ export default function Lobby() {
       <ErrorText error={error} />
       {message ? <Body>{message}</Body> : null}
 
-      {IS_WEB ? (
-        <Button label="New Space" icon={<PlusIcon color={t.onAccent} size={18} />}
-          onPress={() => { setFound((f) => !f); setError(null); }} />
-      ) : (
-        <>
-          <Button
-            label="New Space"
-            icon={<PlusIcon color={t.onAccent} size={18} />}
-            onPress={() => { setFound((f) => !f); setError(null); }}
-            disabled={orgs.length === 0}
-          />
-          <Button label="Scan a code" kind="secondary" icon={<ScanIcon color={t.accent} size={18} />} onPress={() => router.push('/add' as never)} />
-        </>
-      )}
+      <View style={{ flexDirection: 'row', gap: 10, alignItems: 'stretch' }}>
+        <View style={{ flex: 1 }}>
+          <Button label="New Space" icon={<PlusIcon color={t.onAccent} size={18} />}
+            onPress={() => { setFound((f) => !f); setError(null); }} disabled={orgs.length === 0} />
+        </View>
+        {!IS_WEB ? (
+          <View style={{ flex: 1 }}>
+            <Button label="Scan a code" kind="secondary" icon={<ScanIcon color={t.accent} size={18} />} onPress={() => router.push('/add' as never)} />
+          </View>
+        ) : null}
+        {activeMeta?.ai ? (
+          <Pressable
+            onPress={() => router.push(`/org/${orgParam(activeUrl)}/assistant` as never)}
+            accessibilityRole="button"
+            accessibilityLabel="Ask the AI assistant"
+            style={({ pressed }) => ({ width: 48, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: t.border, borderRadius: 12, backgroundColor: t.card, opacity: pressed ? 0.6 : 1 })}
+          >
+            <SparkIcon color={t.accent} size={22} />
+          </Pressable>
+        ) : null}
+      </View>
       {orgs.length === 0 ? (
         <Body muted style={{ fontSize: 12 }}>
           A Space lives in an organization, which needs a CoActOS server. Connect to one first (Profile → Connect to an
@@ -563,6 +603,13 @@ export default function Lobby() {
           <Body muted>Send this to them — this is the invitation they redeem:</Body>
           <Text selectable style={{ color: t.fg, fontSize: 12 }}>{inviteOobi}</Text>
         </Card>
+      ) : null}
+
+      {activeUrl && activeMeta?.admin ? (
+        <>
+          <SectionTitle>Admin</SectionTitle>
+          <Button label="Organization Settings" kind="secondary" onPress={() => router.push(`/org/${orgParam(activeUrl)}` as never)} />
+        </>
       ) : null}
 
       </TabScreen>
