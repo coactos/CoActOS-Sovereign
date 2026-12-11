@@ -90,9 +90,9 @@ channel.on('communitiesList', () => run('communities', async () => {
 
 // ── In-person connection + peer VRC (trust-flow §5) ─────────────────────────
 // These mirror device-agent/src/bridge.ts HANDLERS with camelCase wire names.
-channel.on('relationshipsConnect', ({ oobi } = {}) => run('relationshipsConnect', async () => {
-  send('relationshipsConnected', await stack.relationships.connect(String(oobi ?? '')));
-}));
+// (legacy uncorrelated `relationshipsConnect` handler removed: it dual-fired with the
+// correlated version below, so every scan called connect twice and the second
+// insertOutbound threw "relationship already exists".)
 channel.on('relationshipsGet', ({ peerDid } = {}) => run('relationshipsGet', async () => {
   send('relationshipsGet', { relationship: await stack.relationships.get(String(peerDid ?? '')) });
 }));
@@ -119,9 +119,8 @@ channel.on('credentialRevoke', ({ uuid } = {}) => run('credentialRevoke', async 
 channel.on('credentialInvitations', () => run('credentialInvitations', async () => {
   send('credentialInvitations', { invitations: await stack.credentials.invitations() });
 }));
-channel.on('credentialAcceptInvitation', ({ uuid } = {}) => run('credentialAcceptInvitation', async () => {
-  send('credentialAcceptInvitation', await stack.credentials.acceptInvitation(String(uuid ?? '')));
-}));
+// (legacy uncorrelated `credentialAcceptInvitation` handler removed: same dual-fire
+// hazard as relationshipsConnect; the correlated version below is the one used.)
 
 // One op per line: `on('wireName', (stack, payload) => stackDomain.method(…))`.
 // The UI sends `wireName`; the agent replies `wireName` with the domain result.
@@ -150,7 +149,20 @@ on('oobiShort', async (s) => {
 });
 on('relationshipsList', (s) => s.relationships.list());
 on('relationshipsGet', (s, p) => s.relationships.get(String(p.peerDid ?? '')));
-on('relationshipsConnect', (s, p) => s.relationships.connect(String(p.oobi ?? '')));
+on('relationshipsConnect', async (s, p) => {
+  try {
+    return await s.relationships.connect(String(p.oobi ?? ''));
+  } catch (e) {
+    const msg = String((e && e.message) || e);
+    // The in-person ceremony is mutual (or a scan is retried): connecting to a peer you
+    // already have a relationship with (inbound, outbound or established) is a no-op, not
+    // an error. The stack throws `relationship already exists` for this case.
+    if (/already exists|already connected|relationship exists/i.test(msg) || (e && (e as { code?: string }).code === 'relationship_exists')) {
+      return { ok: true, message: 'Already connected' };
+    }
+    throw e;
+  }
+});
 on('communitiesList', (s) => s.communities.list());
 on('credentialInvitations', (s) => s.credentials.invitations());
 on('credentialAcceptInvitation', (s, p) => s.credentials.acceptInvitation(String(p.uuid ?? '')));

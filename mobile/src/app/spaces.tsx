@@ -50,7 +50,7 @@ export default function Lobby() {
     const cur = currentOrg.get();
     return cur && orgs.some((o) => o.url === cur) ? cur : (orgs[0]?.url ?? null);
   })();
-  const [activeMeta, setActiveMeta] = useState<{ admin: boolean; ai: boolean } | null>(null);
+  const [activeMeta, setActiveMeta] = useState<{ admin: boolean; ai: boolean; canInvite: boolean } | null>(null);
 
   /**
    * The organizations this device is signed into, and the Spaces (formal circles =
@@ -185,20 +185,20 @@ export default function Lobby() {
     setActiveMeta(null);
     void (async () => {
       try {
-        let admin = false; let ai = false;
+        let admin = false; let ai = false; let canInvite = false;
         if (IS_WEB) {
           const c = await browserClient();
           const tok = await c.accessToken();
           const [me, s] = await Promise.all([c.api.me(tok), c.api.aiStatus(tok)]);
-          admin = me.isOrgAdmin; ai = s.enabled;
+          admin = me.isOrgAdmin; ai = s.enabled; canInvite = me.can['org.invite'];
         } else {
           const { shellClient } = await import('../shell-client');
           const c = shellClient();
           const tok = await c.accessToken(activeUrl);
           const [me, s] = await Promise.all([c.client(activeUrl).me(tok), c.client(activeUrl).aiStatus(tok)]);
-          admin = me.isOrgAdmin; ai = s.enabled;
+          admin = me.isOrgAdmin; ai = s.enabled; canInvite = me.can['org.invite'];
         }
-        if (live) setActiveMeta({ admin, ai });
+        if (live) setActiveMeta({ admin, ai, canInvite });
       } catch {
         if (live) setActiveMeta(null);
       }
@@ -435,6 +435,9 @@ export default function Lobby() {
       ) : null}
 
       <SectionTitle>Invitations</SectionTitle>
+      {activeUrl && activeMeta?.canInvite ? (
+        <Button label="Invite people" kind="secondary" onPress={() => router.push(`/org/${orgParam(activeUrl)}` as never)} />
+      ) : null}
       {invites.length === 0 ? <EmptyState title="No invitations" hint="When someone invites you to a Space, it appears here." /> : null}
       {invites.map((inv) => (
         <Card key={inv.uuid}>
@@ -608,6 +611,7 @@ export default function Lobby() {
       {activeUrl && activeMeta?.admin ? (
         <>
           <SectionTitle>Admin</SectionTitle>
+          <Button label="Org Rules" kind="secondary" onPress={() => router.push(`/org/${orgParam(activeUrl)}/rules` as never)} />
           <Button label="Organization Settings" kind="secondary" onPress={() => router.push(`/org/${orgParam(activeUrl)}` as never)} />
         </>
       ) : null}
