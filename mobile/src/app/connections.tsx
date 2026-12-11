@@ -9,14 +9,11 @@
  */
 import { useCallback, useState } from 'react';
 import { Text, View } from 'react-native';
-import { useFocusEffect } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { browserClient, IS_WEB } from '../session';
-import { SvgXml } from 'react-native-svg';
-import QRCode from 'qrcode';
-import { Body, Button, Card, ErrorText, Field, SectionTitle, shortDid, useTheme } from '../ui';
-import { LinkIcon, ProfileIcon, ScanIcon } from '../icons';
+import { Body, Button, Card, ErrorText, SectionTitle, shortDid, useTheme } from '../ui';
+import { ProfileIcon } from '../icons';
 import { TabScreen } from '../tabs';
-import { QrScanner } from '../qr-scanner';
 import { connections, type Relationship } from '../connections';
 import { spaces } from '../spaces';
 import { profile } from '../profile';
@@ -26,28 +23,16 @@ interface SpacePeer { did: string; name: string; spaceName: string }
 
 export default function Connections() {
   const t = useTheme();
-  const [qr, setQr] = useState<string | null>(null);
   const [peers, setPeers] = useState<Relationship[]>([]);
   const [spacePeers, setSpacePeers] = useState<SpacePeer[]>([]);
-  const [scanning, setScanning] = useState(false);
-  const [pasted, setPasted] = useState('');
-  const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const router = useRouter();
 
   const reload = useCallback(() => {
     void (async () => {
       if (IS_WEB) return; // P2: connections mirror to the server
       try {
         const me = await profile.identity();
-        const o = await connections.myOobi();
-        let code: string | null = null;
-        if (o.oobi) {
-          try {
-            code = await QRCode.toString(o.oobi, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' });
-          } catch { code = null; }
-        }
-        setQr(code);
         const list = await connections.list();
         setPeers(list);
         // People you share a Space with (but have not met in person): trusted through the Space.
@@ -70,14 +55,6 @@ export default function Connections() {
   }, []);
   useFocusEffect(reload);
 
-  const connect = async (code: string) => {
-    setBusy(true); setError(null); setMessage(null);
-    try {
-      const r = await connections.connect(code.trim());
-      setMessage(r.message); setPasted(''); setScanning(false); reload();
-    } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
-  };
-
   // P2: a linked browser reads the connections mirrored on its instance.
   if (IS_WEB) return <WebConnections />;
 
@@ -90,33 +67,13 @@ export default function Connections() {
   return (
     <TabScreen active="connections" title="Connections">
       <ErrorText error={error} />
-      {message ? <Body>{message}</Body> : null}
 
       <SectionTitle>Connect in person</SectionTitle>
       <Body muted>
-        The way two people become connections is to meet and scan each other's code. Your code proves who you are; theirs
-        proves who they are — the meeting is what makes it a connection you can trust.
+        Two people become connections by meeting and exchanging identity codes, then each signing that they know the
+        other — an offline VRC. No network and no organization is involved.
       </Body>
-
-      {qr ? (
-        <Card>
-          <Text style={{ color: t.fg, fontWeight: '600' }}>Your code</Text>
-          <Body muted style={{ fontSize: 12 }}>The other person scans this with their CoActOS app.</Body>
-          <View style={{ backgroundColor: '#fff', padding: 12, borderRadius: 12, alignSelf: 'flex-start', marginTop: 4 }}>
-            <SvgXml xml={qr} width={220} height={220} />
-          </View>
-        </Card>
-      ) : (
-        <Body muted>No code yet — open the device agent first.</Body>
-      )}
-
-      {scanning
-        ? <QrScanner onData={(text) => void connect(text)} onClose={() => setScanning(false)} />
-        : <Button label="Scan their code" icon={<ScanIcon color={t.onAccent} size={18} />} onPress={() => { setScanning(true); setError(null); setMessage(null); }} busy={busy} />}
-
-      <Body muted style={{ marginTop: 8, fontSize: 13 }}>…or paste their code instead (less certain, but useful when you cannot meet):</Body>
-      <Field label="Their code" value={pasted} onChangeText={setPasted} autoCapitalize="none" autoCorrect={false} multiline placeholder="ooobi:…" />
-      <Button label="Connect" kind="secondary" icon={<LinkIcon color={t.accent} size={18} />} onPress={() => connect(pasted)} busy={busy} disabled={!pasted.trim()} />
+      <Button label="Connect in person" icon={<ProfileIcon color={t.onAccent} size={18} />} onPress={() => router.push('/connect-in-person' as never)} />
 
       <SectionTitle>Your connections</SectionTitle>
       {peers.length === 0 && spacePeers.length === 0 ? <Body muted>No connections yet — meet someone and exchange codes.</Body> : null}
@@ -129,11 +86,11 @@ export default function Connections() {
             <Text style={{ color: t.fg, fontSize: 16, fontWeight: '600', marginLeft: 8 }}>{p.remoteName ?? shortDid(p.remoteDid)}</Text>
           </View>
           <Text style={{ color: t.muted, fontSize: 12 }}>
-            {p.status}{p.direction ? ` · ${p.direction}` : ''}{p.personhoodStatus ? ` · ${p.personhoodStatus}` : ''}
+            {p.verified ? 'Verified' : 'Pending to verify'}{p.method ? ` · met ${p.method === 'relayed' ? 'through an organization' : 'in person'}` : ''}
           </Text>
           <Text style={{ color: t.muted, fontSize: 11, marginTop: 2 }} selectable>{shortDid(p.remoteDid)}</Text>
           <View style={{ flexDirection: 'row', marginTop: 8 }}>
-            <Button label="Disconnect" kind="link" onPress={() => disconnect(p)} />
+            <Button label="Disconnect" kind="link" onPress={() => void disconnect(p)} />
           </View>
         </Card>
       ))}

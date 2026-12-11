@@ -421,6 +421,8 @@ export interface ConnectionSession {
   status: 'open' | 'paired' | 'requested' | 'accepted' | 'completed' | 'declined' | 'cancelled' | 'expired';
   instance: string; nonce: string; you: 'initiator' | 'responder';
   me: Person; peer: Person | null;
+  /** The other person's rotation log (wire form) — lets each phone finish the ceremony. */
+  peerRotationLog?: string[];
   request: { message: Record<string, any>; signature: string } | null;
   accept: { message: Record<string, any>; signature: string } | null;
   peerVrc: Record<string, any> | null;

@@ -136,6 +136,8 @@ export interface AgentHost {
   /** Keep the other person's peer VRC about this person (verified against their rotation log). */
   keepPeerVrc(vc: DtgCredentialVc, issuerRotationLog: string[]): Promise<void>;
   listRelationships(): Promise<HeldRelationship[]>;
+  /** Remove a relationship (and its VRCs) from this device. */
+  removeRelationship(peerDid: string): Promise<void>;
 }
 
 export interface CompleteRelationshipInput {
@@ -664,6 +666,23 @@ export class EmbeddedVtaLayer implements AgentHost {
       });
     }
     return out;
+  }
+
+  async removeRelationship(peerDid: string): Promise<void> {
+    const self = await this.#self();
+    if (!self) return;
+    const peer = await identitiesRepo.findByRealDid(this.#db, peerDid);
+    if (!peer) return;
+    await this.#db.transaction(async (tx) => {
+      await tx.run(
+        'DELETE FROM relationships WHERE (local_identity_uuid = ? AND remote_identity_uuid = ?) OR (local_identity_uuid = ? AND remote_identity_uuid = ?)',
+        self.identityUuid, peer.uuid, peer.uuid, self.identityUuid,
+      );
+      await tx.run(
+        "DELETE FROM credentials WHERE vc_type = 'vrc' AND ((issuer_identity_uuid = ? AND subject_identity_uuid = ?) OR (issuer_identity_uuid = ? AND subject_identity_uuid = ?))",
+        self.identityUuid, peer.uuid, peer.uuid, self.identityUuid,
+      );
+    });
   }
 
   async #ensurePeer(did: string, document: DidDocument, name: string | null) {

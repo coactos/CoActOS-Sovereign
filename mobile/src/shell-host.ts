@@ -140,6 +140,10 @@ export class ShellAgentHost implements AgentHost {
   listRelationships(): Promise<HeldRelationship[]> {
     return request('vta.listRelationships', {});
   }
+
+  removeRelationship(peerDid: string): Promise<void> {
+    return request('vta.removeRelationship', { peerDid });
+  }
 }
 
 let host: ShellAgentHost | null = null;

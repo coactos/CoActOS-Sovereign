@@ -10,7 +10,7 @@
  *   person's phone has it. The credentials live in each person's wallet.
  */
 import { createHash, randomBytes } from 'node:crypto';
-import { handshakeDigest, verifyHandshake, verifyPeerVrc, type SignedHandshake } from '@coactos/vta-core';
+import { handshakeDigest, verifyHandshake, verifyPeerVrc, encodeRotationLogEntry, type SignedHandshake } from '@coactos/vta-core';
 import type { DataSource } from '@coactos/vta-core';
 import type { Db } from '../db/sqlite.js';
 import { IdentityError, storedLog } from '../identity/member-identity.js';
@@ -117,11 +117,15 @@ export class RelationshipService {
       return p ? { did: p.did as string, displayName: p.display_name as string } : null;
     };
     const expired = new Date(s.expires_at) < new Date() && !['completed', 'declined', 'cancelled'].includes(s.status);
+    const peerWho = who(peerUuid);
+    const peerRotationLog = peerWho ? await this.#peerRotationLog(peerWho.did) : null;
     return {
       session: {
         id: s.id as string, method: s.method as 'in_person' | 'relayed', status: (expired ? 'expired' : s.status) as string,
         instance: this.#domain, nonce: s.nonce as string, you: role as 'initiator' | 'responder',
-        me: who(m.identityUuid)!, peer: who(peerUuid),
+        me: who(m.identityUuid)!, peer: peerWho,
+        /** The other person's identity material, so each phone can finish the ceremony. */
+        peerRotationLog,
         request: s.request as SignedHandshake | null, accept: s.accept as SignedHandshake | null,
         /** The other person's VRC about you, while it waits for your phone. */
         peerVrc: (role === 'initiator' ? s.responder_vrc : s.initiator_vrc) ?? null,
@@ -237,6 +241,12 @@ export class RelationshipService {
   async #dids(uuids: string[]): Promise<string[]> {
     const rows = (await this.#db.query('SELECT identity_uuid, did FROM app.members WHERE identity_uuid = ANY($1)', [uuids])).rows;
     return uuids.map((u) => rows.find((r) => r.identity_uuid === u)!.did as string);
+  }
+
+  /** A member's rotation log in wire form (base64 entries) for their peer to verify against. */
+  async #peerRotationLog(did: string): Promise<string[]> {
+    const log = await storedLog(this.#trust, did);
+    return log.map((e) => Buffer.from(encodeRotationLogEntry(e)).toString('base64'));
   }
 
   async #mine(m: AuthedMember, id: string) {

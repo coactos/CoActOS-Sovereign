@@ -52,7 +52,7 @@ export default function OrgHome() {
           claims: (await profile.claims(p.uuid)).map((c) => ({ uuid: c.uuid, claimKey: c.claimKey, claimValue: c.claimValue, disclosure: c.disclosure })),
         })));
         await Promise.all([
-          session.api.setMyRelationships(token, (await connections.list()).map((r) => ({ peerDid: r.remoteDid, peerName: r.remoteName ?? '', status: r.status }))),
+          session.api.setMyRelationships(token, (await connections.list()).map((r) => ({ peerDid: r.remoteDid, peerName: r.remoteName ?? '', status: r.verified ? 'verified' : 'established' }))),
           session.api.setMyAssets(token, (await personalSpace.listAssets()).map((a) => ({ id: a.uuid, kind: a.kind, name: a.name, contentRef: a.contentRef, contentDigest: a.contentDigest, mime: a.mime, binding: a.binding, status: a.status, version: a.version }))),
           session.api.setMyProfile(token, { profiles: withClaims, names: names.map((n) => ({ name: n.name, namespace: n.namespace })) }),
         ]);
@@ -126,6 +126,7 @@ export default function OrgHome() {
           {credentials.revoked ? ` (${credentials.revoked} revoked)` : ''}.
         </Body>
       ) : null}
+      <Button label="Connect to a member" kind="secondary" onPress={() => router.push(`${base}/connect-member` as never)} />
       {unreadNotifications ? (
         <Button label={`${unreadNotifications} new notification${unreadNotifications === 1 ? '' : 's'}`} icon={<BellIcon color={t.onAccent} size={18} />} onPress={() => router.push(`${base}/notifications` as never)} />
       ) : null}

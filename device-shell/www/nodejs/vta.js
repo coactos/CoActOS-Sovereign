@@ -92,4 +92,5 @@ export function registerVtaOps(channel, run, send, getLayer) {
   von('vta.completeRelationship', (l, p) => l.completeRelationship(p.input));
   von('vta.keepPeerVrc', (l, p) => l.keepPeerVrc(p.vc, p.issuerRotationLog));
   von('vta.listRelationships', (l) => l.listRelationships());
+  von('vta.removeRelationship', (l, p) => l.removeRelationship(String(p.peerDid ?? '')));
 }

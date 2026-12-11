@@ -11,6 +11,7 @@
  */
 import { createHash, randomBytes } from 'node:crypto';
 import { buildCoactosLink, signedStatement } from '@coactos/client-core/protocol';
+import { verifyPeerVrc } from '@coactos/vta-core';
 import type { Db, DbClient } from '../db/sqlite.js';
 import type { TrustDb } from '../trust/trust-db.js';
 import * as identitiesRepo from '@p2p-trust-stack/core/db/repositories/identities-repo.js';
@@ -136,7 +137,7 @@ export class MemberService {
 
   // ── join ────────────────────────────────────────────────────────────────
 
-  async join(body: { token?: unknown; name?: unknown; did?: unknown; rotationLog?: unknown; delegation?: unknown; nonce?: unknown; signature?: unknown; signingKey?: unknown }) {
+  async join(body: { token?: unknown; name?: unknown; did?: unknown; rotationLog?: unknown; delegation?: unknown; nonce?: unknown; signature?: unknown; signingKey?: unknown; vouchers?: unknown }) {
     const org = await this.#org();
     const displayName = cleanName(body.name);
     // VTA-key model (stack agent): no delegation; the VTA's own key signs the join.
@@ -148,12 +149,19 @@ export class MemberService {
     const client = await this.deps.db.connect();
     try {
       await client.query('BEGIN');
-      const invite = (await client.query(
-        `SELECT token_hash FROM app.invites
-          WHERE token_hash = $1 AND revoked_at IS NULL AND expires_at > now() AND uses < max_uses
-          FOR UPDATE`, [sha256hex(String(body.token ?? ''))],
-      )).rows[0];
-      if (!invite) throw new IdentityError('This invitation is not valid (it may have expired or been used).', 404);
+      // Fast-track: if a current member vouches for this person via a peer VRC
+      // ("I personally know them"), that takes the place of an invite token.
+      const vouch = await this.#vouchingMember(body, vta.did);
+      let inviteTokenHash: string | null = null;
+      if (!vouch) {
+        const invite = (await client.query(
+          `SELECT token_hash FROM app.invites
+            WHERE token_hash = $1 AND revoked_at IS NULL AND expires_at > now() AND uses < max_uses
+            FOR UPDATE`, [sha256hex(String(body.token ?? ''))],
+        )).rows[0];
+        if (!invite) throw new IdentityError('This invitation is not valid (it may have expired or been used).', 404);
+        inviteTokenHash = invite.token_hash as string;
+      }
       await this.#consumeChallenge(client, vta.did, body.nonce);
       const signingPublicKey = vtaKey ? vta.signingPublicKey : verified!.delegation.signingPublicKey;
       verifyContextSignature(signingPublicKey, signedStatement('join', this.deps.domain, body.nonce as string, vta.did), body.signature);
@@ -172,7 +180,7 @@ export class MemberService {
 
       await client.query('INSERT INTO app.members (identity_uuid, did, display_name) VALUES ($1, $2, $3)', [identityUuid, vta.did, displayName]);
       if (!vtaKey) await upsertContext(client, identityUuid, verified!);
-      await client.query('UPDATE app.invites SET uses = uses + 1 WHERE token_hash = $1', [invite.token_hash]);
+      if (inviteTokenHash) await client.query('UPDATE app.invites SET uses = uses + 1 WHERE token_hash = $1', [inviteTokenHash]);
       await client.query('COMMIT');
       await this.onJoined(identityUuid).catch(() => {});
       return { orgName: org.org_name, did: vta.did };
@@ -182,6 +190,27 @@ export class MemberService {
     } finally {
       client.release();
     }
+  }
+
+  /**
+   * A current member who vouches for this joiner via a peer VRC ("I personally
+   * know them") — the fast-track alternative to an invite token. Returns the
+   * vouching member's identity UUID, or null when nobody valid vouches.
+   */
+  async #vouchingMember(body: { vouchers?: unknown }, subjectDid: string): Promise<string | null> {
+    const vouchers = Array.isArray(body.vouchers) ? body.vouchers : [];
+    for (const v of vouchers) {
+      const vc = (v as { vc?: unknown })?.vc;
+      const issuer = (vc as { issuer?: unknown })?.issuer;
+      if (!vc || typeof issuer !== 'string') continue;
+      const member = (await this.deps.db.query('SELECT identity_uuid FROM app.members WHERE did = $1', [issuer])).rows[0];
+      if (!member) continue;
+      try {
+        verifyPeerVrc(vc, await storedLog(this.deps.trust.ds, issuer), { subject: subjectDid });
+      } catch { continue; }
+      return member.identity_uuid as string;
+    }
+    return null;
   }
 
   // ── sign-in ─────────────────────────────────────────────────────────────
