@@ -1,6 +1,15 @@
-# HTTPS for the instance. Caddy obtains and renews certificates automatically
-# (Let's Encrypt for public domains; a local CA for `localhost`).
+# HTTPS for the instance using a Cloudflare Origin Certificate — a plain file
+# mounted read-only from ./certs. No Let's Encrypt / ACME is involved, so there
+# is no rate-limit risk, and the certificate survives image rebuilds because it
+# is bind-mounted, not container state.
+#
+# Place the certificate and key at (the directory is gitignored — the key is a
+# secret):
+#   deploy/certs/<COACTOS_DOMAIN>.pem   and   deploy/certs/<COACTOS_DOMAIN>.key
+# The certificate must cover COACTOS_DOMAIN (a *.coactos.com wildcard covers
+# truststackers.coactos.com). In Cloudflare set SSL/TLS mode to Full (strict).
 {$COACTOS_DOMAIN} {
 	encode zstd gzip
+	tls /etc/caddy/certs/{$COACTOS_DOMAIN}.pem /etc/caddy/certs/{$COACTOS_DOMAIN}.key
 	reverse_proxy app:3000
 }

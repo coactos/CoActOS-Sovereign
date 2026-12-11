@@ -60,6 +60,7 @@ services:
       COACTOS_DOMAIN: ${COACTOS_DOMAIN}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./certs:/etc/caddy/certs:ro
       - caddydata:/data
       - caddyconfig:/config
     depends_on:

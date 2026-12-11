@@ -168,7 +168,7 @@ database service:
 |---|---|
 | `init` | one-shot: creates any missing generated secrets, then exits |
 | `app` | the instance server — setup, API, web app, encrypted-chat relay; app data and the **self-hosted trust DB** are both SQLite in the `appdata` volume |
-| `caddy` | HTTPS on 80/443 with automatic Let's Encrypt certificates (the only service with open ports) |
+| `caddy` | HTTPS on 80/443 using a Cloudflare Origin Certificate in `deploy/certs` (the only service with open ports) |
 
 One organization per instance. People identities and keys stay on their phones;
 the instance hosts the organization's shared work and **self-hosts the P2P Trust

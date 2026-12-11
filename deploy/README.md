@@ -31,7 +31,29 @@ per address.
 |---|---|
 | `init` | Runs once per start: creates any missing generated secrets, then exits |
 | `app` | The instance server (setup, API, web app, encrypted chat relay) — its data is SQLite in `appdata` |
-| `caddy` | HTTPS on 80/443 with automatic certificates; the only service with open ports |
+| `caddy` | HTTPS on 80/443 using the Cloudflare Origin Certificate in deploy/certs; the only service with open ports |
+
+## Cloudflare Origin Certificates
+
+This instance serves HTTPS from a Cloudflare Origin Certificate you provide —
+a pair of files mounted read-only into Caddy. It is **not** issued or renewed by
+Let's Encrypt, so there is no rate limit, and it survives image rebuilds because
+it is bind-mounted, not container state.
+
+1. In Cloudflare: **SSL/TLS → Origin Certificates → Create Certificate** for
+   `*.coactos.com` (a wildcard covers any one subdomain such as
+   `truststackers.coactos.com`), then download the PEM and the key.
+2. Save them as, e.g.:
+   - `deploy/certs/truststackers.coactos.com.pem`
+   - `deploy/certs/truststackers.coactos.com.key`
+   The filename must be `<COACTOS_DOMAIN>.pem` / `.key` (the Caddyfile looks it up
+   by the domain). The directory is gitignored — the key is a secret.
+3. Set Cloudflare's **SSL/TLS mode to `Full (strict)`**, then
+   `docker compose up -d`.
+
+Losing the origin certificate is not catastrophic: regenerate it in Cloudflare.
+The organization's identity and keys live in `appdata` and `secrets`, never in
+the certificate.
 
 ## Data and backups
 
@@ -39,7 +61,7 @@ per address.
 |---|---|---|
 | `appdata` | The app SQLite DB (including chat history as ciphertext) and the instance trust DB (the organization's identity, members' public keys, credentials) | Yes |
 | `secrets` | Generated keys: the session secret, the community-key secret and the one-time setup code | Yes: without it the organization's keys cannot be decrypted |
-| `caddydata`, `caddyconfig` | TLS certificates | Optional (re-issued automatically) |
+| `caddydata`, `caddyconfig` | (unused) ACME state | Optional — can be removed now that TLS is a mounted Cloudflare cert |
 
 Back up while the instance runs:
 
@@ -112,8 +134,10 @@ chat or private tensions. With a local model nothing leaves your server.
 
 ## Local test run
 
-`COACTOS_DOMAIN=localhost` makes Caddy use its own local CA. To finish setup
-without the phone app (throwaway identity, for testing only):
+For local testing set `COACTOS_DOMAIN=localhost` and generate a certificate for it
+(e.g. `mkcert localhost`), placing it as `deploy/certs/localhost.pem` /
+`deploy/certs/localhost.key`. To finish setup without the phone app (throwaway
+identity, for testing only):
 
 ```bash
 NODE_TLS_REJECT_UNAUTHORIZED=0 npm run dev-enroll -w @coactos/server -- '<coactos://setup?... link>' "Your Name"

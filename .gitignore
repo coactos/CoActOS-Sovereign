@@ -14,5 +14,10 @@ android/
 # Instance backups hold the organization's secrets: never commit them.
 deploy/backups/
 
+# Cloudflare Origin Certificates: the private key is a secret. Keep the directory
+# (its README documents the convention) but never the .pem/.key files.
+deploy/certs/*.pem
+deploy/certs/*.key
+
 # Local development instance (trust DB and secrets).
 .dev/
