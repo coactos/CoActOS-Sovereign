@@ -11,6 +11,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -49,6 +50,17 @@ for (const op of sent) {
   if (!handled.includes(op)) {
     const who = Object.entries(sentBy).filter(([, ops]) => ops.includes(op)).map(([l]) => l).join('+');
     console.error(`✖ WebView (${who}) sends '${op}' but no Node handler registers it`);
+    failed = true;
+  }
+}
+
+// Every agent file must be plain, parseable JavaScript — the embedded Node runs it
+// raw, so a stray TypeScript `as`/type annotation is a hard SyntaxError on device.
+for (const { label, file } of HANDLERS) {
+  if (!file.endsWith('.js')) continue;
+  const r = spawnSync(process.execPath, ['--check', file], { encoding: 'utf8' });
+  if (r.status !== 0) {
+    console.error(`✖ ${label} (${path.basename(file)}) is not valid JavaScript:\n${(r.stderr || r.stdout || '').trim()}`);
     failed = true;
   }
 }

@@ -29,10 +29,13 @@ function cameraProblem(err: unknown): string {
   return `The camera could not be opened${name ? ` (${name})` : ''}. Paste the link below instead.`;
 }
 
-export function QrScanner({ onData, onClose }: { onData: (text: string) => void; onClose: () => void }) {
+export function QrScanner({ onData, onClose, continuous = false }: { onData: (text: string) => void; onClose: () => void; continuous?: boolean }) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const onDataRef = useRef(onData);
   onDataRef.current = onData;
+  const continuousRef = useRef(continuous);
+  continuousRef.current = continuous;
+  const lastFiredRef = useRef<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -58,7 +61,16 @@ export function QrScanner({ onData, onClose }: { onData: (text: string) => void;
         const imageData = ctx?.getImageData(0, 0, canvas.width, canvas.height);
         if (imageData) {
           const code = jsQR(imageData.data, imageData.width, imageData.height);
-          if (code?.data) { cancelled = true; cleanup(); onDataRef.current(code.data); return; }
+          if (code?.data) {
+            if (!continuousRef.current) { cancelled = true; cleanup(); onDataRef.current(code.data); return; }
+            // Continuous (multi-frame exchanges): keep the camera live and report each
+            // new frame. Re-reads of the frame already in view (it fills every animation
+            // frame) are ignored until a different one appears.
+            if (code.data !== lastFiredRef.current) {
+              lastFiredRef.current = code.data;
+              onDataRef.current(code.data);
+            }
+          }
         }
       }
       raf = requestAnimationFrame(tick);

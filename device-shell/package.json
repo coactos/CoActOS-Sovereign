@@ -15,7 +15,7 @@
     "bundle:vta": "node scripts/bundle-vta.mjs",
     "init:bootstrap": "node scripts/init-bootstrap.mjs",
     "android:init": "cap add android",
-    "sync": "npm run bundle:vta && npm run setup && cap sync android",
+    "sync": "npm run bundle:vta && npm run setup && npm run check-bridge && cap sync android",
     "android:build": "npm run sync && node scripts/gradle.mjs assembleDebug",
     "ios:init": "npm run setup -- --ios && cap add ios",
     "ios:sync": "npm run bundle:vta && npm run setup -- --ios && cap sync ios",

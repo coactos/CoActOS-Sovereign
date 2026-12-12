@@ -131,7 +131,7 @@ export default function ConnectInPerson() {
 
       {!step.startsWith('show-') && step !== 'done' && step !== 'failed' ? (
         scanning
-          ? <QrScanner onData={(text) => void onScan(text)} onClose={() => setScanning(false)} />
+          ? <QrScanner continuous onData={(text) => void onScan(text)} onClose={() => setScanning(false)} />
           : <Button label="Scan their code" onPress={() => { setScanning(true); setError(null); }} />
       ) : null}
 
