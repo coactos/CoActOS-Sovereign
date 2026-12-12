@@ -184,6 +184,7 @@ export default function OrgHome() {
         <>
           <SectionTitle>Organization admin</SectionTitle>
           <Button label="AI assistant settings" kind="secondary" onPress={() => router.push(`${base}/ai-settings` as never)} />
+          <Button label="Landing page" kind="secondary" onPress={() => router.push(`${base}/landing` as never)} />
         </>
       ) : null}
       {me?.can['org.invite'] ? (

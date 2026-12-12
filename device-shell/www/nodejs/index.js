@@ -157,7 +157,7 @@ on('relationshipsConnect', async (s, p) => {
     // The in-person ceremony is mutual (or a scan is retried): connecting to a peer you
     // already have a relationship with (inbound, outbound or established) is a no-op, not
     // an error. The stack throws `relationship already exists` for this case.
-    if (/already exists|already connected|relationship exists/i.test(msg) || (e && (e as { code?: string }).code === 'relationship_exists')) {
+    if (/already exists|already connected|relationship exists/i.test(msg) || (e && e.code === 'relationship_exists')) {
       return { ok: true, message: 'Already connected' };
     }
     throw e;

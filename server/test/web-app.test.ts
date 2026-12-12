@@ -29,11 +29,21 @@ test('before setup, the root goes to /setup', async () => {
   assert.equal(r.headers.get('location'), '/setup');
 });
 
-test('after setup, the root and client-side routes serve the web app', async () => {
+test('after setup, the root serves the org landing page; client routes serve the web app', async () => {
   const ada = await deviceWithVta('Ada');
   await ada.client.useLink(await inst.setupLink('Web Co-op'), 'Ada');
 
-  for (const path of ['/', '/link', '/org/https%3A%2F%2Fweb.example.com/members']) {
+  // `/` is the public org landing page (server-rendered), with a "Log in" link.
+  const root = await html('/');
+  assert.equal(root.status, 200);
+  const body = await root.text();
+  assert.match(body, /Web Co-op/);
+  assert.match(body, /Log in/);
+  assert.match(body, /href="\/link"/);
+  assert.doesNotMatch(body, /CoActOS web/);
+
+  // Client-side routes still serve the web app shell.
+  for (const path of ['/link', '/org/https%3A%2F%2Fweb.example.com/members']) {
     const r = await html(path);
     assert.equal(r.status, 200, path);
     assert.match(await r.text(), /CoActOS web/, path);

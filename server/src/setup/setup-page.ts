@@ -76,9 +76,4 @@ export function setupPage(domain: string): string {
 <script>${SETUP_SCRIPT}</script>`);
 }
 
-export function configuredPage(orgName: string): string {
-  return page(orgName, `
-<h1>${esc(orgName)}</h1>
-<p class="lead">This organization runs on CoActOS.</p>
-<div class="card"><p style="margin:0">Open the CoActOS app to join or sign in. <a href="/directory">Browse the public Spaces</a>.</p></div>`);
-}
+// (The organization landing page is rendered server-side by src/directory/org-landing-page.ts.)

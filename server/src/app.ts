@@ -7,7 +7,7 @@ import QRCode from 'qrcode';
 import type { Db } from './db/sqlite.js';
 import type { TrustDb } from './trust/trust-db.js';
 import { SetupError, SetupService } from './setup/setup-service.js';
-import { configuredPage, setupPage, SETUP_SCRIPT_HASH } from './setup/setup-page.js';
+import { setupPage, SETUP_SCRIPT_HASH } from './setup/setup-page.js';
 import { MemberService, type AuthedMember } from './identity/member-service.js';
 import { DeviceService } from './identity/device-service.js';
 import { CircleService } from './circles/circle-service.js';
@@ -18,6 +18,8 @@ import { WorkboardService } from './circles/workboard-service.js';
 import { DocumentService } from './documents/document-service.js';
 import { SpaceDirectoryService } from './directory/space-directory-service.js';
 import { renderDirectoryPage, renderLandingPage, renderNotListedPage } from './directory/landing-page.js';
+import { OrgLandingService } from './directory/org-landing-service.js';
+import { renderOrgLandingPage } from './directory/org-landing-page.js';
 import { PolicyService } from './policy/policy-service.js';
 import { RoleService } from './roles/role-service.js';
 import { GovernanceService } from './governance/governance-service.js';
@@ -156,6 +158,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     domain: deps.domain, instanceUrl: deps.publicUrl,
     keySecret: readSecret(deps.secretsDir, 'community_key_secret'),
   });
+  const orgLanding = new OrgLandingService({ db: deps.db });
   // An accepted petition admits the person exactly as an admin adding them would.
   spaceDirectory.onMemberAdded = circles.onMemberAdded;
   const pruneTimer = setInterval(() => { void audit.prune().catch((err) => app.log.error(err)); }, 6 * 3_600_000);
@@ -282,11 +285,12 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   // index.html gets `no-cache` from setHeaders above: always revalidated, so new releases load at once.
   const sendWebApp = (reply: { sendFile: (f: string) => unknown }) => reply.sendFile('index.html');
 
+  // The organization's landing page: who they are, how to join, and a "Log in" link
+  // into the QR sign-in page. Server-rendered so the domain works for anyone.
   app.get('/', async (_req, reply) => {
-    const info = await setup.instance();
-    if (!info) return reply.redirect('/setup');
-    if (webDir) return sendWebApp(reply);
-    return reply.type('text/html').send(configuredPage(info.orgName));
+    const cfg = await orgLanding.get();
+    if (!cfg) return reply.redirect('/setup');
+    return reply.type('text/html').header('cache-control', 'no-cache').send(renderOrgLandingPage(cfg));
   });
 
   // A listed Space's landing page: server-rendered, so the link works for anyone —
@@ -359,6 +363,9 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.get(`${API}/me/credentials`, { preHandler: requireMember }, async (req) => members.myCredentials(req.member!));
   app.get<{ Params: { did: string } }>(`${API}/org/members/:did`, { preHandler: requireMember }, async (req) =>
     members.member(req.params.did));
+  app.get(`${API}/org/landing`, { preHandler: requireMember }, async () => orgLanding.get());
+  app.put<{ Body: Record<string, unknown> }>(`${API}/org/landing`, { preHandler: requireMember }, async (req) =>
+    orgLanding.update(req.member!, req.body ?? {}));
 
   // ── teams & projects ────────────────────────────────────────────────────
   type Id = { Params: { id: string } };

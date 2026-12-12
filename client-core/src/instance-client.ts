@@ -39,6 +39,22 @@ export interface InstanceInfo {
   vtnDid: string | null;
 }
 
+/** How the landing page's optional join button (if any) is labelled. */
+export type OrgLandingButton = 'none' | 'join' | 'apply';
+
+/** The organization's public landing page, as its admin edits it. */
+export interface OrgLandingConfig {
+  orgName: string;
+  description: string;
+  hideName: boolean;
+  hideDescription: boolean;
+  joinText: string;
+  joinButton: OrgLandingButton;
+  joinUrl: string;
+  domain: string;
+  vtnDid: string | null;
+}
+
 export interface Me {
   did: string;
   identityUuid: string;
@@ -638,6 +654,16 @@ export class InstanceClient {
 
   updateProfile(token: string, body: { displayName: string }) {
     return this.#call<Me>('PATCH', '/api/v1/me', { token, body });
+  }
+
+  /** The org landing page's content (admin-editable). */
+  orgLanding(token: string) {
+    return this.#call<OrgLandingConfig>('GET', '/api/v1/org/landing', { token });
+  }
+
+  /** Change what the landing page says. Organization admins only. */
+  setOrgLanding(token: string, body: Partial<Pick<OrgLandingConfig, 'description' | 'hideName' | 'hideDescription' | 'joinText' | 'joinButton' | 'joinUrl'>>) {
+    return this.#call<OrgLandingConfig>('PUT', '/api/v1/org/landing', { token, body });
   }
 
   // ── teams & projects ──────────────────────────────────────────────────
