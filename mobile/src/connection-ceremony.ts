@@ -70,6 +70,8 @@ export class ConnectionCeremony {
   private scanKind: 'identity' | 'request' | 'accept' | 'vrc' | null = null;
   private request: SignedHandshake | null = null;
   private accept: SignedHandshake | null = null;
+  /** Our own VRC, minted as soon as both handshakes are in hand (before we keep theirs). */
+  private myVrc: DtgCredentialVc | null = null;
   private busy = false;
   private readonly actions: CeremonyActions;
 
@@ -87,6 +89,11 @@ export class ConnectionCeremony {
   }
 
   get showing(): boolean { return this.step.startsWith('show-'); }
+
+  /** Progress of the payload being scanned now (received/total frames), or null when idle. */
+  get scanProgress(): { received: number; count: number } | null {
+    return this.expect.progress();
+  }
 
   framesToShow(): string[] { return this.showing ? this.frames : []; }
 
@@ -134,8 +141,9 @@ export class ConnectionCeremony {
       }
       case 'scan-accept': this.startScan('accept'); break;
       case 'show-vrc': {
-        const vrc = await this.actions.complete(this.nonce, this.session, this.theirs!, this.request!, this.accept!);
-        this.frames = encodeExchange({ vrc });
+        // Minted earlier (at scan-accept), where the peer's VRC was already being kept.
+        if (!this.myVrc) this.myVrc = await this.actions.complete(this.nonce, this.session, this.theirs!, this.request!, this.accept!);
+        this.frames = encodeExchange({ vrc: this.myVrc });
         break;
       }
       case 'scan-vrc': this.startScan('vrc'); break;
@@ -162,6 +170,10 @@ export class ConnectionCeremony {
         case 'scan-accept': {
           const b = data as { accept: SignedHandshake; vrc: DtgCredentialVc };
           this.accept = b.accept;
+          // Mint our VRC first: completeRelationship() creates the relationship row that
+          // keepPeerVrc() anchors to (it checks the row's rfa_reply_digest). Only after that
+          // can we keep theirs.
+          this.myVrc = await this.actions.complete(this.nonce, this.session, this.theirs!, this.request!, this.accept);
           await this.actions.keepPeerVrc(b.vrc, this.theirs!.rotationLog);
           break;
         }

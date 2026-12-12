@@ -37,6 +37,8 @@ export default function ConnectInPerson() {
   const [error, setError] = useState<string | null>(null);
   const [scanning, setScanning] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState<{ received: number; count: number } | null>(null);
+  const [paused, setPaused] = useState(false);
   const c = useRef<ConnectionCeremony | null>(null);
 
   useEffect(() => {
@@ -53,6 +55,14 @@ export default function ConnectInPerson() {
     })();
     return () => { live = false; };
   }, [frames]);
+
+  // Auto-advance the presenter's frames: with the scanner holding still, each frame
+  // cycles into view on its own, so a hand-off needs no choreographed taps.
+  useEffect(() => {
+    if (!step.startsWith('show-') || frames.length <= 1 || paused) return;
+    const id = setInterval(() => setFrameIndex((i) => (i + 1) % frames.length), 2500);
+    return () => clearInterval(id);
+  }, [step, frames, paused]);
 
   const begin = async (r: Role) => {
     setBusy(true); setError(null);
@@ -73,6 +83,8 @@ export default function ConnectInPerson() {
     if (!ceremony) return;
     setStep(ceremony.step);
     setFrames(ceremony.framesToShow());
+    setProgress(ceremony.scanProgress);
+    setPaused(false);
     if (ceremony.step === 'failed') setError(ceremony.error);
   };
 
@@ -115,24 +127,30 @@ export default function ConnectInPerson() {
 
       {step.startsWith('show-') && svgs[frameIndex] ? (
         <Card>
-          <Body muted style={{ fontSize: 12 }}>Frame {frameIndex + 1} of {frames.length}</Body>
-          <View style={{ backgroundColor: '#fff', padding: 12, borderRadius: 12, alignSelf: 'flex-start', marginTop: 4 }}>
+          <Body muted style={{ fontSize: 13 }}>
+            Showing code {frameIndex + 1} of {frames.length}{frames.length > 1 ? ' — it advances on its own, so hold still and let them scan.' : '.'}
+          </Body>
+          <View style={{ backgroundColor: '#fff', padding: 12, borderRadius: 12, alignSelf: 'center', marginTop: 12 }}>
             <SvgXml xml={svgs[frameIndex]} width={240} height={240} />
           </View>
           {frames.length > 1 ? (
-            <View style={{ flexDirection: 'row', gap: 12, marginTop: 12 }}>
-              <View style={{ flex: 1 }}><Button label="Previous" kind="secondary" disabled={frameIndex === 0} onPress={() => setFrameIndex((i) => Math.max(0, i - 1))} /></View>
-              <View style={{ flex: 1 }}><Button label="Next" disabled={frameIndex === frames.length - 1} onPress={() => setFrameIndex((i) => Math.min(frames.length - 1, i + 1))} /></View>
-            </View>
+            <Button label={paused ? 'Resume auto-advance' : 'Pause auto-advance'} kind="link" onPress={() => setPaused((v) => !v)} />
           ) : null}
-          <Button label="They've scanned it — continue" kind="secondary" onPress={() => void advance()} busy={busy} />
+          <Button label="They're done scanning — continue" kind="secondary" onPress={() => void advance()} busy={busy} />
         </Card>
       ) : null}
 
       {!step.startsWith('show-') && step !== 'done' && step !== 'failed' ? (
-        scanning
-          ? <QrScanner continuous onData={(text) => void onScan(text)} onClose={() => setScanning(false)} />
-          : <Button label="Scan their code" onPress={() => { setScanning(true); setError(null); }} />
+        scanning ? (
+          <>
+            {progress
+              ? <Text style={{ color: t.accent, fontWeight: '700', marginBottom: 8 }}>✓ Captured {progress.received} of {progress.count} — keep holding still…</Text>
+              : <Body muted style={{ marginBottom: 8 }}>Point the camera at their code and hold still.</Body>}
+            <QrScanner continuous onData={(text) => void onScan(text)} onClose={() => setScanning(false)} />
+          </>
+        ) : (
+          <Button label="Scan their code" onPress={() => { setScanning(true); setError(null); }} />
+        )
       ) : null}
 
       {step === 'done' ? <Card><Body style={{ fontWeight: '600' }}>You are connected — verified in person.</Body></Card> : null}

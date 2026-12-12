@@ -70,6 +70,12 @@ export class ExchangeDecoder {
     this.#pending.clear();
   }
 
+  /** Progress of the in-flight reassembly (received/expected), or null when idle. */
+  progress(): { received: number; count: number } | null {
+    for (const p of this.#pending.values()) return { received: p.received, count: p.count };
+    return null;
+  }
+
   /** Feed one scanned frame; returns the complete payload, or `undefined` if more frames are needed. */
   feed(frameText: string): unknown {
     const parts = frameText.trim().split('|');
