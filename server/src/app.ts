@@ -35,6 +35,7 @@ import { NotificationService } from './notifications/notification-service.js';
 import { MeetingService } from './meetings/meeting-service.js';
 import { PurposeService } from './purpose/purpose-service.js';
 import { MetricsService } from './metrics/metrics-service.js';
+import { FinanceService } from './finances/finance-service.js';
 import { AiService } from './ai/ai-service.js';
 import { DecisionAssistant } from './ai/decision-assistant.js';
 import { ConversationService } from './ai/conversations.js';
@@ -142,6 +143,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.decorate('meetings', meetings); // tests drive reminders with meetings.tick(now)
   const purpose = new PurposeService({ db: deps.db, governance, notifications });
   const metrics = new MetricsService({ db: deps.db });
+  const finances = new FinanceService({ db: deps.db, governance });
   const ai = new AiService({ db: deps.db, instanceSecret: readSecret(deps.secretsDir, 'session_secret') });
   const assistant = new DecisionAssistant({ db: deps.db, ai, governance, decisions, purpose, notifications });
   // As in CoActOS, finalizing runs the AI check (when set up) and keeps its summary with the record.
@@ -604,6 +606,24 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.put<Body>(`${API}/purpose`, auth, async (req) => purpose.update(req.member!, req.body ?? {}));
   app.get<{ Querystring: { circleId?: string; period?: string } }>(`${API}/metrics`, auth, async (req) =>
     metrics.dashboard(req.member!, { circleId: req.query.circleId || null, period: req.query.period }));
+
+  // ── finances ────────────────────────────────────────────────────────────
+  type FinQ = { Querystring: { circleId?: string; kind?: string } };
+  app.get<FinQ>(`${API}/finances`, auth, async (req) => finances.dashboard(req.member!, { circleId: req.query.circleId || null }));
+  app.get<FinQ>(`${API}/finances/transactions`, auth, async (req) =>
+    finances.transactions(req.member!, { circleId: req.query.circleId || null, kind: req.query.kind }));
+  app.post<Body>(`${API}/finances/transactions`, auth, async (req) => finances.createTransaction(req.member!, req.body ?? {}));
+  app.patch<Id & Body>(`${API}/finances/transactions/:id`, auth, async (req) => finances.updateTransaction(req.member!, req.params.id, req.body ?? {}));
+  app.post<Id>(`${API}/finances/transactions/:id/void`, auth, async (req) => finances.voidTransaction(req.member!, req.params.id));
+  app.get<FinQ>(`${API}/finances/budgets`, auth, async (req) => finances.budgets(req.member!, { circleId: req.query.circleId || null }));
+  app.post<Body>(`${API}/finances/budgets`, auth, async (req) => finances.createBudget(req.member!, req.body ?? {}));
+  app.patch<Id & Body>(`${API}/finances/budgets/:id`, auth, async (req) => finances.updateBudget(req.member!, req.params.id, req.body ?? {}));
+  app.post<Id>(`${API}/finances/budgets/:id/close`, auth, async (req) => finances.closeBudget(req.member!, req.params.id));
+  app.get(`${API}/finances/balances`, auth, async (req) => finances.balances(req.member!));
+  app.post<Body>(`${API}/finances/balances`, auth, async (req) => finances.createBalance(req.member!, req.body ?? {}));
+  app.patch<Id & Body>(`${API}/finances/balances/:id`, auth, async (req) => finances.updateBalance(req.member!, req.params.id, req.body ?? {}));
+  app.post<Id>(`${API}/finances/balances/:id/void`, auth, async (req) => finances.voidBalance(req.member!, req.params.id));
+
   app.get(`${API}/ai/status`, auth, async () => ({ enabled: await ai.enabled() }));
   app.get(`${API}/ai/providers`, auth, async (req) => ai.providers(req.member!));
   app.post<Body>(`${API}/ai/providers`, auth, async (req) => ai.addProvider(req.member!, req.body ?? {}));

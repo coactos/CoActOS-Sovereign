@@ -50,7 +50,11 @@ export type GovernedAction =
   | 'meeting.schedule'
   | 'purpose.edit'
   | 'ai.assist'
-  | 'rules.edit';
+  | 'rules.edit'
+  | 'finance.view'
+  | 'finance.enter'
+  | 'finance.revenue'
+  | 'finance.manage';
 
 export interface ActionInfo {
   action: GovernedAction;
@@ -79,6 +83,10 @@ export const GOVERNED_ACTIONS: readonly ActionInfo[] = [
   { action: 'purpose.edit', label: 'Change the purpose', description: 'Change the organization’s mission, vision and values (each change is kept in its history).', orgOnly: true, inGroup: false },
   { action: 'ai.assist', label: 'Use the AI assistant', description: 'Ask the AI assistant to review proposals and discussions (when an AI provider is set up).', orgOnly: false, inGroup: true },
   { action: 'rules.edit', label: 'Change these rules', description: 'Change who may do each of these things. Organization admins always can.', orgOnly: false, inGroup: true },
+  { action: 'finance.view', label: 'See finances', description: 'See the organization’s revenues, expenses, balances and budgets.', orgOnly: false, inGroup: true },
+  { action: 'finance.enter', label: 'Log expenses and balances', description: 'Record expenses and the bank balance.', orgOnly: false, inGroup: true },
+  { action: 'finance.revenue', label: 'Log revenue', description: 'Record money coming in.', orgOnly: false, inGroup: true },
+  { action: 'finance.manage', label: 'Manage budgets', description: 'Create, change and close budget allocations.', orgOnly: false, inGroup: true },
 ];
 
 export const ACTION_INFO: Readonly<Record<GovernedAction, ActionInfo>> =
@@ -87,6 +95,8 @@ export const ACTION_INFO: Readonly<Record<GovernedAction, ActionInfo>> =
 export const isGovernedAction = (a: unknown): a is GovernedAction => typeof a === 'string' && a in ACTION_INFO;
 
 const ADMINS: RuleCondition = { any: [{ actor_is_group_admin: true }, { actor_is_org_admin: true }] };
+/** Group admins may act anywhere; ordinary members may act inside their group. */
+const MEMBERS: RuleCondition = { any: [{ actor_is_group_member: true }, { actor_is_org_admin: true }] };
 
 /**
  * Built-in defaults: the permissions CoActOS-Sovereign had before rules were
@@ -110,6 +120,10 @@ export const DEFAULT_RULES: Readonly<Record<GovernedAction, RuleCondition>> = {
   'purpose.edit': { actor_is_org_admin: true },
   'ai.assist': { actor_is_verified_member: true },
   'rules.edit': ADMINS,
+  'finance.view': { actor_is_verified_member: true },
+  'finance.enter': MEMBERS,
+  'finance.revenue': ADMINS,
+  'finance.manage': MEMBERS,
 };
 
 // ── evaluation ─────────────────────────────────────────────────────────────

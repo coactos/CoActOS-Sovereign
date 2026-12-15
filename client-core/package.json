@@ -15,7 +15,8 @@
     "./meetings": "./src/meetings.ts",
     "./space-modules": "./src/space-modules.ts",
     "./workboards": "./src/workboards.ts",
-    "./documents": "./src/documents.ts"
+    "./documents": "./src/documents.ts",
+    "./finances": "./src/finances.ts"
   },
   "scripts": {
     "test": "node --no-warnings --loader ../test-loader.mjs --test test/*.test.ts"

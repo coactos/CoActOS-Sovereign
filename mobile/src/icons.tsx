@@ -252,6 +252,16 @@ export function MetricsIcon({ color, size = 24 }: { color: string; size?: number
   ));
 }
 
+/** Finances — a dollar sign. */
+export function FinancesIcon({ color, size = 24 }: { color: string; size?: number }) {
+  return icon(color, size, (
+    <>
+      <Path d="M12 1v22" />
+      <Path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" />
+    </>
+  ));
+}
+
 /** Skills — a star. */
 export function SkillsIcon({ color, size = 24 }: { color: string; size?: number }) {
   return icon(color, size, <Path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z" />);

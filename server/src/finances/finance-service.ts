@@ -1,0 +1,529 @@
+/**
+ * Finances: budgets, revenues, expenses and entered bank balances.
+ *
+ * A simple, scoped ledger — not double-entry accounting. Money is integer minor
+ * units (cents) with a 3-letter currency code. Figures are scoped to a circle
+ * (team/project) or the organization (circle_id NULL), and roll up: a circle's
+ * figures include its descendant circles and their roles; the organization's
+ * figures include everything. A role's spending cap is a budgeted amount that
+ * counts against the circle the role belongs to.
+ *
+ * Who may do what is configured through the governance rules:
+ *   finance.view    — see figures (default: any verified member),
+ *   finance.enter   — record expenses and balances (default: group members),
+ *   finance.revenue — record revenue (default: admins / a finance role),
+ *   finance.manage  — create, change and close budgets (default: group members).
+ */
+import { randomUUID } from 'node:crypto';
+import { IdentityError } from '../identity/member-identity.js';
+import type { AuthedMember } from '../identity/member-service.js';
+import type { Db } from '../db/sqlite.js';
+import type { GovernanceService } from '../governance/governance-service.js';
+import { isFinancePeriod, type FinancePeriod, type TransactionKind } from '@coactos/client-core/finances';
+
+const DEFAULT_CURRENCY = 'USD';
+
+export class FinanceService {
+  readonly #db: Db;
+  readonly #gov: GovernanceService;
+
+  constructor(deps: { db: Db; governance: GovernanceService }) {
+    this.#db = deps.db;
+    this.#gov = deps.governance;
+  }
+
+  // ── the picture ────────────────────────────────────────────────────────────
+
+  async dashboard(m: AuthedMember, opts: { circleId?: string | null } = {}): Promise<Record<string, unknown>> {
+    const circleId = opts.circleId || null;
+    await this.#gov.require(m, 'finance.view', circleId);
+    const circle = circleId ? await this.#circle(circleId) : null;
+    const ids = circleId ? await this.#descendants(circleId) : null;
+
+    const [revenue, expense, balance, budgetRows, roleRows] = await Promise.all([
+      this.#sum('revenue', ids),
+      this.#sum('expense', ids),
+      this.#balance(),
+      this.#budgetRows(ids, true),
+      this.#roleCapRows(ids),
+    ]);
+
+    const spentByBudget = await this.#spentByBudget(budgetRows.map((b) => b.id as string));
+    const spentByRole = await this.#spentByRole(roleRows.map((r) => r.id as string));
+
+    const budgets = budgetRows.map((b) => {
+      const spent = spentByBudget.get(b.id as string) ?? 0;
+      const amount = Number(b.amount_minor);
+      return {
+        id: b.id, circleId: b.circle_id ?? null, circleName: b.circle_name ?? null,
+        roleId: b.role_id ?? null, roleName: b.role_name ?? null, name: b.name,
+        category: b.category ?? '', amountMinor: amount, currency: b.currency ?? DEFAULT_CURRENCY,
+        period: b.period, startDate: isoDate(b.start_date), endDate: isoDate(b.end_date),
+        status: b.status, spentMinor: spent, remainingMinor: amount - spent,
+        createdBy: b.created_by, createdAt: iso(b.created_at),
+      };
+    });
+
+    const roles = roleRows.map((r) => {
+      const cap = Number(r.spending_cap_minor);
+      const spent = spentByRole.get(r.id as string) ?? 0;
+      return {
+        roleId: r.id, roleName: r.name, circleName: r.circle_name ?? null,
+        capMinor: cap, capPeriod: r.spending_cap_period, currency: r.spending_cap_currency ?? DEFAULT_CURRENCY,
+        spentMinor: spent, remainingMinor: cap - spent,
+      };
+    });
+
+    const allocatedMinor = budgets.reduce((n, b) => n + b.amountMinor, 0) + roles.reduce((n, r) => n + r.capMinor, 0);
+    const perms = await this.#gov.permissions(m, circleId);
+
+    return {
+      scope: circle ? { circleId: circle.id, name: circle.name } : null,
+      currency: (balance?.currency ?? DEFAULT_CURRENCY) as string,
+      balanceMinor: balance ? Number(balance.amount_minor) : null,
+      balanceAsOf: balance ? isoDate(balance.as_of) : null,
+      revenueMinor: revenue, expenseMinor: expense, netMinor: revenue - expense,
+      allocatedMinor, budgets, roles,
+      you: {
+        canView: perms['finance.view'], canEnter: perms['finance.enter'],
+        canRevenue: perms['finance.revenue'], canManage: perms['finance.manage'],
+      },
+    };
+  }
+  // ── transactions ───────────────────────────────────────────────────────────
+
+  async transactions(m: AuthedMember, opts: { circleId?: string | null; kind?: unknown } = {}) {
+    const circleId = opts.circleId || null;
+    await this.#gov.require(m, 'finance.view', circleId);
+    const ids = circleId ? await this.#descendants(circleId) : null;
+    const kind = opts.kind === undefined || opts.kind === null ? null : kindOf(opts.kind);
+    const params: unknown[] = [];
+    const conds: string[] = [];
+    if (ids) { params.push(ids); conds.push(`t.circle_id = ANY($${params.length})`); }
+    if (kind) { params.push(kind); conds.push(`t.kind = $${params.length}`); }
+    const rows = await this.#db.query(
+      `SELECT t.*, c.name AS circle_name, m.display_name AS recorded_by_name
+         FROM app.transactions t LEFT JOIN app.circles c ON c.id = t.circle_id
+         JOIN app.members m ON m.identity_uuid = t.recorded_by
+        ${conds.length ? `WHERE ${conds.join(' AND ')}` : ''}
+        ORDER BY t.occurred_on DESC, t.recorded_at DESC LIMIT 300`,
+      params,
+    );
+    return { transactions: rows.rows.map((r) => this.#txShape(r)) };
+  }
+
+  async createTransaction(m: AuthedMember, body: Record<string, unknown>) {
+    const kind = kindOf(body.kind);
+    const circleId = body.circleId ? text(body.circleId, 'circleId', 1, 200) : null;
+    if (circleId) await this.#circleExists(circleId);
+    await this.#requireWrite(m, kind, circleId);
+
+    const budgetId = body.budgetId ? text(body.budgetId, 'budgetId', 1, 200) : null;
+    const roleId = body.roleId ? text(body.roleId, 'roleId', 1, 200) : null;
+    if (budgetId) {
+      const b = await this.#budget(budgetId);
+      if ((b.circle_id ?? null) !== circleId) throw new IdentityError('That budget belongs to a different group.', 409);
+    }
+    if (roleId) {
+      const r = await this.#role(roleId);
+      if ((r.circle_id ?? null) !== circleId) throw new IdentityError('That role belongs to a different group.', 409);
+    }
+
+    const id = randomUUID();
+    await this.#db.query(
+      `INSERT INTO app.transactions (id, circle_id, budget_id, role_id, kind, amount_minor, currency, category, description, occurred_on, recorded_by)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+      [id, circleId, budgetId, roleId, kind, money(body.amountMinor, 'amountMinor', 1), currencyOf(body.currency),
+        body.category === undefined ? '' : text(body.category, 'category', 0, 120),
+        body.description === undefined ? '' : text(body.description, 'description', 0, 2000),
+        dateIn(body.occurredOn, 'occurredOn'), m.identityUuid],
+    );
+    return this.#transactionView(id);
+  }
+
+  async updateTransaction(m: AuthedMember, id: string, body: Record<string, unknown>) {
+    const row = await this.#transactionRow(id);
+    await this.#requireWrite(m, row.kind as TransactionKind, row.circle_id ?? null);
+    const cols: Array<[string, unknown]> = [];
+    if (body.amountMinor !== undefined) cols.push(['amount_minor', money(body.amountMinor, 'amountMinor', 1)]);
+    if (body.currency !== undefined) cols.push(['currency', currencyOf(body.currency)]);
+    if (body.category !== undefined) cols.push(['category', text(body.category, 'category', 0, 120)]);
+    if (body.description !== undefined) cols.push(['description', text(body.description, 'description', 0, 2000)]);
+    if (body.occurredOn !== undefined) cols.push(['occurred_on', dateIn(body.occurredOn, 'occurredOn')]);
+    if (body.budgetId !== undefined) {
+      const budgetId = body.budgetId === null || body.budgetId === '' ? null : text(body.budgetId, 'budgetId', 1, 200);
+      if (budgetId) {
+        const b = await this.#budget(budgetId);
+        if ((b.circle_id ?? null) !== (row.circle_id ?? null)) throw new IdentityError('That budget belongs to a different group.', 409);
+      }
+      cols.push(['budget_id', budgetId]);
+    }
+    if (body.roleId !== undefined) {
+      const roleId = body.roleId === null || body.roleId === '' ? null : text(body.roleId, 'roleId', 1, 200);
+      if (roleId) {
+        const r = await this.#role(roleId);
+        if ((r.circle_id ?? null) !== (row.circle_id ?? null)) throw new IdentityError('That role belongs to a different group.', 409);
+      }
+      cols.push(['role_id', roleId]);
+    }
+    if (cols.length) {
+      await this.#db.query(
+        `UPDATE app.transactions SET ${cols.map(([c], i) => `${c} = $${i + 2}`).join(', ')}, recorded_at = now() WHERE id = $1 AND voided_at IS NULL`,
+        [id, ...cols.map(([, v]) => v)],
+      );
+    }
+    return this.#transactionView(id);
+  }
+
+  async voidTransaction(m: AuthedMember, id: string) {
+    const row = await this.#transactionRow(id);
+    await this.#requireWrite(m, row.kind as TransactionKind, row.circle_id ?? null);
+    await this.#db.query('UPDATE app.transactions SET voided_at = now(), voided_by = $2 WHERE id = $1 AND voided_at IS NULL', [id, m.identityUuid]);
+    return this.#transactionView(id);
+  }
+  // ── budgets ────────────────────────────────────────────────────────────────
+
+  async budgets(m: AuthedMember, opts: { circleId?: string | null } = {}) {
+    const circleId = opts.circleId || null;
+    await this.#gov.require(m, 'finance.view', circleId);
+    const ids = circleId ? await this.#descendants(circleId) : null;
+    const rows = await this.#budgetRows(ids, false);
+    const spent = await this.#spentByBudget(rows.map((b) => b.id as string));
+    return { budgets: rows.map((b) => this.#budgetShape(b, spent.get(b.id as string) ?? 0)) };
+  }
+
+  async createBudget(m: AuthedMember, body: Record<string, unknown>) {
+    const { circleId, roleId } = await this.#resolveScope(body);
+    await this.#gov.require(m, 'finance.manage', circleId);
+    const id = randomUUID();
+    await this.#db.query(
+      `INSERT INTO app.budgets (id, circle_id, role_id, name, category, amount_minor, currency, period, start_date, end_date, created_by)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+      [id, circleId, roleId, text(body.name, 'name', 1, 120),
+        body.category === undefined ? '' : text(body.category, 'category', 0, 120),
+        money(body.amountMinor, 'amountMinor', 0), currencyOf(body.currency), periodOf(body.period),
+        body.startDate ? dateIn(body.startDate, 'startDate') : null,
+        body.endDate ? dateIn(body.endDate, 'endDate') : null,
+        m.identityUuid],
+    );
+    return this.#budgetView(id);
+  }
+
+  async updateBudget(m: AuthedMember, id: string, body: Record<string, unknown>) {
+    const row = await this.#budget(id);
+    await this.#gov.require(m, 'finance.manage', row.circle_id ?? null);
+    const cols: Array<[string, unknown]> = [];
+    if (body.name !== undefined) cols.push(['name', text(body.name, 'name', 1, 120)]);
+    if (body.category !== undefined) cols.push(['category', text(body.category, 'category', 0, 120)]);
+    if (body.amountMinor !== undefined) cols.push(['amount_minor', money(body.amountMinor, 'amountMinor', 0)]);
+    if (body.currency !== undefined) cols.push(['currency', currencyOf(body.currency)]);
+    if (body.period !== undefined) cols.push(['period', periodOf(body.period)]);
+    if (body.startDate !== undefined) cols.push(['start_date', body.startDate ? dateIn(body.startDate, 'startDate') : null]);
+    if (body.endDate !== undefined) cols.push(['end_date', body.endDate ? dateIn(body.endDate, 'endDate') : null]);
+    if (cols.length) {
+      await this.#db.query(
+        `UPDATE app.budgets SET ${cols.map(([c], i) => `${c} = $${i + 2}`).join(', ')}, updated_at = now() WHERE id = $1`,
+        [id, ...cols.map(([, v]) => v)],
+      );
+    }
+    return this.#budgetView(id);
+  }
+
+  async closeBudget(m: AuthedMember, id: string) {
+    const row = await this.#budget(id);
+    await this.#gov.require(m, 'finance.manage', row.circle_id ?? null);
+    await this.#db.query(`UPDATE app.budgets SET status = 'closed', updated_at = now() WHERE id = $1`, [id]);
+    return this.#budgetView(id);
+  }
+
+  // ── balances ───────────────────────────────────────────────────────────────
+
+  async balances(m: AuthedMember) {
+    await this.#gov.require(m, 'finance.view', null);
+    const rows = await this.#db.query(
+      `SELECT b.*, m.display_name AS recorded_by_name FROM app.balances b
+         JOIN app.members m ON m.identity_uuid = b.recorded_by
+        ORDER BY b.as_of DESC, b.recorded_at DESC LIMIT 200`,
+    );
+    return { balances: rows.rows.map((r) => this.#balanceShape(r)) };
+  }
+
+  async createBalance(m: AuthedMember, body: Record<string, unknown>) {
+    await this.#gov.require(m, 'finance.enter', null);
+    const id = randomUUID();
+    await this.#db.query(
+      `INSERT INTO app.balances (id, account_name, amount_minor, currency, as_of, note, recorded_by)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+      [id, body.accountName === undefined ? 'Operating' : text(body.accountName, 'accountName', 1, 120),
+        money(body.amountMinor, 'amountMinor', -1e15), currencyOf(body.currency), dateIn(body.asOf, 'asOf'),
+        body.note === undefined ? '' : text(body.note, 'note', 0, 2000), m.identityUuid],
+    );
+    return this.#balanceView(id);
+  }
+
+  async updateBalance(m: AuthedMember, id: string, body: Record<string, unknown>) {
+    await this.#gov.require(m, 'finance.enter', null);
+    const cols: Array<[string, unknown]> = [];
+    if (body.accountName !== undefined) cols.push(['account_name', text(body.accountName, 'accountName', 1, 120)]);
+    if (body.amountMinor !== undefined) cols.push(['amount_minor', money(body.amountMinor, 'amountMinor', -1e15)]);
+    if (body.currency !== undefined) cols.push(['currency', currencyOf(body.currency)]);
+    if (body.asOf !== undefined) cols.push(['as_of', dateIn(body.asOf, 'asOf')]);
+    if (body.note !== undefined) cols.push(['note', text(body.note, 'note', 0, 2000)]);
+    if (cols.length) {
+      await this.#db.query(
+        `UPDATE app.balances SET ${cols.map(([c], i) => `${c} = $${i + 2}`).join(', ')}, recorded_at = now() WHERE id = $1 AND voided_at IS NULL`,
+        [id, ...cols.map(([, v]) => v)],
+      );
+    }
+    return this.#balanceView(id);
+  }
+
+  async voidBalance(m: AuthedMember, id: string) {
+    await this.#gov.require(m, 'finance.enter', null);
+    await this.#db.query('UPDATE app.balances SET voided_at = now(), voided_by = $2 WHERE id = $1 AND voided_at IS NULL', [id, m.identityUuid]);
+    return this.#balanceView(id);
+  }
+  // ── helpers ────────────────────────────────────────────────────────────────
+
+  async #requireWrite(m: AuthedMember, kind: TransactionKind, circleId: string | null) {
+    await this.#gov.require(m, kind === 'revenue' ? 'finance.revenue' : 'finance.enter', circleId);
+  }
+
+  /** A role-scoped budget lives in the role's circle; otherwise it is body.circleId or the org. */
+  async #resolveScope(body: Record<string, unknown>): Promise<{ circleId: string | null; roleId: string | null }> {
+    let circleId: string | null = null;
+    let roleId: string | null = null;
+    if (body.roleId) {
+      roleId = text(body.roleId, 'roleId', 1, 200);
+      const role = await this.#role(roleId);
+      circleId = role.circle_id ?? null;
+    } else if (body.circleId) {
+      circleId = text(body.circleId, 'circleId', 1, 200);
+    }
+    if (circleId) await this.#circleExists(circleId);
+    return { circleId, roleId };
+  }
+
+  async #sum(kind: TransactionKind, ids: string[] | null): Promise<number> {
+    const params: unknown[] = [kind];
+    const cond = ids ? 'AND t.circle_id = ANY($2)' : '';
+    if (ids) params.push(ids);
+    const r = await this.#db.query(
+      `SELECT coalesce(sum(amount_minor), 0) AS n FROM app.transactions t WHERE t.kind = $1 AND t.voided_at IS NULL ${cond}`,
+      params,
+    );
+    return Number(r.rows[0].n);
+  }
+
+  async #balance(): Promise<{ amount_minor: number; currency: string; as_of: unknown } | null> {
+    const r = await this.#db.query(
+      'SELECT amount_minor, currency, as_of FROM app.balances WHERE voided_at IS NULL ORDER BY as_of DESC, recorded_at DESC LIMIT 1',
+    );
+    return r.rows[0] ?? null;
+  }
+
+  async #budgetRows(ids: string[] | null, activeOnly: boolean): Promise<Record<string, any>[]> {
+    const params: unknown[] = [];
+    const conds: string[] = ['b.archived_at IS NULL'];
+    if (activeOnly) conds.push("b.status = 'active'");
+    if (ids) { params.push(ids); conds.push(`b.circle_id = ANY($${params.length})`); }
+    const rows = await this.#db.query(
+      `SELECT b.*, c.name AS circle_name, r.name AS role_name
+         FROM app.budgets b LEFT JOIN app.circles c ON c.id = b.circle_id LEFT JOIN app.roles r ON r.id = b.role_id
+        WHERE ${conds.join(' AND ')} ORDER BY lower(b.name)`,
+      params,
+    );
+    return rows.rows;
+  }
+
+  async #roleCapRows(ids: string[] | null): Promise<Record<string, any>[]> {
+    const params: unknown[] = [];
+    const conds: string[] = ['r.archived_at IS NULL', 'r.spending_authority', 'r.spending_cap_minor IS NOT NULL'];
+    if (ids) { params.push(ids); conds.push(`r.circle_id = ANY($${params.length})`); }
+    const rows = await this.#db.query(
+      `SELECT r.id, r.name, r.spending_cap_minor, r.spending_cap_period, r.spending_cap_currency, c.name AS circle_name
+         FROM app.roles r LEFT JOIN app.circles c ON c.id = r.circle_id
+        WHERE ${conds.join(' AND ')} ORDER BY c.name NULLS FIRST, lower(r.name)`,
+      params,
+    );
+    return rows.rows;
+  }
+
+  async #spentByBudget(budgetIds: string[]): Promise<Map<string, number>> {
+    if (!budgetIds.length) return new Map();
+    const rows = await this.#db.query(
+      `SELECT budget_id, coalesce(sum(amount_minor), 0) AS n FROM app.transactions
+        WHERE budget_id = ANY($1) AND kind = 'expense' AND voided_at IS NULL GROUP BY budget_id`,
+      [budgetIds],
+    );
+    return new Map(rows.rows.map((r) => [r.budget_id as string, Number(r.n)]));
+  }
+
+  async #spentByRole(roleIds: string[]): Promise<Map<string, number>> {
+    if (!roleIds.length) return new Map();
+    const rows = await this.#db.query(
+      `SELECT role_id, coalesce(sum(amount_minor), 0) AS n FROM app.transactions
+        WHERE role_id = ANY($1) AND kind = 'expense' AND voided_at IS NULL GROUP BY role_id`,
+      [roleIds],
+    );
+    return new Map(rows.rows.map((r) => [r.role_id as string, Number(r.n)]));
+  }
+
+  async #descendants(circleId: string): Promise<string[]> {
+    const rows = await this.#db.query(
+      `WITH RECURSIVE down AS (
+         SELECT id FROM app.circles WHERE id = $1
+         UNION ALL
+         SELECT c.id FROM app.circles c JOIN down ON c.parent_circle_id = down.id
+       ) SELECT id FROM down`,
+      [circleId],
+    );
+    if (!rows.rowCount) throw new IdentityError('No such group.', 404);
+    return rows.rows.map((r) => r.id as string);
+  }
+
+  async #circle(circleId: string): Promise<{ id: string; name: string }> {
+    const r = await this.#db.query('SELECT id, name FROM app.circles WHERE id = $1', [circleId]);
+    if (!r.rowCount) throw new IdentityError('No such group.', 404);
+    return { id: r.rows[0].id, name: r.rows[0].name };
+  }
+
+  async #circleExists(circleId: string): Promise<void> {
+    await this.#circle(circleId);
+  }
+
+  async #budget(id: string): Promise<Record<string, any>> {
+    const r = await this.#db.query('SELECT * FROM app.budgets WHERE id = $1', [id]);
+    if (!r.rowCount) throw new IdentityError('No such budget.', 404);
+    return r.rows[0];
+  }
+
+  async #role(id: string): Promise<Record<string, any>> {
+    const r = await this.#db.query('SELECT * FROM app.roles WHERE id = $1', [id]);
+    if (!r.rowCount) throw new IdentityError('No such role.', 404);
+    return r.rows[0];
+  }
+
+  async #transactionRow(id: string): Promise<Record<string, any>> {
+    const r = await this.#db.query('SELECT * FROM app.transactions WHERE id = $1', [id]);
+    if (!r.rowCount) throw new IdentityError('No such transaction.', 404);
+    return r.rows[0];
+  }
+  async #budgetView(id: string) {
+    const row = (await this.#db.query(
+      `SELECT b.*, c.name AS circle_name, r.name AS role_name
+         FROM app.budgets b LEFT JOIN app.circles c ON c.id = b.circle_id LEFT JOIN app.roles r ON r.id = b.role_id
+        WHERE b.id = $1`, [id],
+    )).rows[0];
+    if (!row) throw new IdentityError('No such budget.', 404);
+    const spent = (await this.#spentByBudget([id])).get(id) ?? 0;
+    return { budget: this.#budgetShape(row, spent) };
+  }
+
+  #budgetShape(b: Record<string, any>, spent: number) {
+    const amount = Number(b.amount_minor);
+    return {
+      id: b.id, circleId: b.circle_id ?? null, circleName: b.circle_name ?? null,
+      roleId: b.role_id ?? null, roleName: b.role_name ?? null, name: b.name,
+      category: b.category ?? '', amountMinor: amount, currency: b.currency ?? DEFAULT_CURRENCY,
+      period: b.period, startDate: isoDate(b.start_date), endDate: isoDate(b.end_date),
+      status: b.status, spentMinor: spent, remainingMinor: amount - spent,
+      createdBy: b.created_by, createdAt: iso(b.created_at),
+    };
+  }
+
+  #txShape(t: Record<string, any>) {
+    return {
+      id: t.id, circleId: t.circle_id ?? null, circleName: t.circle_name ?? null,
+      budgetId: t.budget_id ?? null, roleId: t.role_id ?? null, kind: t.kind,
+      amountMinor: Number(t.amount_minor), currency: t.currency ?? DEFAULT_CURRENCY,
+      category: t.category ?? '', description: t.description ?? '',
+      occurredOn: isoDate(t.occurred_on), recordedBy: t.recorded_by, recordedByName: t.recorded_by_name ?? '',
+      recordedAt: iso(t.recorded_at), voided: Boolean(t.voided_at),
+    };
+  }
+
+  async #transactionView(id: string) {
+    const row = (await this.#db.query(
+      `SELECT t.*, c.name AS circle_name, m.display_name AS recorded_by_name
+         FROM app.transactions t LEFT JOIN app.circles c ON c.id = t.circle_id
+         JOIN app.members m ON m.identity_uuid = t.recorded_by
+        WHERE t.id = $1`, [id],
+    )).rows[0];
+    if (!row) throw new IdentityError('No such transaction.', 404);
+    return { transaction: this.#txShape(row) };
+  }
+
+  #balanceShape(b: Record<string, any>) {
+    return {
+      id: b.id, accountName: b.account_name ?? 'Operating', amountMinor: Number(b.amount_minor),
+      currency: b.currency ?? DEFAULT_CURRENCY, asOf: isoDate(b.as_of), note: b.note ?? '',
+      recordedBy: b.recorded_by, recordedByName: b.recorded_by_name ?? '',
+      recordedAt: iso(b.recorded_at), voided: Boolean(b.voided_at),
+    };
+  }
+
+  async #balanceView(id: string) {
+    const row = (await this.#db.query(
+      `SELECT b.*, m.display_name AS recorded_by_name FROM app.balances b
+         JOIN app.members m ON m.identity_uuid = b.recorded_by WHERE b.id = $1`, [id],
+    )).rows[0];
+    if (!row) throw new IdentityError('No such balance.', 404);
+    return { balance: this.#balanceShape(row) };
+  }
+}
+
+// ── pure helpers ─────────────────────────────────────────────────────────────
+
+function text(v: unknown, field: string, min: number, max: number): string {
+  const s = typeof v === 'string' ? v.trim() : '';
+  if (s.length < min || s.length > max) throw new IdentityError(`${field} must be ${min}–${max} characters.`);
+  return s;
+}
+
+function money(v: unknown, field: string, min: number): number {
+  if (v === null || v === undefined || v === '') throw new IdentityError(`${field} is required.`);
+  const n = typeof v === 'string' ? Number(v) : v;
+  if (typeof n !== 'number' || !Number.isInteger(n) || n < min || n > 1e15) {
+    throw new IdentityError(`${field} must be a whole number of minor units (cents).`);
+  }
+  return n;
+}
+
+function currencyOf(v: unknown): string {
+  if (v === undefined || v === null || v === '') return DEFAULT_CURRENCY;
+  if (typeof v !== 'string') throw new IdentityError('currency must be a 3-letter code (e.g. USD).');
+  const c = v.trim().toUpperCase();
+  if (!/^[A-Z]{3}$/.test(c)) throw new IdentityError('currency must be a 3-letter code (e.g. USD).');
+  return c;
+}
+
+function periodOf(v: unknown): FinancePeriod {
+  if (v === undefined || v === null) return 'monthly';
+  if (!isFinancePeriod(v)) throw new IdentityError('period must be daily, weekly, monthly, quarterly, annually or one_time.');
+  return v;
+}
+
+function kindOf(v: unknown): TransactionKind {
+  if (v !== 'revenue' && v !== 'expense') throw new IdentityError('kind must be revenue or expense.');
+  return v;
+}
+
+function dateIn(v: unknown, field: string): string {
+  if (typeof v !== 'string') throw new IdentityError(`${field} must be a date (YYYY-MM-DD).`);
+  const s = v.trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s) || Number.isNaN(new Date(`${s}T00:00:00Z`).getTime())) {
+    throw new IdentityError(`${field} must be a date (YYYY-MM-DD).`);
+  }
+  return s;
+}
+
+function iso(v: unknown): string {
+  return v instanceof Date ? v.toISOString() : String(v ?? '');
+}
+
+function isoDate(v: unknown): string | null {
+  if (!v || v === '') return null;
+  if (v instanceof Date && !Number.isNaN(v.getTime())) return v.toISOString().slice(0, 10);
+  return String(v).slice(0, 10);
+}

@@ -6,6 +6,7 @@ import type { DecisionType, Position, PositionKind, ProcessMode, VoteOption, Vot
 import type { SpaceModuleState } from './space-modules.js';
 import type { Task, TaskInput, Workboard, WorkboardColumn } from './workboards.js';
 import type { DocumentDetail, DocumentEvent, DocumentSummary } from './documents.js';
+import type { FinanceBalance, FinanceBudget, FinanceDashboard, FinancePeriod, FinanceTransaction, NewBalance, NewBudget, NewTransaction, TransactionKind } from './finances.js';
 
 /** What the governance rules let the signed-in member do in a scope. */
 export type Permissions = Record<GovernedAction, boolean>;
@@ -139,6 +140,10 @@ export interface RoleSummary {
   responsibilities: string[];
   accountabilities: string[];
   decisionRights: string;
+  spendingAuthority: boolean;
+  spendingCapMinor: number | null;
+  spendingCapCurrency: string;
+  spendingCapPeriod: FinancePeriod;
   holders: Array<{ did: string; displayName: string; since: string }>;
   archived: boolean;
 }
@@ -490,6 +495,10 @@ export interface NewRole {
   responsibilities?: string[];
   accountabilities?: string[];
   decisionRights?: string;
+  spendingAuthority?: boolean;
+  spendingCapMinor?: number | null;
+  spendingCapCurrency?: string;
+  spendingCapPeriod?: FinancePeriod;
 }
 
 export interface LinkSessionStatus {
@@ -1005,6 +1014,55 @@ export class InstanceClient {
     if (opts.period) q.set('period', opts.period);
     return this.#call<MetricsDashboard>('GET', `/api/v1/metrics${q.size ? `?${q}` : ''}`, { token });
   }
+
+  // ── finances ───────────────────────────────────────────────────────────
+  finances(token: string, opts: { circleId?: string } = {}) {
+    const q = new URLSearchParams();
+    if (opts.circleId) q.set('circleId', opts.circleId);
+    return this.#call<FinanceDashboard>('GET', `/api/v1/finances${q.size ? `?${q}` : ''}`, { token });
+  }
+  financeTransactions(token: string, opts: { circleId?: string; kind?: TransactionKind } = {}) {
+    const q = new URLSearchParams();
+    if (opts.circleId) q.set('circleId', opts.circleId);
+    if (opts.kind) q.set('kind', opts.kind);
+    return this.#call<{ transactions: FinanceTransaction[] }>('GET', `/api/v1/finances/transactions${q.size ? `?${q}` : ''}`, { token });
+  }
+  createTransaction(token: string, body: NewTransaction) {
+    return this.#call<{ transaction: FinanceTransaction }>('POST', '/api/v1/finances/transactions', { token, body });
+  }
+  updateTransaction(token: string, id: string, body: Partial<NewTransaction>) {
+    return this.#call<{ transaction: FinanceTransaction }>('PATCH', `/api/v1/finances/transactions/${encodeURIComponent(id)}`, { token, body });
+  }
+  voidTransaction(token: string, id: string) {
+    return this.#call<{ transaction: FinanceTransaction }>('POST', `/api/v1/finances/transactions/${encodeURIComponent(id)}/void`, { token, body: {} });
+  }
+  financeBudgets(token: string, opts: { circleId?: string } = {}) {
+    const q = new URLSearchParams();
+    if (opts.circleId) q.set('circleId', opts.circleId);
+    return this.#call<{ budgets: FinanceBudget[] }>('GET', `/api/v1/finances/budgets${q.size ? `?${q}` : ''}`, { token });
+  }
+  createBudget(token: string, body: NewBudget) {
+    return this.#call<{ budget: FinanceBudget }>('POST', '/api/v1/finances/budgets', { token, body });
+  }
+  updateBudget(token: string, id: string, body: Partial<NewBudget>) {
+    return this.#call<{ budget: FinanceBudget }>('PATCH', `/api/v1/finances/budgets/${encodeURIComponent(id)}`, { token, body });
+  }
+  closeBudget(token: string, id: string) {
+    return this.#call<{ budget: FinanceBudget }>('POST', `/api/v1/finances/budgets/${encodeURIComponent(id)}/close`, { token, body: {} });
+  }
+  financeBalances(token: string) {
+    return this.#call<{ balances: FinanceBalance[] }>('GET', '/api/v1/finances/balances', { token });
+  }
+  createBalance(token: string, body: NewBalance) {
+    return this.#call<{ balance: FinanceBalance }>('POST', '/api/v1/finances/balances', { token, body });
+  }
+  updateBalance(token: string, id: string, body: Partial<NewBalance>) {
+    return this.#call<{ balance: FinanceBalance }>('PATCH', `/api/v1/finances/balances/${encodeURIComponent(id)}`, { token, body });
+  }
+  voidBalance(token: string, id: string) {
+    return this.#call<{ balance: FinanceBalance }>('POST', `/api/v1/finances/balances/${encodeURIComponent(id)}/void`, { token, body: {} });
+  }
+
   aiStatus(token: string) {
     return this.#call<{ enabled: boolean }>('GET', '/api/v1/ai/status', { token });
   }

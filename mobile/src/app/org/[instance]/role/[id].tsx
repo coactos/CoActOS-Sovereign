@@ -7,6 +7,12 @@ import { useLoad } from '../../../../use-load';
 import { IS_WEB, orgParam } from '../../../../session';
 import { Badge, Body, Button, Card, ErrorText, Field, PersonPicker, Screen, SectionTitle, useTheme } from '../../../../ui';
 
+const PERIOD_LABEL: Record<string, string> = { daily: 'Daily', weekly: 'Weekly', monthly: 'Monthly', quarterly: 'Quarterly', annually: 'Annually', one_time: 'One-time' };
+function fmtMoney(minor: number | null, currency: string): string {
+  if (minor === null || minor === undefined) return '—';
+  return new Intl.NumberFormat(undefined, { style: 'currency', currency }).format(minor / 100);
+}
+
 export default function Role() {
   const t = useTheme();
   const router = useRouter();
@@ -53,6 +59,14 @@ export default function Role() {
         <><SectionTitle>Accountabilities</SectionTitle>{role.accountabilities.map((r, i) => <Body key={i} style={{ marginBottom: 4 }}>• {r}</Body>)}</>
       ) : null}
       {role.decisionRights ? <><SectionTitle>Decision rights</SectionTitle><Body>{role.decisionRights}</Body></> : null}
+      {role.spendingAuthority ? (
+        <>
+          <SectionTitle>Spending authority</SectionTitle>
+          <Body>
+            {PERIOD_LABEL[role.spendingCapPeriod] ?? role.spendingCapPeriod} cap of {fmtMoney(role.spendingCapMinor, role.spendingCapCurrency)} — counts against this {role.circleName ?? 'organization'}’s budget.
+          </Body>
+        </>
+      ) : null}
       <ErrorText error={error} />
 
       {mine?.status === 'offered' ? (

@@ -21,6 +21,7 @@ import type { AuthedMember } from '../identity/member-service.js';
 import type { GovernanceService } from '../governance/governance-service.js';
 import { signingCommunity, type SignatureService } from '../signatures/signature-service.js';
 import type { NotificationService } from '../notifications/notification-service.js';
+import { isFinancePeriod, type FinancePeriod } from '@coactos/client-core/finances';
 
 export interface RoleSummary {
   id: string;
@@ -31,6 +32,10 @@ export interface RoleSummary {
   responsibilities: string[];
   accountabilities: string[];
   decisionRights: string;
+  spendingAuthority: boolean;
+  spendingCapMinor: number | null;
+  spendingCapCurrency: string;
+  spendingCapPeriod: FinancePeriod;
   holders: Array<{ did: string; displayName: string; since: Date }>;
   archived: boolean;
 }
@@ -139,12 +144,15 @@ export class RoleService {
     }
     await this.#gov.require(m, 'role.define', circleId);
     const id = newId();
+    const authority = body.spendingAuthority === true;
+    const cap = spendingCap(body.spendingCapMinor, authority);
     await this.#db.query(
-      `INSERT INTO app.roles (id, circle_id, name, purpose, responsibilities, accountabilities, decision_rights, created_by)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+      `INSERT INTO app.roles (id, circle_id, name, purpose, responsibilities, accountabilities, decision_rights, spending_authority, spending_cap_minor, spending_cap_currency, spending_cap_period, created_by)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
       [id, circleId, text(body.name, 'name', 120, 1), text(body.purpose, 'purpose', 4000),
         list(body.responsibilities, 'responsibilities'), list(body.accountabilities, 'accountabilities'),
-        text(body.decisionRights, 'decisionRights', 2000), m.identityUuid],
+        text(body.decisionRights, 'decisionRights', 2000), authority, cap,
+        roleCurrency(body.spendingCapCurrency), rolePeriod(body.spendingCapPeriod), m.identityUuid],
     );
     return this.get(m, id);
   }
@@ -158,6 +166,13 @@ export class RoleService {
     if (body.responsibilities !== undefined) cols.push(['responsibilities', list(body.responsibilities, 'responsibilities')]);
     if (body.accountabilities !== undefined) cols.push(['accountabilities', list(body.accountabilities, 'accountabilities')]);
     if (body.decisionRights !== undefined) cols.push(['decision_rights', text(body.decisionRights, 'decisionRights', 2000)]);
+    if (body.spendingAuthority !== undefined || body.spendingCapMinor !== undefined || body.spendingCapCurrency !== undefined || body.spendingCapPeriod !== undefined) {
+      const authority = body.spendingAuthority !== undefined ? body.spendingAuthority === true : Boolean(row.spending_authority);
+      const cap = spendingCap(body.spendingCapMinor !== undefined ? body.spendingCapMinor : row.spending_cap_minor, authority);
+      cols.push(['spending_authority', authority], ['spending_cap_minor', cap]);
+      if (body.spendingCapCurrency !== undefined) cols.push(['spending_cap_currency', roleCurrency(body.spendingCapCurrency)]);
+      if (body.spendingCapPeriod !== undefined) cols.push(['spending_cap_period', rolePeriod(body.spendingCapPeriod)]);
+    }
     if (cols.length) {
       await this.#db.query(
         `UPDATE app.roles SET ${cols.map(([c], i) => `${c} = $${i + 2}`).join(', ')}, updated_at = now() WHERE id = $1`,
@@ -211,6 +226,8 @@ export class RoleService {
       role: {
         id: row.id, name: row.name, purpose: row.purpose, responsibilities: row.responsibilities,
         accountabilities: row.accountabilities, decisionRights: row.decision_rights,
+        spendingAuthority: Boolean(row.spending_authority), spendingCapMinor: row.spending_cap_minor ?? null,
+        spendingCapCurrency: row.spending_cap_currency ?? 'USD', spendingCapPeriod: row.spending_cap_period ?? 'monthly',
       },
       group: circle ? { id: circle.id, name: circle.name, did: circle.vtc_did } : null,
       assignee: { did: target.did, name: target.display_name },
@@ -364,6 +381,10 @@ export class RoleService {
       responsibilities: row.responsibilities,
       accountabilities: row.accountabilities,
       decisionRights: row.decision_rights,
+      spendingAuthority: Boolean(row.spending_authority),
+      spendingCapMinor: row.spending_cap_minor == null ? null : Number(row.spending_cap_minor),
+      spendingCapCurrency: row.spending_cap_currency ?? 'USD',
+      spendingCapPeriod: row.spending_cap_period ?? 'monthly',
       holders: holders.rows.map((h) => ({ did: h.did, displayName: h.display_name, since: h.responded_at })),
       archived: Boolean(row.archived_at),
     };
@@ -387,4 +408,27 @@ export class RoleService {
     if (!r.rowCount) throw new IdentityError('That person is not a member of this organization.', 404);
     return r.rows[0] as { identity_uuid: string; did: string; display_name: string };
   }
+}
+
+function spendingCap(v: unknown, authority: boolean): number | null {
+  if (!authority) return null;
+  const n = typeof v === 'string' && v !== '' ? Number(v) : v;
+  if (typeof n !== 'number' || !Number.isInteger(n) || n < 0 || n > 1e15) {
+    throw new IdentityError('spendingCapMinor must be a whole number of minor units (cents) when a role has spending authority.');
+  }
+  return n;
+}
+
+function roleCurrency(v: unknown): string {
+  if (v === undefined || v === null || v === '') return 'USD';
+  if (typeof v !== 'string') throw new IdentityError('spendingCapCurrency must be a 3-letter code (e.g. USD).');
+  const c = v.trim().toUpperCase();
+  if (!/^[A-Z]{3}$/.test(c)) throw new IdentityError('spendingCapCurrency must be a 3-letter code (e.g. USD).');
+  return c;
+}
+
+function rolePeriod(v: unknown): FinancePeriod {
+  if (v === undefined || v === null) return 'monthly';
+  if (!isFinancePeriod(v)) throw new IdentityError('spendingCapPeriod must be daily, weekly, monthly, quarterly, annually or one_time.');
+  return v;
 }

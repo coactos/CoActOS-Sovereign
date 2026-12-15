@@ -9,7 +9,7 @@ import { IS_WEB, orgParam } from '../../../../session';
 import { getDevice } from '../../../../device';
 import { SPACE_MODULES, type SpaceModule } from '@coactos/client-core';
 import { Badge, Body, Button, Card, ErrorText, ModuleRow, PersonPicker, Row, Screen, SectionTitle, shortDid, useTheme } from '../../../../ui';
-import { AgreementsIcon, AssetsIcon, BoardIcon, ChatIcon, DecisionsIcon, DocumentIcon, LinkIcon, MeetingsIcon, MetricsIcon, PurposeIcon, RolesIcon, SkillsIcon, TensionsIcon, VotesIcon } from '../../../../icons';
+import { AgreementsIcon, AssetsIcon, BoardIcon, ChatIcon, DecisionsIcon, DocumentIcon, FinancesIcon, LinkIcon, MeetingsIcon, MetricsIcon, PurposeIcon, RolesIcon, SkillsIcon, TensionsIcon, VotesIcon } from '../../../../icons';
 
 const EVENT_TEXT: Record<string, string> = {
   created: 'created the group',
@@ -36,6 +36,7 @@ const SECTIONS: Record<'Productivity' | 'Governance', Array<{ key: SpaceModule; 
     { key: 'assets', label: 'Assets', path: 'assets', icon: AssetsIcon },
     { key: 'documents', label: 'Documents', path: 'documents', icon: DocumentIcon },
     { key: 'workboards', label: 'Workboards', path: 'workboards', icon: BoardIcon },
+    { key: 'finances', label: 'Finances', path: 'finances', icon: FinancesIcon },
     { key: 'roles', label: 'Roles', path: 'roles', icon: RolesIcon },
   ],
   Governance: [

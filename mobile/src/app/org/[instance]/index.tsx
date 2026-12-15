@@ -11,7 +11,7 @@ import { IS_WEB, orgParam } from '../../../session';
 import { getDevice } from '../../../device';
 import { useLoad } from '../../../use-load';
 import { Body, Button, Card, ErrorText, Field, Screen, SectionTitle, shortDid, useTheme } from '../../../ui';
-import { AgreementsIcon, BellIcon, MeetingsIcon, PencilIcon, RolesIcon } from '../../../icons';
+import { AgreementsIcon, BellIcon, FinancesIcon, MeetingsIcon, PencilIcon, RolesIcon } from '../../../icons';
 
 export default function OrgHome() {
   const t = useTheme();
@@ -126,6 +126,7 @@ export default function OrgHome() {
           {credentials.revoked ? ` (${credentials.revoked} revoked)` : ''}.
         </Body>
       ) : null}
+      <Button label="Finances" icon={<FinancesIcon color={t.accent} size={18} />} kind="secondary" onPress={() => router.push(`${base}/finances` as never)} />
       <Button label="Connect to a member" kind="secondary" onPress={() => router.push(`${base}/connect-member` as never)} />
       {unreadNotifications ? (
         <Button label={`${unreadNotifications} new notification${unreadNotifications === 1 ? '' : 's'}`} icon={<BellIcon color={t.onAccent} size={18} />} onPress={() => router.push(`${base}/notifications` as never)} />

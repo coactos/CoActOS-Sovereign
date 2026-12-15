@@ -22,13 +22,14 @@ export const SPACE_MODULES = [
   { key: 'assets',    label: 'Assets',     description: 'Files and links the Space keeps.' },
   { key: 'documents', label: 'Documents',  description: 'Co-edited documents with an activity log.' },
   { key: 'workboards', label: 'Workboards', description: 'Kanban boards with tasks and columns.' },
+  { key: 'finances', label: 'Finances', description: 'Budgets, revenues, expenses and the bank balance for this Space.' },
 ] as const;
 
 export type SpaceModule = (typeof SPACE_MODULES)[number]['key'];
 export const SPACE_MODULE_KEYS = SPACE_MODULES.map((m) => m.key);
 
 /** The modules a brand-new Space starts with; the rest are off until turned on. */
-export const DEFAULT_SPACE_MODULES: readonly SpaceModule[] = ['purpose', 'members', 'chats'];
+export const DEFAULT_SPACE_MODULES: readonly SpaceModule[] = ['purpose', 'members', 'chats', 'finances'];
 
 
 /** Type guard so the server can reject unknown module keys from a client. */
