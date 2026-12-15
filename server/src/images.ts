@@ -8,14 +8,15 @@
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
-// eslint-disable-next-line @typescript-eslint/no-var-requires
-const Jimp = require('jimp-compact');
 
 const MAX_DIMENSION = 512;
 const STORED_MIMES = new Set(['image/jpeg', 'image/png']);
 
 /** Downscale an image buffer to fit inside 512×512 (never upscales) and re-encode it. */
 export async function resizeLogoImage(input: Buffer, mime: string): Promise<{ data: Buffer; mime: string }> {
+  // Loaded lazily so a missing install fails only on upload, never at server startup.
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const Jimp = require('jimp-compact');
   const outMime = STORED_MIMES.has(mime) ? mime : 'image/png';
   const image = await Jimp.read(input);
   const width = image.getWidth();
