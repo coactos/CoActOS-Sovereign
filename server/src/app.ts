@@ -333,7 +333,7 @@ document.addEventListener('click', function (e) {
     const ticket = await members.startJoinTicket('join').catch(() => null);
     if (!ticket) return reply.redirect('/');
     const qrSvg = await QRCode.toString(ticket.joinUrl, { type: 'svg', errorCorrectionLevel: 'M', margin: 1 });
-    return reply.type('text/html').header('cache-control', 'no-store').send(renderJoinPage({ orgName: cfg.orgName, mode: 'join', qrSvg }));
+    return reply.type('text/html').header('cache-control', 'no-store').send(renderJoinPage({ orgName: cfg.orgName, mode: 'join', qrSvg, joinUrl: ticket.joinUrl }));
   });
 
   app.get('/apply', { preHandler: limit(authLimiter) }, async (_req, reply) => {
@@ -342,7 +342,7 @@ document.addEventListener('click', function (e) {
     const ticket = await members.startJoinTicket('apply').catch(() => null);
     if (!ticket) return reply.redirect('/');
     const qrSvg = await QRCode.toString(ticket.joinUrl, { type: 'svg', errorCorrectionLevel: 'M', margin: 1 });
-    return reply.type('text/html').header('cache-control', 'no-store').send(renderJoinPage({ orgName: cfg.orgName, mode: 'apply', qrSvg }));
+    return reply.type('text/html').header('cache-control', 'no-store').send(renderJoinPage({ orgName: cfg.orgName, mode: 'apply', qrSvg, joinUrl: ticket.joinUrl }));
   });
 
   // A listed Space's landing page: server-rendered, so the link works for anyone —

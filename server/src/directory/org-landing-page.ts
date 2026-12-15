@@ -33,8 +33,12 @@ export function renderOrgLandingPage(cfg: OrgLandingConfig): string {
       <button type="button" class="copy" data-copy="vtn-did">Copy</button>
     </details>`
     : '';
-  const logo = cfg.logoUrl ? `<p class="logo"><img src="${esc(cfg.logoUrl)}" alt="Organization logo"></p>` : '';
   const members = cfg.showMembers ? `<p class="members">Number of members: <strong>${cfg.memberCount}</strong></p>` : '';
+  const logoImg = cfg.logoUrl ? `<img class="logo-img" src="${esc(cfg.logoUrl)}" alt="Organization logo">` : '';
+  // Description on the left (~2/3) and logo on the right (~1/3); full width when there is no logo.
+  const hero = cfg.logoUrl
+    ? `<div class="hero">\n      <div class="hero-text">${desc}${members}</div>\n      <div class="hero-logo">${logoImg}</div>\n    </div>`
+    : `${desc}${members}`;
 
   return `<!doctype html>
 <html lang="en">
@@ -50,7 +54,11 @@ export function renderOrgLandingPage(cfg: OrgLandingConfig): string {
  @media (prefers-color-scheme: dark) { body { color: #e6edf3; background: #0d1117; } }
  main { max-width: 44rem; width: 100%; }
  h1 { font-size: 2.1rem; margin: 0 0 .4rem; }
- .logo img { max-width: 160px; max-height: 160px; object-fit: contain; display: block; margin: .5rem 0; }
+ .hero { display: flex; gap: 1.5rem; align-items: flex-start; }
+  .hero-text { flex: 2; min-width: 0; }
+  .hero-logo { flex: 1; min-width: 0; }
+  .logo-img { max-width: 100%; height: auto; max-height: 160px; object-fit: contain; display: block; margin-left: auto; }
+  @media (max-width: 560px) { .hero { flex-direction: column; } .logo-img { margin-left: 0; } }
   .desc { white-space: pre-wrap; margin: .5rem 0 1.25rem; opacity: .92; }
   .members { margin: .5rem 0 1.25rem; }
  .join-text { white-space: pre-wrap; margin: 1.5rem 0 .25rem; }
@@ -77,9 +85,7 @@ export function renderOrgLandingPage(cfg: OrgLandingConfig): string {
 <body>
 <main>
   ${h1}
-  ${logo}
-  ${desc}
-  ${members}
+  ${hero}
   ${joinText}
   ${joinButton}
   <div class="actions">

@@ -102,7 +102,7 @@ test('the member count line and the logo (upload, link, remove)', async () => {
   const cfg = await api().setOrgLogo(await tok(ada), { data: png, mime: 'image/png' });
   assert.equal(cfg.logoUrl, '/org-logo');
   html = await page('/');
-  assert.match(html, /class="logo"/);
+  assert.match(html, /<img class="logo-img"/);
   const logoRes = await fetch(`${inst.url}/org-logo`);
   assert.equal(logoRes.status, 200);
   assert.ok((logoRes.headers.get('content-type') ?? '').startsWith('image/'));
@@ -115,6 +115,14 @@ test('the member count line and the logo (upload, link, remove)', async () => {
 
   await api().removeOrgLogo(await tok(ada));
   html = await page('/');
-  assert.doesNotMatch(html, /class="logo"/);
+  assert.doesNotMatch(html, /<img class="logo-img"/, 'no logo after removal');
   await api().setOrgLanding(await tok(ada), { showMembers: true });
+});
+
+test('the /apply page renders a QR and an open-in-app link', async () => {
+  await api().setOrgLanding(await tok(ada), { joinButton: 'apply' });
+  const html = await page('/apply');
+  assert.match(html, /<svg /, 'the QR code is rendered inline');
+  assert.match(html, /Open in the CoActOS app/);
+  assert.match(html, /coactos:\/\/apply\?/);
 });
