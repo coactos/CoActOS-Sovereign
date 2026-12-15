@@ -1,6 +1,6 @@
 {
   "name": "coactos-sovereign",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "description": "CoActOS-Sovereign: self-hostable governance, decisions, teams and agreements on the P2P Trust Stack",
   "type": "module",
@@ -10,6 +10,8 @@
   },
   "scripts": {
     "stack:smoke": "node scripts/stack-smoke.mjs",
+    "check:version": "node scripts/check-version.mjs",
+    "sync:device-version": "node scripts/sync-device-version.mjs",
     "test": "npm test -w @coactos/app-core && npm test -w @coactos/vta-core && npm run check:portability -w @coactos/vta-core && npm test -w @coactos/client-core && npm test -w @coactos/mobile && npm test -w @coactos/server"
   },
   "dependencies": {

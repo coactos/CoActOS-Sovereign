@@ -1,0 +1,78 @@
+name: release-device
+
+# Builds the CoActOS device app (Capacitor shell). This is a starting point to
+# finish once the store accounts and signing credentials exist; see
+# docs/mobile-release.md. Triggered manually and on version tags.
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+concurrency:
+  group: release-device-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      # The device-shell build pins a JDK 17–21 (setup.mjs); give it one.
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install device-shell deps
+        working-directory: device-shell
+        run: npm ci
+
+      - name: Build the web UI export
+        working-directory: device-shell
+        run: npm run build:web
+
+      - name: Generate + sync the Android project (applies VERSION)
+        working-directory: device-shell
+        run: |
+          npm run android:init
+          npm run sync
+
+      - name: Build the release AAB (unsigned — sign it below)
+        working-directory: device-shell
+        run: node scripts/gradle.mjs bundleRelease
+
+      # ── Signing + Play upload: fill in once the keystore / service account exist ──
+      # Recommended: Play App Signing with an upload keystore. Store the keystore
+      # base64-encoded as ANDROID_KEYSTORE_B64, then sign before upload.
+      #
+      # - name: Sign the upload AAB
+      #   env:
+      #     KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+      #   run: |
+      #     echo "$KEYSTORE_B64" | base64 -d > /tmp/upload.keystore
+      #     jarsigner -keystore /tmp/upload.keystore -storepass "${{ secrets.ANDROID_KEYSTORE_PASS }}" \
+      #       -keypass "${{ secrets.ANDROID_KEY_PASS }}" \
+      #       device-shell/android/app/build/outputs/bundle/release/app-release.aab upload
+      #
+      # - name: Upload to Play (internal track)
+      #   uses: r0adkll/upload-google-play@v1
+      #   with:
+      #     serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+      #     packageName: org.coactos.sovereign
+      #     releaseFiles: device-shell/android/app/build/outputs/bundle/release/app-release.aab
+      #     track: internal
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: coactos-android-aab
+          path: device-shell/android/app/build/outputs/bundle/release/*.aab
+
+  # iOS: requires a macOS runner + Apple signing (distribution certificate,
+  # provisioning profile, App Store Connect API key). Added once Apple
+  # credentials exist — see docs/mobile-release.md §iOS. Build locally for now
+  # (device-shell: npm run ios:build).

@@ -10,7 +10,7 @@ import { profile, type ProfileClaim, type ProfileRow, type RegisteredName } from
 import { biometricSupport, enrolledAgent, forgetBiometric, type BiometricSupport } from '../biometric';
 import { instances } from '../shell-client';
 import { browserClient, IS_WEB } from '../session';
-import type { ProfileMirror } from '@coactos/client-core';
+import { VERSION, type ProfileMirror } from '@coactos/client-core';
 
 export default function Profile() {
   const t = useTheme();
@@ -215,6 +215,7 @@ export default function Profile() {
       <Body muted style={{ fontSize: 12, marginTop: 8 }}>
         Your keys live in the embedded agent on this device, never on a server.
       </Body>
+      <Body muted style={{ fontSize: 12 }}>CoActOS {VERSION}</Body>
     </TabScreen>
   );
 }
@@ -288,6 +289,7 @@ function WebProfile() {
         Profiles, claims and names are managed on your phone, where your keys live. They are mirrored here so the web
         shows the same Profile.
       </Body>
+      <Body muted style={{ fontSize: 12 }}>CoActOS {VERSION}</Body>
     </TabScreen>
   );
 }

@@ -49,6 +49,7 @@ import { RateLimiter } from './rate-limit.js';
 import { readSecret } from './secrets.js';
 import * as didDocumentsRepo from '@p2p-trust-stack/core/db/repositories/did-documents-repo.js';
 import { encodeRotationLogEntry } from '@coactos/vta-core';
+import { VERSION } from '@coactos/client-core/version';
 
 declare module 'fastify' {
   interface FastifyRequest {
@@ -59,6 +60,8 @@ declare module 'fastify' {
 export const API_VERSION = 1;
 /** All JSON API routes live here, so the web app can own every other path. */
 export const API = '/api/v1';
+/** The git commit the image was built from (set by the Docker build; null in dev). */
+const BUILD_SHA = process.env.COACTOS_GIT_SHA?.trim() || null;
 
 export interface AppDeps {
   db: Db;
@@ -242,7 +245,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.get('/healthz', { logLevel: 'warn' }, async () => {
     await deps.db.query('SELECT 1');
     await deps.trust.ds.get('SELECT 1');
-    return { ok: true };
+    return { ok: true, version: VERSION, gitSha: BUILD_SHA };
   });
 
   // Discovery document the app reads first when given an instance URL.
@@ -251,6 +254,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     return {
       service: 'coactos-instance',
       apiVersion: API_VERSION,
+      version: VERSION,
+      gitSha: BUILD_SHA,
       domain: deps.domain,
       publicUrl: deps.publicUrl,
       configured: Boolean(info),

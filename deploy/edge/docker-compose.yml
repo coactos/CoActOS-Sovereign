@@ -1,0 +1,25 @@
+# Shared edge for multiple CoActOS instances on one host.
+# Each public domain routes (by Host) to one instance's app loopback port.
+# Run from this directory:  docker compose up -d
+name: coactos-edge
+
+services:
+  edge:
+    image: caddy:2
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    # Reach instances bound to host loopback ports (127.0.0.1:<APP_PORT>).
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ../certs:/etc/caddy/certs:ro
+      - edge-data:/data
+      - edge-config:/config
+    restart: unless-stopped
+
+volumes:
+  edge-data:
+  edge-config:

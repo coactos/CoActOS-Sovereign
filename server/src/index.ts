@@ -16,8 +16,14 @@ import { backfillOrgCredentials } from './trust/membership-credentials.js';
 import { createDatabase, migrate, waitForDatabase } from './db/index.js';
 import { openTrustDb } from './trust/trust-db.js';
 import { buildApp } from './app.js';
+import { VERSION } from '@coactos/client-core/version';
 
 async function main(command: string): Promise<void> {
+  if (command === 'version') {
+    console.log(JSON.stringify({ version: VERSION, gitSha: process.env.COACTOS_GIT_SHA ?? null }));
+    return;
+  }
+
   if (command === 'init-secrets') {
     const secretsDir = process.env.COACTOS_SECRETS_DIR ?? '/secrets';
     const created = initSecrets(secretsDir);
@@ -52,6 +58,8 @@ async function main(command: string): Promise<void> {
   await waitForDatabase(db);
   const applied = await migrate(db);
   if (applied.length) console.log(`[app-db] applied ${applied.join(', ')}`);
+  const schemaCount = (await db.query('SELECT COUNT(*) AS n FROM schema_migrations')).rows[0] as { n: number };
+  console.log(`[instance] CoActOS ${VERSION}${process.env.COACTOS_GIT_SHA ? ` (${process.env.COACTOS_GIT_SHA})` : ''} · app schema: ${schemaCount.n} migration(s)`);
 
   const trust = await openTrustDb(trustDbPath(config));
   const org = (await db.query('SELECT vtn_identity_uuid FROM app.instance WHERE id = 1')).rows[0];

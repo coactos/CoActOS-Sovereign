@@ -1,0 +1,88 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Guard version consistency
+        run: npm run check:version
+
+      - name: Migration immutability guard
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            base="${{ github.event.pull_request.base.sha }}"
+          else
+            base="$(git rev-parse "${GITHUB_SHA}~1" 2>/dev/null || true)"
+          fi
+          if [ -n "$base" ]; then
+            edited=$(git diff --name-only --diff-filter=M "$base...${GITHUB_SHA}" -- 'server/migrations/*.sql')
+            if [ -n "$edited" ]; then
+              echo "::error::Migration file(s) edited after being applied (not allowed): $edited"
+              exit 1
+            fi
+          fi
+
+      - name: Test
+        run: npm test
+
+  build-and-push:
+    # Only release builds (tag pushes) publish an image; PRs and branch pushes only test.
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Version from the git tag
+        id: version
+        run: echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+
+      - name: Tag matches the version constant
+        run: |
+          actual=$(node -e "const s=require('fs').readFileSync('client-core/src/version.ts','utf8');console.log(s.match(/export const VERSION = '([^']+)'/)[1])")
+          if [ "$actual" != "${{ steps.version.outputs.version }}" ]; then
+            echo "::error::git tag ${{ steps.version.outputs.version }} != client-core VERSION $actual"
+            exit 1
+          fi
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: |
+            ghcr.io/coactos/coactos-instance:${{ steps.version.outputs.version }}
+            ghcr.io/coactos/coactos-instance:${{ github.sha }}
+            ghcr.io/coactos/coactos-instance:latest
+          build-args: |
+            VERSION=${{ steps.version.outputs.version }}
+            GIT_SHA=${{ github.sha }}

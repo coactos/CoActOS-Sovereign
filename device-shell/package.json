@@ -15,10 +15,10 @@
     "bundle:vta": "node scripts/bundle-vta.mjs",
     "init:bootstrap": "node scripts/init-bootstrap.mjs",
     "android:init": "cap add android",
-    "sync": "npm run bundle:vta && npm run setup && npm run check-bridge && cap sync android",
+    "sync": "npm run bundle:vta && npm run setup && npm run check-bridge && cap sync android && node ../scripts/sync-device-version.mjs",
     "android:build": "npm run sync && node scripts/gradle.mjs assembleDebug",
     "ios:init": "npm run setup -- --ios && cap add ios",
-    "ios:sync": "npm run bundle:vta && npm run setup -- --ios && cap sync ios",
+    "ios:sync": "npm run bundle:vta && npm run setup -- --ios && cap sync ios && node ../scripts/sync-device-version.mjs",
     "ios:build": "npm run ios:sync && xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath ios/App/build ARCHS=arm64 build",
     "android:gradle": "node scripts/gradle.mjs"
   },

@@ -38,6 +38,10 @@ export interface InstanceInfo {
   configured: boolean;
   orgName: string | null;
   vtnDid: string | null;
+  /** Build version (the repo-wide SemVer). */
+  version?: string;
+  /** Git commit the image was built from, when known. */
+  gitSha?: string | null;
 }
 
 /** How the landing page's optional join button (if any) is labelled. */

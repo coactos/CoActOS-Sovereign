@@ -30,10 +30,19 @@ COPY mobile ./mobile
 RUN cd mobile && CI=1 EXPO_OFFLINE=1 EXPO_NO_TELEMETRY=1 npx expo export --platform web --output-dir dist
 
 FROM node:24-slim
+ARG VERSION
+ARG GIT_SHA
+LABEL org.opencontainers.image.title="coactos-instance" \
+      org.opencontainers.image.description="CoActOS-Sovereign hosted instance server" \
+      org.opencontainers.image.version="${VERSION:-dev}" \
+      org.opencontainers.image.revision="${GIT_SHA:-}" \
+      org.opencontainers.image.source="https://github.com/coactos/CoActOS-Sovereign" \
+      org.opencontainers.image.licenses="(AGPL-3.0-only OR LicenseRef-CoActOS-Commercial)"
 ENV NODE_ENV=production \
     COACTOS_DATA_DIR=/data \
     COACTOS_SECRETS_DIR=/secrets \
-    PORT=3000
+    PORT=3000 \
+    COACTOS_GIT_SHA=${GIT_SHA:-}
 WORKDIR /app
 
 COPY --from=deps /app/node_modules ./node_modules

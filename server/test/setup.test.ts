@@ -99,6 +99,8 @@ test('a verified founding admin creates the organization and can sign in', async
   assert.equal((await get('/setup')).status, 302);
 });
 
-test('health check reports both databases', async () => {
-  assert.deepEqual(await (await get('/healthz')).json(), { ok: true });
+test('health check reports both databases and the build version', async () => {
+  const health = await (await get('/healthz')).json();
+  assert.equal(health.ok, true);
+  assert.equal(typeof health.version, 'string');
 });

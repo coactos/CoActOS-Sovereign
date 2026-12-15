@@ -59,43 +59,44 @@ invariants in §1 operational.
 
 ### 2.1 Docker image version
 
-- `deploy/.env` already supports `COACTOS_VERSION` (`image:
-  coactos/instance:${COACTOS_VERSION:-latest}`). **Pin it** (e.g. `1.0.1`) and
-  stop using `latest` for anything you care about.
-- Publish a **tagged image per release** to a registry (Docker Hub or GHCR); the
-  server then never rebuilds — it just `pull`s the tag.
+- `deploy/.env` pins `COACTOS_VERSION`; the compose image is
+  `ghcr.io/coactos/coactos-instance:${COACTOS_VERSION}`. **Pin it** (e.g. `1.0.1`)
+  and stop using `latest` for anything you care about.
+- CI (`.github/workflows/ci.yml`) builds **one image per release** and pushes it to
+  **GHCR (private)**, tagged `:<version>`, `:<sha>` and `:latest`. Servers run
+  `docker login ghcr.io` once (read-only token) and then `docker compose pull` the
+  tag — they never rebuild.
 
 ### 2.2 A single source-of-truth version constant
 
-Today there is no unified "what build am I running" value. Add one:
+**Implemented.** `client-core/src/version.ts` exports `VERSION` (repo-wide SemVer;
+`npm run check:version` guards it against the root `package.json`). It is surfaced in:
 
-- A semantic version constant in one place (e.g. a `VERSION` exported from
-  `client-core` and read by the server).
-- Surface it so operators can confirm a deployment, in **both**:
-  - the **web UI** (footer/settings), and
-  - a health/status endpoint — `GET /healthz` already exists; add the version to
-    its JSON, or add a `GET /api/v1/info`.
-- Stamp the same version as the image tag + git tag, so "UI says X" ↔ "image
-  says X" ↔ "release X" are one thing.
+- `GET /healthz` and `GET /.well-known/coactos` (`version` + `gitSha`),
+- the web UI Profile screen (`CoActOS <version>`),
+- the server startup log (`[instance] CoActOS <version> … · app schema: N migration(s)`).
 
-### 2.3 Mobile build identifiers
+The same value is the image tag and the git tag, so "UI says X" ↔ "image says X"
+↔ "tag X" are one thing.
 
-`mobile/app.json` currently sets **no** bundle identifiers. When you do the first
-real native build:
+### 2.3 Mobile/device build identifiers
 
-1. Add and **freeze** `ios.bundleIdentifier` and `android.package`
-   (e.g. `com.coactos.app`), plus `android.versionCode` / `ios.buildNumber`.
-2. Adopt **EAS** so the keystore and provisioning profiles are stored and reused
-   across builds automatically (a changed Android signing key blocks update-installs).
-3. Prefer **EAS Update** (OTA) for JS/UI-only changes — it swaps the JS bundle and
-   can never touch identity storage.
+The device app is a **Capacitor shell** (`device-shell/`, app id
+`org.coactos.sovereign`), not an Expo/EAS binary; `mobile/` is the UI source
+exported into the shell's WebView and served to browsers by the instance. The
+native identifiers are already frozen:
 
-Recommended release matrix:
+- `capacitor.config.json` `appId`, Android `applicationId`, and iOS
+  `PRODUCT_BUNDLE_IDENTIFIER` are all `org.coactos.sovereign` — **never change them**.
+- Android `versionName`/`versionCode` and iOS `MARKETING_VERSION`/
+  `CURRENT_PROJECT_VERSION` are driven from `VERSION` by `npm run sync:device-version`.
+
+Release matrix (full runbook in `docs/mobile-release.md`):
 
 | Change type | Channel | Data impact |
 |---|---|---|
-| JS / UI only | EAS Update | none (bundle swap) |
-| New native dependency | EAS Build (same IDs + signing) | none (update install) |
+| UI-only | web export (server image for browsers, or a shell release) | none (identity lives in native storage) |
+| Native / agent code | Capacitor shell release (same ID + signing) | none (update install) |
 
 ## 3. Upgrade runbooks
 
@@ -106,9 +107,10 @@ Already in `deploy/README.md` §"Upgrades"; restated with the versioning in §2:
 ```bash
 cd deploy
 ./backup.sh                                  # app SQLite + trust DB + secrets
-docker compose pull                          # or docker compose up -d --build
+docker login ghcr.io                         # once per host, with a read-only token
+docker compose pull                          # fetch the pinned tag
 docker compose up -d                         # recreate with new image, keep volumes
-docker compose logs app | grep applied       # confirm migrations ran
+docker compose logs app | grep "CoActOS"     # confirm version + migrations ran
 ```
 
 - Rollback = set `COACTOS_VERSION` back and `pull && up -d` (migrations must be
@@ -116,24 +118,30 @@ docker compose logs app | grep applied       # confirm migrations ran
 - The **web UI is baked into the server image** (`expo export`), so any web change
   ships with the server image; a mobile-only change needs no server deploy.
 
-### 3.2 Mobile
+### 3.2 Mobile/device
 
-- JS-only: `eas update`.
-- Native: `eas build` with frozen IDs + signing, distributed as an update (store /
-  TestFlight / ad-hoc with the same bundle ID). Never prompt users to uninstall.
+- UI-only change: rebuild the web export and ship it either with a server image
+  (browsers) or in a shell release. Identity is in native storage, so an
+  **update install** (same bundle id + signing) never touches it.
+- Native / embedded-agent change: `npm run build:web`, then a `device-shell`
+  `android:build` / `ios:build`, distributed as an update (Play / TestFlight with
+  the same bundle id). Never prompt users to uninstall. See `docs/mobile-release.md`.
 
 ## 4. Multiple instances on one host
 
 Goal: one server, several CoActOS instances, each at its own URL with its own
-organization and its own isolated data.
+organization and its own isolated data. **Status: implemented** — the blockers
+below are resolved by `deploy/docker-compose.yml` and the shared edge in `deploy/edge/`.
 
-### 4.1 What blocks it today
+### 4.1 What changes per instance
 
-- `deploy/docker-compose.yml` hard-codes `name: coactos` → every `docker compose up`
-  in the same directory reuses project `coactos` and the *same* volumes/network.
-- Each instance's stack binds **`caddy` to host ports 80/443**, so a second instance
-  cannot bind them again.
-- The app port is fixed (`127.0.0.1:3000:3000`).
+- `name: ${COMPOSE_PROJECT_NAME:-coactos}` — each instance is its own Compose
+  project (its own volumes/network) via `COMPOSE_PROJECT_NAME`.
+- The app loopback is `127.0.0.1:${APP_PORT:-3000}:3000` — each instance gets its
+  own `APP_PORT`.
+- A shared **edge Caddy** (`deploy/edge/`, its own compose project) terminates TLS
+  for all domains and routes `Host:` → `host.docker.internal:<APP_PORT>`; each
+  instance's own `caddy` service remains for the single-instance case.
 
 ### 4.2 Target shape — one shared edge, N app containers
 
@@ -147,45 +155,37 @@ organization and its own isolated data.
                         └────────────────────────────────────────────────────┘
 ```
 
-Concretely:
+In place (see `deploy/edge/README.md`):
 
-1. **Parameterize the project name.** Change `name: coactos` →
-   `name: ${COMPOSE_PROJECT_NAME:-coactos}` so each instance is its own project
-   with its own `COMPOSE_PROJECT_NAME` → its own volumes/network.
-2. **Per-instance `.env` + directory.** One `deploy` copy per instance (or a layout
-   like `instances/<tenant>/.env`), each with its own:
-   - `COMPOSE_PROJECT_NAME=coactos-<tenant>`
-   - `COACTOS_DOMAIN=<tenant>.example.com`
-   - `COACTOS_PUBLIC_URL=https://<tenant>.example.com`
-   - `COACTOS_VERSION`
-   - a unique loopback port (step 3).
-3. **Move the app to a unique loopback port.** Replace `127.0.0.1:3000:3000`
-   with `127.0.0.1:${APP_PORT}:3000`; each instance gets its own `APP_PORT`
-   (3001, 3002, …).
-4. **Pull Caddy out of the per-instance stack.** One host-level **edge** Caddy
-   (its own compose project) terminates TLS for *all* domains using the existing
-   Cloudflare Origin Certificates (`deploy/certs/<domain>.pem/.key`) and routes
-   each hostname to its app's loopback port:
+1. **Project name + loopback port** are parameterized in `deploy/docker-compose.yml`
+   (`COMPOSE_PROJECT_NAME`, `APP_PORT`).
+2. **Per-instance `.env`** — one `deploy` copy (or `instances/<tenant>/.env`), each
+   with its own `COMPOSE_PROJECT_NAME`, `COACTOS_DOMAIN`, `COACTOS_PUBLIC_URL`,
+   `COACTOS_VERSION` and `APP_PORT`.
+3. **Shared edge** — `deploy/edge/` fronts all domains with Cloudflare Origin
+   Certificates (`deploy/certs/<domain>.pem/.key`) and routes each hostname to its
+   app loopback. Because instances bind `127.0.0.1` on the host, the edge reaches
+   them as `host.docker.internal:<port>`:
 
    ```
-   tenant-a.example.com { reverse_proxy 127.0.0.1:3001 }
-   tenant-b.example.com { reverse_proxy 127.0.0.1:3002 }
+   tenant-a.coactos.com {
+       tls /etc/caddy/certs/tenant-a.coactos.com.pem /etc/caddy/certs/tenant-a.coactos.com.key
+       reverse_proxy host.docker.internal:3001
+   }
    ```
 
-   With Cloudflare origin certs, each domain's cert is a mounted file (no
-   Let's Encrypt in the edge either), so there is no rate-limit risk at scale.
-5. **Keep isolation.** Each instance = separate `appdata` + `secrets` volumes and
-   its own `init` one-shot that generates a **unique setup code** for that
-   organization. No shared DB, no shared secrets, no cross-instance network path
-   (the loopback ports + edge route are the only coupling).
+   No Let's Encrypt anywhere, so there is no rate-limit risk at scale.
+4. **Isolation holds** — each instance = separate `appdata` + `secrets` volumes and
+   its own one-shot `init` (unique setup code); the loopback port + edge route are
+   the only coupling.
 
 ### 4.3 Per-instance operations
 
 ```bash
-# per instance (its own directory / -p project)
-COMPOSE_PROJECT_NAME=coactos-tenant-a docker compose up -d
+# per instance — start only init + app (the shared edge fronts them):
+COMPOSE_PROJECT_NAME=coactos-tenant-a APP_PORT=3001 docker compose -p coactos-tenant-a up -d init app
 docker compose -p coactos-tenant-a logs app | grep "Setup code"   # hand to the tenant
-./backup.sh                                                        # per-project backup
+COMPOSE_PROJECT_NAME=coactos-tenant-a ./backup.sh                 # per-project backup (project-scoped)
 ```
 
 ## 5. Hosting-as-a-service (multi-tenant)
@@ -229,13 +229,20 @@ provisioning structure above is unchanged in shape — it just gains a hub servi
 per tenant. This document describes the current standalone path and the
 multi-tenant operating model that both paths share; it does not replace that plan.
 
-## 6. Open decisions to make (before you start pinning things)
+## 6. Decisions made (2026)
 
-1. **Versioning scheme** — plain SemVer `1.0.x`? Tag the mobile apps the same way?
-2. **Registry** — Docker Hub vs GHCR; keep images private until commercial?
-3. **Port allocation** — fixed per-tenant (3001..N) from the control plane, or dynamic?
-4. **Edge proxy** — keep Caddy (recommended today) vs Traefik/nginx when the control plane lands?
-5. **Repo layout** — a single compose file driven by `COMPOSE_PROJECT_NAME`/`APP_PORT`
-   env (recommended) vs template-per-tenant.
-6. **Backup policy** — cron schedule, retention, and off-site `age`-encryption per
-   tenant (already supported by `deploy/backup.sh`).
+1. **Versioning scheme** — single repo-wide **SemVer**, starting at `1.0.0`
+   (`client-core/src/version.ts`); the device app, image and git tag all follow it.
+2. **Registry** — **GHCR**, **private** with a read-only token on servers; image
+   `ghcr.io/coactos/coactos-instance`.
+3. **Port allocation** — per-tenant `APP_PORT` (3001…N) from the instance's `.env`;
+   the hosting control plane (future) will allocate it.
+4. **Edge proxy** — **Caddy** (`deploy/edge/`), Cloudflare origin certs, no Let's
+   Encrypt.
+5. **Repo layout** — a single compose file driven by `COMPOSE_PROJECT_NAME` /
+   `APP_PORT`.
+6. **Backup policy** — per-project `./backup.sh` (project-scoped); the operator
+   schedules it with `age` encryption + retention (still to be wired).
+
+Still open (tracked separately, not here): the push-populated **instance directory**
+(registry + DB) and the **hosting control plane**.
