@@ -1,0 +1,126 @@
+/**
+ * The public CoActOS instance directory — a standalone registry.
+ *
+ * Instances push a **signed** listing here when an org admin toggles "list this
+ * org publicly" (and push `listed: false` to de-publish). The registry verifies
+ * each listing against the signer's `did:peer:4` DID, so it is an **index, never
+ * an authority**: it cannot invent or alter a listing, only hold the signed text.
+ */
+import Fastify, { type FastifyInstance } from 'fastify';
+import { VERSION } from '@coactos/client-core/version';
+import {
+  INSTANCE_LISTING_DESCRIPTOR,
+  instanceIssuerPublicKey,
+  verifyInstanceListing,
+  type InstanceListingDescriptor,
+} from '@coactos/client-core/instance-listing';
+import type { DirectoryDb } from './db.js';
+import { renderIndex } from './render.js';
+
+const MAX_ORGS = 500;
+
+interface DirectoryRow {
+  org_did: string;
+  issuer_did: string;
+  org_name: string;
+  domain: string;
+  public_url: string;
+  listed_at: string;
+  descriptor: string;
+  signature: string;
+  signer_key: string;
+}
+
+export interface DirectoryListingView {
+  orgDid: string;
+  issuerDid: string;
+  orgName: string;
+  domain: string;
+  publicUrl: string;
+  listedAt: string;
+  descriptor: InstanceListingDescriptor;
+  signature: string;
+  signerKey: string;
+}
+
+function makeRateLimiter() {
+  const hits = new Map<string, number[]>();
+  return (ip: string, max = 60): boolean => {
+    const now = Date.now();
+    const window = (hits.get(ip) ?? []).filter((t) => now - t < 60_000);
+    if (window.length >= max) return false;
+    window.push(now);
+    hits.set(ip, window);
+    return true;
+  };
+}
+
+export function buildApp(db: DirectoryDb, opts: { buildSha?: string | null } = {}): FastifyInstance {
+  const app = Fastify({ logger: false, trustProxy: 'loopback, linklocal, uniquelocal', bodyLimit: 256 * 1024 });
+  const limit = makeRateLimiter();
+  const sha = opts.buildSha ?? process.env.COACTOS_GIT_SHA ?? null;
+
+  const rows = () => db.raw.prepare(
+    `SELECT org_did, issuer_did, org_name, domain, public_url, listed_at, descriptor, signature, signer_key
+       FROM listings ORDER BY listed_at DESC LIMIT ?`).all(MAX_ORGS) as unknown as DirectoryRow[];
+  const toView = (r: DirectoryRow): DirectoryListingView => ({
+    orgDid: r.org_did,
+    issuerDid: r.issuer_did,
+    orgName: r.org_name,
+    domain: r.domain,
+    publicUrl: r.public_url,
+    listedAt: r.listed_at,
+    descriptor: JSON.parse(r.descriptor) as InstanceListingDescriptor,
+    signature: r.signature,
+    signerKey: r.signer_key,
+  });
+
+  app.get('/healthz', { logLevel: 'warn' }, async () => {
+    db.raw.prepare('SELECT 1').get();
+    return { ok: true, version: VERSION, gitSha: sha };
+  });
+
+  app.get('/api/v1/directory', async () => ({ orgs: rows().map(toView) }));
+
+  // The push endpoint: populate (listed: true) or de-populate (listed: false).
+  app.post<{ Body: Record<string, unknown> }>('/api/v1/listings', async (req, reply) => {
+    if (!limit(req.ip)) return reply.status(429).send({ error: 'Too many requests. Wait a minute and try again.' });
+    const descriptor = req.body?.descriptor as InstanceListingDescriptor | undefined;
+    const signature = typeof req.body?.signature === 'string' ? req.body.signature : '';
+    if (!descriptor || typeof descriptor !== 'object' || descriptor.v !== INSTANCE_LISTING_DESCRIPTOR) {
+      return reply.status(400).send({ error: 'A valid listing descriptor is required.' });
+    }
+    if (!verifyInstanceListing(descriptor, signature)) {
+      return reply.status(401).send({ error: 'The listing signature does not verify against its signer DID.' });
+    }
+    const expectedKey = instanceIssuerPublicKey(descriptor);
+    if (typeof req.body?.signerKey === 'string' && req.body.signerKey && req.body.signerKey !== expectedKey) {
+      return reply.status(401).send({ error: 'The signer key does not match the signer DID.' });
+    }
+
+    if (descriptor.listed) {
+      db.raw.prepare(
+        `INSERT INTO listings (org_did, issuer_did, org_name, domain, public_url, listed_at, descriptor, signature, signer_key, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, unixepoch())
+         ON CONFLICT (org_did) DO UPDATE SET
+           issuer_did = excluded.issuer_did, org_name = excluded.org_name, domain = excluded.domain,
+           public_url = excluded.public_url, listed_at = excluded.listed_at, descriptor = excluded.descriptor,
+           signature = excluded.signature, signer_key = excluded.signer_key, updated_at = unixepoch()`,
+      ).run(
+        descriptor.orgDid, descriptor.issuerDid, descriptor.orgName, descriptor.domain,
+        descriptor.publicUrl, descriptor.listedAt, JSON.stringify(descriptor), signature,
+        typeof req.body?.signerKey === 'string' ? req.body.signerKey : (expectedKey ?? ''),
+      );
+    } else {
+      db.raw.prepare('DELETE FROM listings WHERE org_did = ?').run(descriptor.orgDid);
+    }
+    return { listed: descriptor.listed, orgDid: descriptor.orgDid };
+  });
+
+  app.get('/', async (_req, reply) => {
+    reply.type('text/html').header('cache-control', 'public, max-age=60');
+    return renderIndex(rows().map(toView), VERSION);
+  });
+
+  return app;
+}

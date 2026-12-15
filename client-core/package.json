@@ -9,6 +9,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./version": "./src/version.ts",
+    "./instance-listing": "./src/instance-listing.ts",
     "./protocol": "./src/protocol.ts",
     "./governance": "./src/governance.ts",
     "./decisions": "./src/decisions.ts",

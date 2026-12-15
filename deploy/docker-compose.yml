@@ -30,6 +30,8 @@ services:
     environment:
       COACTOS_DOMAIN: ${COACTOS_DOMAIN:?Set COACTOS_DOMAIN in .env}
       COACTOS_PUBLIC_URL: ${COACTOS_PUBLIC_URL:-}
+      # Optional: the public instance directory the org can opt in to (see directory/).
+      COACTOS_DIRECTORY_URL: ${COACTOS_DIRECTORY_URL:-}
       # Option A: the org's trust hub (utility server). Unset = standalone.
       # See docs/utility-server-integration.md + deploy/utility-hub/.
       COACTOS_TRUST_HUB_URL: ${COACTOS_TRUST_HUB_URL:-}

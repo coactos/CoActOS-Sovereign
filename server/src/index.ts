@@ -74,6 +74,7 @@ async function main(command: string): Promise<void> {
     domain: config.domain,
     publicUrl: config.publicUrl,
     webDir: config.webDir,
+    directoryUrl: config.directoryUrl,
     logger: true,
   });
 

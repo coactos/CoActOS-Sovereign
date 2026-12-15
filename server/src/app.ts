@@ -19,6 +19,7 @@ import { DocumentService } from './documents/document-service.js';
 import { SpaceDirectoryService } from './directory/space-directory-service.js';
 import { renderLandingPage, renderNotListedPage } from './directory/landing-page.js';
 import { OrgLandingService } from './directory/org-landing-service.js';
+import { InstanceListingService } from './directory/instance-listing-service.js';
 import { renderOrgLandingPage } from './directory/org-landing-page.js';
 import { renderJoinPage } from './directory/join-page.js';
 import { PolicyService } from './policy/policy-service.js';
@@ -74,6 +75,8 @@ export interface AppDeps {
   authRequestsPerMinute?: number;
   /** Built web app (expo export --platform web). Served at the instance's own domain. */
   webDir?: string;
+  /** Public instance directory to push an opt-in org listing to (COACTOS_DIRECTORY_URL). */
+  directoryUrl?: string;
   /** Where content-free push notifications go (default: Expo's push service). */
   push?: PushSender;
   /** Per-IP limit on API requests per minute (default 600), and per-member limit on changes (default 120). */
@@ -172,6 +175,11 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     keySecret: readSecret(deps.secretsDir, 'community_key_secret'),
   });
   const orgLanding = new OrgLandingService({ db: deps.db });
+  const instanceListing = new InstanceListingService({
+    db: deps.db, trust: deps.trust, publicUrl: deps.publicUrl,
+    keySecret: readSecret(deps.secretsDir, 'community_key_secret'),
+    directoryUrl: deps.directoryUrl,
+  });
   // An accepted petition admits the person exactly as an admin adding them would.
   spaceDirectory.onMemberAdded = circles.onMemberAdded;
   const pruneTimer = setInterval(() => { void audit.prune().catch((err) => app.log.error(err)); }, 6 * 3_600_000);
@@ -427,6 +435,10 @@ document.addEventListener('click', function (e) {
   app.put<{ Body: { url?: string } }>(`${API}/org/logo/url`, { preHandler: requireMember }, async (req) =>
     orgLanding.setLogoUrl(req.member!, { url: req.body?.url }));
   app.delete(`${API}/org/logo`, { preHandler: requireMember }, async (req) => orgLanding.removeLogo(req.member!));
+  // ── the public instance directory (opt-in org listing) ────────────────────
+  app.get(`${API}/org/directory-listing`, { preHandler: requireMember }, async () => instanceListing.view());
+  app.post(`${API}/org/directory-listing`, { preHandler: requireMember }, async (req) => instanceListing.publish(req.member!));
+  app.delete(`${API}/org/directory-listing`, { preHandler: requireMember }, async (req) => instanceListing.unlist(req.member!));
 
   // ── teams & projects ────────────────────────────────────────────────────
   type Id = { Params: { id: string } };

@@ -244,5 +244,16 @@ multi-tenant operating model that both paths share; it does not replace that pla
 6. **Backup policy** — per-project `./backup.sh` (project-scoped); the operator
    schedules it with `age` encryption + retention (still to be wired).
 
-Still open (tracked separately, not here): the push-populated **instance directory**
-(registry + DB) and the **hosting control plane**.
+Still open (tracked separately, not here): the **hosting control plane**
+(provisioning, tenant registry, metering/billing). The **instance directory**
+(`directory/`) is now implemented — see §7.
+
+## 7. Public instance directory (implemented)
+
+A **standalone service** (`directory/`) — a registry with a SQLite DB of opted-in
+org listings. An org admin toggles listing from the instance; the instance signs
+the listing with the org's credential-issuer (`did:peer:4`) key and pushes it to
+`COACTOS_DIRECTORY_URL` (`POST /api/v1/listings`, `listed: true` → listed,
+`listed: false` → de-listed). The registry verifies every signature against the
+signer's DID — an **index, never an authority** — and serves `GET /api/v1/directory`
+plus a public HTML page. There is **no crawling**: instances push on toggle.

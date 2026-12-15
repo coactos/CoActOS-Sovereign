@@ -22,6 +22,8 @@ export interface Config {
   secretsDir: string;
   /** Built web app to serve (absent in development unless exported). */
   webDir: string;
+  /** Public instance directory to push an opt-in org listing to. Unset = not listed. */
+  directoryUrl: string | undefined;
   /** The org's attached trust hub (utility server) — Option A. Unset = standalone. */
   trustHub: TrustHubConfig;
 }
@@ -56,6 +58,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     databaseFile: env.COACTOS_DB_FILE?.trim() || join(dataDir, 'app.sqlite'),
     secretsDir: resolve(env.COACTOS_SECRETS_DIR ?? '/secrets'),
     webDir: resolve(env.COACTOS_WEB_DIR ?? '/app/web'),
+    directoryUrl: env.COACTOS_DIRECTORY_URL?.trim().replace(/\/+$/, '') || undefined,
     trustHub: {
       url: env.COACTOS_TRUST_HUB_URL?.trim().replace(/\/+$/, '') || undefined,
       vtn: env.COACTOS_TRUST_HUB_VTN?.trim() || undefined,

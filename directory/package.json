@@ -1,0 +1,17 @@
+{
+  "name": "@coactos/directory",
+  "version": "1.0.0",
+  "private": true,
+  "description": "CoActOS public instance directory — a standalone registry of opt-in org listings (index, never an authority)",
+  "type": "module",
+  "scripts": {
+    "start": "node bin/start.mjs",
+    "test": "node --no-warnings --loader ../test-loader.mjs --test test/*.test.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@coactos/client-core": "*",
+    "@coactos/vta-core": "*",
+    "fastify": "5.12.5"
+  }
+}
