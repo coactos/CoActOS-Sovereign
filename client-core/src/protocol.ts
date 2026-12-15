@@ -6,7 +6,7 @@
 /** The app context CoActOS provisions on a person's VTA. */
 export const CONTEXT_ID = 'coactos';
 
-export type SignedPurpose = 'setup' | 'join' | 'login' | 'link' | 'formalize' | 'listing' | 'petition' | 'endorse';
+export type SignedPurpose = 'setup' | 'join' | 'apply' | 'login' | 'link' | 'formalize' | 'listing' | 'petition' | 'endorse';
 
 /**
  * The exact text a device signs with its CoActOS context key. Binding the
@@ -20,6 +20,8 @@ export function signedStatement(purpose: SignedPurpose, domain: string, nonce: s
 export type CoactosLink =
   | { kind: 'setup'; instance: string; token: string }
   | { kind: 'join'; instance: string; token: string }
+  /** Apply to join: creates a request an organization admin reviews. `token` is the apply ticket. */
+  | { kind: 'apply'; instance: string; token: string }
   /** A browser asking to be linked; `token` is the link session id. */
   | { kind: 'link'; instance: string; token: string }
   /** Someone's in-person connection code ("we know each other"); `token` is the code's secret. */
@@ -37,7 +39,7 @@ export function parseCoactosLink(raw: string): CoactosLink {
   const kind = (u.hostname || u.pathname.replace(/^\/+/, '')).toLowerCase();
   const instance = u.searchParams.get('instance')?.replace(/\/+$/, '');
   const token = u.searchParams.get('token');
-  if ((kind !== 'setup' && kind !== 'join' && kind !== 'link' && kind !== 'connect') || !instance || !token) {
+  if ((kind !== 'setup' && kind !== 'join' && kind !== 'apply' && kind !== 'link' && kind !== 'connect') || !instance || !token) {
     throw new Error('This CoActOS link is incomplete.');
   }
   const scheme = new URL(instance).protocol;

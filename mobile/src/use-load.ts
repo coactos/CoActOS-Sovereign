@@ -8,9 +8,15 @@ import { useOrg } from './org-context';
 import type { OrgSession } from './session';
 
 export function useLoad<T>(load: (s: OrgSession, token: string) => Promise<T>, deps: unknown[]) {
-  const { session } = useOrg();
+  const { session, signOut } = useOrg();
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  const considerSignOut = (e: unknown) => {
+    const status = (e as { status?: number }).status;
+    const msg = (e as Error).message ?? '';
+    if (status === 401 || /not linked|no longer linked/i.test(msg)) signOut();
+  };
 
   const reload = useCallback(async () => {
     if (!session) return;
@@ -19,6 +25,7 @@ export function useLoad<T>(load: (s: OrgSession, token: string) => Promise<T>, d
       setData(await load(session, await session.token()));
     } catch (e) {
       setError((e as Error).message);
+      considerSignOut(e);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session, ...deps]);
@@ -35,6 +42,7 @@ export function useLoad<T>(load: (s: OrgSession, token: string) => Promise<T>, d
       return true;
     } catch (e) {
       setError((e as Error).message);
+      considerSignOut(e);
       return false;
     }
   }, [session, reload]);

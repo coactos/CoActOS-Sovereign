@@ -18,6 +18,7 @@ export type NotificationKind =
   | 'vote.opened' | 'vote.closed'
   | 'tension.about_you'
   | 'group.added'
+  | 'org.applied'
   | 'purpose.changed'
   | 'decision.final_review' | 'decision.final_review_done'
   | 'relationship.requested' | 'relationship.accepted' | 'relationship.completed'

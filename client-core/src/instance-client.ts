@@ -51,7 +51,10 @@ export interface OrgLandingConfig {
   hideDescription: boolean;
   joinText: string;
   joinButton: OrgLandingButton;
-  joinUrl: string;
+  showMembers: boolean;
+  memberCount: number;
+  /** A same-origin path (`/org-logo`) for an upload, or an http(s) URL for a link. Null when there is no logo. */
+  logoUrl: string | null;
   domain: string;
   vtnDid: string | null;
 }
@@ -81,6 +84,7 @@ export interface CircleSummary {
   vtcDid: string | null;
   formalizedAt: string | null;
   memberCount: number;
+  autoAdmitMembers: boolean;
   youAreMember: boolean;
   youAreAdmin: boolean;
   archived: boolean;
@@ -570,6 +574,17 @@ export interface InviteCreated {
   maxUses: number;
 }
 
+/** An application to join the organization, awaiting an admin's answer. */
+export interface JoinRequest {
+  id: string;
+  requesterDid: string;
+  requesterName: string;
+  message: string;
+  status: 'pending' | 'accepted' | 'declined' | 'withdrawn';
+  meetingRequested: boolean;
+  createdAt: string;
+}
+
 /** A VTA's identity as sent to instances: DID, encoded rotation log, context delegation. */
 export interface IdentityPresentation {
   did: string;
@@ -671,8 +686,23 @@ export class InstanceClient {
   }
 
   /** Change what the landing page says. Organization admins only. */
-  setOrgLanding(token: string, body: Partial<Pick<OrgLandingConfig, 'description' | 'hideName' | 'hideDescription' | 'joinText' | 'joinButton' | 'joinUrl'>>) {
+  setOrgLanding(token: string, body: Partial<Pick<OrgLandingConfig, 'description' | 'hideName' | 'hideDescription' | 'joinText' | 'joinButton' | 'showMembers'>>) {
     return this.#call<OrgLandingConfig>('PUT', '/api/v1/org/landing', { token, body });
+  }
+
+  /** Upload a logo (base64-encoded image + MIME); the server downscales it to ≤512×512. */
+  setOrgLogo(token: string, body: { data: string; mime: string }) {
+    return this.#call<OrgLandingConfig>('PUT', '/api/v1/org/logo', { token, body });
+  }
+
+  /** Point the logo at an image already online (http(s) only). */
+  setOrgLogoUrl(token: string, body: { url: string }) {
+    return this.#call<OrgLandingConfig>('PUT', '/api/v1/org/logo/url', { token, body });
+  }
+
+  /** Remove the logo. */
+  removeOrgLogo(token: string) {
+    return this.#call<OrgLandingConfig>('DELETE', '/api/v1/org/logo', { token });
   }
 
   // ── teams & projects ──────────────────────────────────────────────────
@@ -873,6 +903,31 @@ export class InstanceClient {
 
   createInvite(token: string, opts: { maxUses?: number; expiresInDays?: number } = {}) {
     return this.#call<InviteCreated>('POST', '/api/v1/invites', { token, body: opts });
+  }
+
+  // ── open joining and applications ────────────────────────────────────────
+  /** What a scanned join/apply link refers to, before the person commits. */
+  joinInfo(joinToken: string) {
+    return this.#call<{ orgName: string; mode: 'invite' | 'join' | 'apply'; domain: string }>(
+      'GET', `/api/v1/join/info?token=${encodeURIComponent(joinToken)}`,
+    );
+  }
+  /** Submit an application to join (the /apply ceremony). */
+  applyToJoin(body: Omit<IdentityPresentation, 'delegation'> & { token: string; name: string; nonce: string; signature: string; delegation?: unknown; signingKey?: 'vta' }) {
+    return this.#call<{ applied: boolean; orgName: string }>('POST', '/api/v1/apply', { body });
+  }
+  /** Pending applications to join (organization admins). */
+  orgJoinRequests(token: string) {
+    return this.#call<{ requests: JoinRequest[] }>('GET', '/api/v1/org/join-requests', { token });
+  }
+  acceptJoinRequest(token: string, id: string) {
+    return this.#call<{ accepted: true }>('POST', `/api/v1/org/join-requests/${encodeURIComponent(id)}/accept`, { token, body: {} });
+  }
+  declineJoinRequest(token: string, id: string) {
+    return this.#call<{ declined: true }>('POST', `/api/v1/org/join-requests/${encodeURIComponent(id)}/decline`, { token, body: {} });
+  }
+  requestJoinMeeting(token: string, id: string) {
+    return this.#call<{ meetingRequested: true }>('POST', `/api/v1/org/join-requests/${encodeURIComponent(id)}/meeting`, { token, body: {} });
   }
 
   // ── signatures ──────────────────────────────────────────────────────────

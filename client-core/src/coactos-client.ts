@@ -72,9 +72,9 @@ export class CoactosClient {
   /** Act on a scanned/pasted coactos:// link: set up an organization or join one. */
   async useLink(rawLink: string, displayName: string): Promise<JoinedInstance> {
     const link = parseCoactosLink(rawLink);
-    return link.kind === 'setup'
-      ? this.setupOrganization(link.instance, link.token, displayName)
-      : this.join(link.instance, link.token, displayName);
+    if (link.kind === 'setup') return this.setupOrganization(link.instance, link.token, displayName);
+    if (link.kind === 'join') return this.join(link.instance, link.token, displayName);
+    throw new Error(`A coactos://${link.kind} link is not how you join an organization.`);
   }
 
   async setupOrganization(instance: string, token: string, displayName: string): Promise<JoinedInstance> {
@@ -97,6 +97,18 @@ export class CoactosClient {
       nonce: challenge.nonce, signature: this.#sign(p.bundle, 'join', challenge.domain, challenge.nonce),
     });
     return { instance: api.baseUrl, orgName: out.orgName, role: 'member' };
+  }
+
+  /** Submit an application to join (the /apply ceremony): sign with your context key. */
+  async applyToJoin(instance: string, token: string, displayName: string): Promise<{ instance: string; orgName: string; applied: boolean }> {
+    const api = this.client(instance);
+    const p = await this.#presentation();
+    const challenge = await api.challenge(p.did);
+    const out = await api.applyToJoin({
+      token, name: displayName, did: p.did, rotationLog: p.rotationLog, delegation: p.delegation,
+      nonce: challenge.nonce, signature: this.#sign(p.bundle, 'apply', challenge.domain, challenge.nonce),
+    });
+    return { instance: api.baseUrl, orgName: out.orgName, applied: out.applied };
   }
 
   /** A valid access token for the instance, signing in again with the context key when needed. */

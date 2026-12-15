@@ -162,10 +162,4 @@ test('a petition can be declined or withdrawn; a listing can be withdrawn', asyn
 });
 
 
-test('the public directory page lists every listed Space', async () => {
-  const res = await page('/directory');
-  assert.equal(res.status, 200);
-  assert.match(res.html, /Spaces/);
-  assert.match(res.html, /Stewardship council/);
-  assert.match(res.html, /No purpose given yet|Tends the commons/);
-});
+

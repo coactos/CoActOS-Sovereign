@@ -9,6 +9,9 @@ import assert from 'node:assert/strict';
 import { InstanceClient } from '@coactos/client-core';
 import { deviceWithVta } from '../scripts/device-sim.ts';
 import { startInstance, type RunningInstance } from './helpers.ts';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
 
 let inst: RunningInstance;
 type Dev = Awaited<ReturnType<typeof deviceWithVta>>;
@@ -39,22 +42,22 @@ test('by default the landing shows the name, hides nothing, and links to log in'
   assert.match(html, /Acme Co-op/);
   assert.match(html, /Log in/);
   assert.match(html, /href="\/link"/);
-  assert.match(html, /Browse public Spaces/);
+  assert.doesNotMatch(html, /Browse public Spaces/, 'no public directory link');
+  assert.match(html, /Organization identity/, 'the org DID footer is present');
   assert.doesNotMatch(html, /class="desc"/, 'no description yet');
 });
 
 test('an org admin reads and writes the landing config, and the page reflects it', async () => {
   const cfg = await api().orgLanding(await tok(ada));
   assert.deepEqual(
-    { orgName: cfg.orgName, description: cfg.description, hideName: cfg.hideName, hideDescription: cfg.hideDescription, joinText: cfg.joinText, joinButton: cfg.joinButton, joinUrl: cfg.joinUrl },
-    { orgName: 'Acme Co-op', description: '', hideName: false, hideDescription: false, joinText: '', joinButton: 'none', joinUrl: '' },
+    { orgName: cfg.orgName, description: cfg.description, hideName: cfg.hideName, hideDescription: cfg.hideDescription, joinText: cfg.joinText, joinButton: cfg.joinButton, showMembers: cfg.showMembers, memberCount: cfg.memberCount, logoUrl: cfg.logoUrl },
+    { orgName: 'Acme Co-op', description: '', hideName: false, hideDescription: false, joinText: '', joinButton: 'none', showMembers: true, memberCount: 2, logoUrl: null },
   );
 
   const updated = await api().setOrgLanding(await tok(ada), {
     description: 'A worker co-op in the valley.',
     joinText: 'Write to membership@acme.example to ask to join.',
     joinButton: 'apply',
-    joinUrl: 'https://apply.example.com',
   });
   assert.equal(updated.description, 'A worker co-op in the valley.');
   assert.equal(updated.joinButton, 'apply');
@@ -63,7 +66,7 @@ test('an org admin reads and writes the landing config, and the page reflects it
   assert.match(html, /A worker co-op in the valley/);
   assert.match(html, /Write to membership@acme.example to ask to join/);
   assert.match(html, /Apply to join/);
-  assert.match(html, /href="https:\/\/apply.example.com"/);
+  assert.match(html, /href="\/apply"/);
 });
 
 test('name and description can each be hidden', async () => {
@@ -76,11 +79,42 @@ test('name and description can each be hidden', async () => {
   await api().setOrgLanding(await tok(ada), { hideName: false, hideDescription: false });
 });
 
-test('an unsafe join URL is not linked, and non-admins cannot edit', async () => {
-  await api().setOrgLanding(await tok(ada), { joinButton: 'join', joinUrl: 'javascript:alert(1)' });
+test('the Join button opens the built-in /join page, and non-admins cannot edit', async () => {
+  await api().setOrgLanding(await tok(ada), { joinButton: 'join' });
   const html = await page('/');
   assert.match(html, /Join this organization/);
-  assert.doesNotMatch(html, /href="javascript:/);
+  assert.match(html, /href="\/join"/);
 
   await assert.rejects(api().setOrgLanding(await tok(grace), { description: 'nope' }), (e) => status(e) === 403);
+});
+
+test('the member count line and the logo (upload, link, remove)', async () => {
+  let html = await page('/');
+  assert.match(html, /Number of members: <strong>2<\/strong>/);
+
+  await api().setOrgLanding(await tok(ada), { showMembers: false });
+  html = await page('/');
+  assert.doesNotMatch(html, /Number of members:/);
+
+  // A valid PNG (generated server-side) uploads, is resized, and is served by the instance.
+  const Jimp = require('jimp-compact');
+  const png = (await new Jimp(24, 24, 0xff8090ff).getBufferAsync('image/png')).toString('base64');
+  const cfg = await api().setOrgLogo(await tok(ada), { data: png, mime: 'image/png' });
+  assert.equal(cfg.logoUrl, '/org-logo');
+  html = await page('/');
+  assert.match(html, /class="logo"/);
+  const logoRes = await fetch(`${inst.url}/org-logo`);
+  assert.equal(logoRes.status, 200);
+  assert.ok((logoRes.headers.get('content-type') ?? '').startsWith('image/'));
+
+  // A link replaces the upload; only http(s) links are accepted.
+  await api().setOrgLogoUrl(await tok(ada), { url: 'https://example.com/logo.png' });
+  html = await page('/');
+  assert.match(html, /example\.com\/logo\.png/);
+  await assert.rejects(api().setOrgLogoUrl(await tok(ada), { url: 'javascript:alert(1)' }), (e) => status(e) === 400);
+
+  await api().removeOrgLogo(await tok(ada));
+  html = await page('/');
+  assert.doesNotMatch(html, /class="logo"/);
+  await api().setOrgLanding(await tok(ada), { showMembers: true });
 });

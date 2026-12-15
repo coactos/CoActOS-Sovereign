@@ -37,6 +37,7 @@ export interface CircleSummary {
   vtcDid: string | null;
   formalizedAt: Date | null;
   memberCount: number;
+  autoAdmitMembers: boolean;
   youAreMember: boolean;
   youAreAdmin: boolean;
   archived: boolean;
@@ -129,7 +130,7 @@ export class CircleService {
 
   async create(m: AuthedMember, body: {
     name?: unknown; description?: unknown; kind?: unknown; teamType?: unknown; parentId?: unknown;
-    status?: unknown; startDate?: unknown; endDate?: unknown;
+    status?: unknown; startDate?: unknown; endDate?: unknown; autoAdmitMembers?: unknown;
   }) {
     const name = cleanText(body.name, 'name', 1, 120);
     const description = body.description === undefined ? '' : cleanText(body.description, 'description', 0, 4000);
@@ -142,6 +143,7 @@ export class CircleService {
     const startDate = optionalDate(body.startDate, 'startDate');
     const endDate = optionalDate(body.endDate, 'endDate');
     const parentId = typeof body.parentId === 'string' && body.parentId ? body.parentId : null;
+    const autoAdmit = body.autoAdmitMembers === true;
     await this.#gov.require(m, 'group.create', parentId);
     if (parentId) {
       const parent = await this.#row(parentId);
@@ -153,9 +155,9 @@ export class CircleService {
     try {
       await client.query('BEGIN');
       await client.query(
-        `INSERT INTO app.circles (id, name, description, kind, team_type, status, start_date, end_date, parent_circle_id, created_by)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
-        [id, name, description, kind, teamType, status, startDate, endDate, parentId, m.identityUuid],
+        `INSERT INTO app.circles (id, name, description, kind, team_type, status, start_date, end_date, parent_circle_id, created_by, auto_admit_members)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+        [id, name, description, kind, teamType, status, startDate, endDate, parentId, m.identityUuid, autoAdmit],
       );
       await client.query('INSERT INTO app.circle_members (circle_id, identity_uuid, is_admin) VALUES ($1, $2, true)', [id, m.identityUuid]);
       await event(client, id, m.identityUuid, 'created', { name, kind, parentId });
@@ -169,7 +171,7 @@ export class CircleService {
     return this.get(m, id);
   }
 
-  async update(m: AuthedMember, id: string, body: { name?: unknown; description?: unknown; status?: unknown; startDate?: unknown; endDate?: unknown }) {
+  async update(m: AuthedMember, id: string, body: { name?: unknown; description?: unknown; status?: unknown; startDate?: unknown; endDate?: unknown; autoAdmitMembers?: unknown }) {
     const c = await this.#row(id);
     await this.#gov.require(m, 'group.edit', id);
     if (c.archived_at) throw new IdentityError('This group is archived.', 409);
@@ -184,6 +186,7 @@ export class CircleService {
     }
     if (body.startDate !== undefined) set('start_date', optionalDate(body.startDate, 'startDate'));
     if (body.endDate !== undefined) set('end_date', optionalDate(body.endDate, 'endDate'));
+    if (body.autoAdmitMembers !== undefined) set('auto_admit_members', body.autoAdmitMembers === true);
     if (!sets.length) return this.get(m, id);
     await this.#db.query(`UPDATE app.circles SET ${sets.join(', ')}, updated_at = now() WHERE id = $1`, [id, ...vals]);
     await event(this.#db, id, m.identityUuid, 'updated', Object.fromEntries(Object.entries(body).filter(([, v]) => v !== undefined)));
@@ -262,6 +265,33 @@ export class CircleService {
     if (!r.rowCount) throw new IdentityError(`${target.display_name} is not in this group.`, 404);
     await event(this.#db, id, m.identityUuid, isAdmin ? 'admin_granted' : 'admin_revoked', { did: target.did, name: target.display_name });
     return this.get(m, id);
+  }
+
+  /** Admit a new org member to every Space that includes all org members (invite-free). */
+  async autoAdmitMembers(identityUuid: string, by: string) {
+    const member = (await this.#db.query('SELECT did, display_name FROM app.members WHERE identity_uuid = $1', [identityUuid])).rows[0];
+    if (!member) return;
+    const circles = (await this.#db.query(
+      'SELECT id, formality, vtc_identity_uuid FROM app.circles WHERE auto_admit_members AND archived_at IS NULL',
+    )).rows as Array<{ id: string; formality: string; vtc_identity_uuid: string | null }>;
+    for (const c of circles) {
+      const exists = await this.#db.query('SELECT 1 FROM app.circle_members WHERE circle_id = $1 AND identity_uuid = $2', [c.id, identityUuid]);
+      if (exists.rowCount) continue;
+      if (c.formality === 'formal' && c.vtc_identity_uuid) {
+        await this.#trust.ds.transaction(async (tx) => {
+          await admitWithCredential(tx, {
+            community: await identityByUuid(tx, c.vtc_identity_uuid as string),
+            member: await identityByUuid(tx, identityUuid),
+            memberDid: member.did,
+            role: 'member',
+            passphrase: this.#keySecret,
+          });
+        });
+      }
+      await this.#db.query('INSERT INTO app.circle_members (circle_id, identity_uuid, is_admin) VALUES ($1, $2, false)', [c.id, identityUuid]);
+      await this.onMemberAdded(c.id, identityUuid, by);
+      await event(this.#db, c.id, by, 'member_added', { did: member.did, name: member.display_name, auto: true });
+    }
   }
 
   /**
@@ -364,6 +394,7 @@ function toSummary(r: Record<string, any>): CircleSummary {
     vtcDid: r.vtc_did,
     formalizedAt: r.formalized_at,
     memberCount: Number(r.member_count ?? 0),
+    autoAdmitMembers: Boolean(r.auto_admit_members),
     youAreMember: Boolean(r.you_are_member),
     youAreAdmin: Boolean(r.you_are_admin),
     archived: Boolean(r.archived_at),

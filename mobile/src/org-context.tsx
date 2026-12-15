@@ -13,6 +13,8 @@ interface OrgState {
   unreadNotifications: number;
   setUnreadNotifications(n: number): void;
   reload(): Promise<void>;
+  /** The browser was decoupled / signed out; send the person back to sign in. */
+  signOut(): void;
 }
 
 const Ctx = createContext<OrgState | null>(null);
@@ -23,6 +25,7 @@ export function OrgProvider({ instance, children }: { instance: string; children
   const [error, setError] = useState<string | null>(null);
   const [signedOut, setSignedOut] = useState(false);
   const [unreadNotifications, setUnreadNotifications] = useState(0);
+  const signOut = useCallback(() => setSignedOut(true), []);
 
   const reload = useCallback(async () => {
     setError(null);
@@ -60,7 +63,7 @@ export function OrgProvider({ instance, children }: { instance: string; children
   }, [session, me]);
 
   return (
-    <Ctx.Provider value={{ session, me, error, signedOut, unreadNotifications, setUnreadNotifications, reload }}>
+    <Ctx.Provider value={{ session, me, error, signedOut, unreadNotifications, setUnreadNotifications, reload, signOut }}>
       {children}
     </Ctx.Provider>
   );

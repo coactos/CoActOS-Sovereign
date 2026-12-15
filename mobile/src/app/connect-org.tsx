@@ -24,7 +24,8 @@ export default function ConnectOrg() {
   const [connectErr, setConnectErr] = useState<string | null>(null);
 
   const [link, setLink] = useState('');
-  const [preview, setPreview] = useState<{ kind: 'setup' | 'join'; instance: string; orgName: string } | null>(null);
+  const [preview, setPreview] = useState<{ kind: 'setup' | 'join' | 'apply'; instance: string; orgName: string } | null>(null);
+  const [submitted, setSubmitted] = useState<string | null>(null);
   const [linkBusy, setLinkBusy] = useState(false);
   const [linkErr, setLinkErr] = useState<string | null>(null);
   const [scanning, setScanning] = useState(false);
@@ -59,9 +60,15 @@ export default function ConnectOrg() {
     if (!preview) return;
     setLinkBusy(true); setLinkErr(null);
     try {
-      const out = await shellClient().useLink(link, display);
-      instances.save({ url: out.instance, orgName: out.orgName, role: out.role, vtnDid: out.vtnDid ?? null });
-      router.replace(`/org/${orgParam(out.instance)}`);
+      if (preview.kind === 'apply') {
+        const applied = await shellClient().applyToJoin(link, display);
+        setSubmitted(`Your application to ${applied.orgName} was sent. Its admins will review it and may ask to meet before they decide.`);
+        setPreview(null); setLink('');
+      } else {
+        const out = await shellClient().useLink(link, display);
+        instances.save({ url: out.instance, orgName: out.orgName, role: out.role, vtnDid: out.vtnDid ?? null });
+        router.replace(`/org/${orgParam(out.instance)}`);
+      }
     } catch (e) { setLinkErr((e as Error).message); }
     finally { setLinkBusy(false); }
   };
@@ -82,10 +89,12 @@ export default function ConnectOrg() {
         <Card>
           <Body>{preview.orgName}</Body>
           <Body muted>
-            You will {preview.kind === 'setup' ? 'set up this organization as its founding admin' : 'join this organization as a member'}, as {display}.
+            You will {preview.kind === 'setup' ? 'set up this organization as its founding admin' : preview.kind === 'apply' ? 'apply to join this organization' : 'join this organization as a member'}, as {display}.
           </Body>
         </Card>
       ) : null}
+
+      {submitted ? <Card><Body>{submitted}</Body></Card> : null}
 
       {!scanning ? (
         <>
@@ -93,7 +102,7 @@ export default function ConnectOrg() {
           <Field label="Setup or invite link (coactos://…)" value={link} onChangeText={(v) => { setLink(v); setPreview(null); setLinkErr(null); }} autoCapitalize="none" autoCorrect={false} placeholder="coactos://join?…" />
           <ErrorText error={linkErr} />
           {preview
-            ? <Button label={preview.kind === 'setup' ? 'Set up organization' : 'Join organization'} onPress={confirmLink} busy={linkBusy} />
+            ? <Button label={preview.kind === 'setup' ? 'Set up organization' : preview.kind === 'apply' ? 'Submit application' : 'Join organization'} onPress={confirmLink} busy={linkBusy} />
             : <Button label="Continue" onPress={previewLink} busy={linkBusy} disabled={!link.trim()} />}
         </>
       ) : null}

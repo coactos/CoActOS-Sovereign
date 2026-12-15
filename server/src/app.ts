@@ -17,9 +17,10 @@ import { AssetService } from './circles/asset-service.js';
 import { WorkboardService } from './circles/workboard-service.js';
 import { DocumentService } from './documents/document-service.js';
 import { SpaceDirectoryService } from './directory/space-directory-service.js';
-import { renderDirectoryPage, renderLandingPage, renderNotListedPage } from './directory/landing-page.js';
+import { renderLandingPage, renderNotListedPage } from './directory/landing-page.js';
 import { OrgLandingService } from './directory/org-landing-service.js';
 import { renderOrgLandingPage } from './directory/org-landing-page.js';
+import { renderJoinPage } from './directory/join-page.js';
 import { PolicyService } from './policy/policy-service.js';
 import { RoleService } from './roles/role-service.js';
 import { GovernanceService } from './governance/governance-service.js';
@@ -128,7 +129,14 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     await notifications.notify([who], { kind: 'group.added', title: `You were added to ${name}`, link: `group/${circleId}`, actor: by });
     await agreements.notifyNewSigner(who, circleId);
   };
-  members.onJoined = (who) => agreements.notifyNewSigner(who, null);
+  members.onJoined = (who) => {
+    agreements.notifyNewSigner(who, null);
+    return circles.autoAdmitMembers(who, who);
+  };
+  members.onApplied = async (who, name) => {
+    const admins = (await deps.db.query('SELECT identity_uuid FROM app.members WHERE is_org_admin')).rows.map((r) => r.identity_uuid as string);
+    await notifications.notify(admins, { kind: 'org.applied', title: `${name} applied to join`, body: 'Review the application and accept, decline, or ask to meet.', link: 'org/join-requests' });
+  };
   devices.events = {
     linked: async (identityUuid) => chat.devicesChanged(identityUuid),
     revoked: async (identityUuid) => chat.devicesChanged(identityUuid),
@@ -225,7 +233,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     // styles inline (react-native-web); data from this instance only; never framed.
     if (String(reply.getHeader('content-type') ?? '').startsWith('text/html')) {
       reply.header('content-security-policy', [
-        "default-src 'self'", `script-src 'self' ${SETUP_SCRIPT_HASH}`, "style-src 'self' 'unsafe-inline'", "img-src 'self' data: blob:",
+        "default-src 'self'", `script-src 'self' ${SETUP_SCRIPT_HASH}`, "style-src 'self' 'unsafe-inline'", "img-src 'self' data: blob: https:",
         "connect-src 'self'", "font-src 'self' data:", "object-src 'none'", "base-uri 'none'", "form-action 'self'", "frame-ancestors 'none'",
       ].join('; '));
     }
@@ -295,6 +303,48 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     return reply.type('text/html').header('cache-control', 'no-cache').send(renderOrgLandingPage(cfg));
   });
 
+  // A tiny same-origin helper for the landing page's "Copy" button (CSP allows 'self' only).
+  app.get('/landing.js', async (_req, reply) => {
+    return reply.type('application/javascript; charset=utf-8').send(`
+document.addEventListener('click', function (e) {
+  var btn = e.target.closest('[data-copy]');
+  if (!btn) return;
+  var el = document.getElementById(btn.getAttribute('data-copy'));
+  if (!el) return;
+  var text = (el.textContent || '').trim();
+  var done = function () { btn.textContent = 'Copied'; setTimeout(function () { btn.textContent = 'Copy'; }, 1500); };
+  var select = function () { var r = document.createRange(); r.selectNodeContents(el); var s = window.getSelection(); if (s) { s.removeAllRanges(); s.addRange(r); } done(); };
+  if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(text).then(done, select); } else { select(); }
+});
+`);
+  });
+
+  // The uploaded landing-page logo, served from the instance (no external dependency).
+  app.get('/org-logo', async (_req, reply) => {
+    const logo = await orgLanding.logoBytes();
+    if (!logo) return reply.status(404).send();
+    return reply.type(logo.mime).header('cache-control', 'public, max-age=3600').send(logo.data);
+  });
+
+  // ── open join and apply ──────────────────────────────────────────────────
+  app.get('/join', { preHandler: limit(authLimiter) }, async (_req, reply) => {
+    const cfg = await orgLanding.get();
+    if (!cfg || cfg.joinButton !== 'join') return reply.redirect('/');
+    const ticket = await members.startJoinTicket('join').catch(() => null);
+    if (!ticket) return reply.redirect('/');
+    const qrSvg = await QRCode.toString(ticket.joinUrl, { type: 'svg', errorCorrectionLevel: 'M', margin: 1 });
+    return reply.type('text/html').header('cache-control', 'no-store').send(renderJoinPage({ orgName: cfg.orgName, mode: 'join', qrSvg }));
+  });
+
+  app.get('/apply', { preHandler: limit(authLimiter) }, async (_req, reply) => {
+    const cfg = await orgLanding.get();
+    if (!cfg || cfg.joinButton !== 'apply') return reply.redirect('/');
+    const ticket = await members.startJoinTicket('apply').catch(() => null);
+    if (!ticket) return reply.redirect('/');
+    const qrSvg = await QRCode.toString(ticket.joinUrl, { type: 'svg', errorCorrectionLevel: 'M', margin: 1 });
+    return reply.type('text/html').header('cache-control', 'no-store').send(renderJoinPage({ orgName: cfg.orgName, mode: 'apply', qrSvg }));
+  });
+
   // A listed Space's landing page: server-rendered, so the link works for anyone —
   // someone who has never opened the app, a search engine, another directory (P10).
   // `:space` is the Space's DID (what a directory elsewhere would know) or, on the
@@ -305,15 +355,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     return reply.type('text/html').header('cache-control', 'public, max-age=60').send(renderLandingPage(view));
   });
 
-  // The public directory: every Space this instance currently lists, as a page (P10).
-  app.get('/directory', async (_req, reply) => {
-    const info = await setup.instance();
-    if (!info) return reply.redirect('/setup');
-    const { spaces } = await spaceDirectory.list().catch(() => ({ spaces: [] }));
-    return reply.type('text/html').header('cache-control', 'public, max-age=60').send(renderDirectoryPage({
-      orgName: info.orgName, vtnDid: info.vtnDid ?? null, domain: deps.domain, spaces,
-    }));
-  });
+  
 
   // Client-side routes of the web app (e.g. /org/…, /link) get the app shell.
   app.setNotFoundHandler(async (req, reply) => {
@@ -354,6 +396,13 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     (req as { auditDid?: unknown }).auditDid = joined.did;
     return joined;
   });
+  app.get<{ Querystring: { token?: string } }>(`${API}/join/info`, { preHandler: limit(authLimiter) }, async (req) =>
+    members.joinInfo(String(req.query.token ?? '')));
+  app.post<{ Body: Record<string, unknown> }>(`${API}/apply`, { preHandler: limit(authLimiter) }, async (req) => members.apply(req.body ?? {}));
+  app.get(`${API}/org/join-requests`, { preHandler: requireMember }, async (req) => members.joinRequests(req.member!));
+  app.post<{ Params: { id: string } }>(`${API}/org/join-requests/:id/accept`, { preHandler: requireMember }, async (req) => members.acceptJoinRequest(req.member!, req.params.id));
+  app.post<{ Params: { id: string } }>(`${API}/org/join-requests/:id/decline`, { preHandler: requireMember }, async (req) => members.declineJoinRequest(req.member!, req.params.id));
+  app.post<{ Params: { id: string } }>(`${API}/org/join-requests/:id/meeting`, { preHandler: requireMember }, async (req) => members.requestMeeting(req.member!, req.params.id));
 
   // ── members (signed in) ─────────────────────────────────────────────────
   app.get(`${API}/me`, { preHandler: requireMember }, async (req) => members.me(req.member!));
@@ -368,6 +417,11 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.get(`${API}/org/landing`, { preHandler: requireMember }, async () => orgLanding.get());
   app.put<{ Body: Record<string, unknown> }>(`${API}/org/landing`, { preHandler: requireMember }, async (req) =>
     orgLanding.update(req.member!, req.body ?? {}));
+  app.put<{ Body: { data?: string; mime?: string } }>(`${API}/org/logo`, { preHandler: requireMember, bodyLimit: 8 * 1024 * 1024 }, async (req) =>
+    orgLanding.setLogoUpload(req.member!, { data: req.body?.data, mime: req.body?.mime }));
+  app.put<{ Body: { url?: string } }>(`${API}/org/logo/url`, { preHandler: requireMember }, async (req) =>
+    orgLanding.setLogoUrl(req.member!, { url: req.body?.url }));
+  app.delete(`${API}/org/logo`, { preHandler: requireMember }, async (req) => orgLanding.removeLogo(req.member!));
 
   // ── teams & projects ────────────────────────────────────────────────────
   type Id = { Params: { id: string } };

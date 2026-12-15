@@ -7,7 +7,7 @@ import { SvgXml } from 'react-native-svg';
 import QRCode from 'qrcode';
 import type { InviteCreated } from '@coactos/client-core';
 import { useOrg } from '../../../org-context';
-import { IS_WEB, orgParam } from '../../../session';
+import { IS_WEB, browserClient, orgParam } from '../../../session';
 import { getDevice } from '../../../device';
 import { useLoad } from '../../../use-load';
 import { Body, Button, Card, ErrorText, Field, Screen, SectionTitle, shortDid, useTheme } from '../../../ui';
@@ -28,6 +28,7 @@ export default function OrgHome() {
   const agreementsToSign = useLoad((s, tok) => s.api.agreementsToSign(tok), []);
   const upcoming = useLoad((s, tok) => s.api.meetings(tok, { to: new Date(Date.now() + 14 * 86_400_000).toISOString() }).catch(() => ({ occurrences: [] })), []);
   const conversations = useLoad((s, tok) => s.api.conversations(tok).catch(() => ({ conversations: [] })), []);
+  const applications = useLoad((s, tok) => s.api.orgJoinRequests(tok).catch(() => ({ requests: [] })), []);
   const unread = (conversations.data?.conversations ?? []).reduce((n, c) => n + c.unread, 0);
   const [credentials, setCredentials] = useState<{ held: number; revoked: number } | null>(null);
   // Laptop-width browsers already have these sections in the sidebar.
@@ -181,6 +182,22 @@ export default function OrgHome() {
           <Button label={IS_WEB ? 'This browser' : 'Signed-in computers'} kind="secondary" onPress={() => router.push(`${base}/devices` as never)} />
         </>
       )}
+      {me?.can['org.invite'] && (applications.data?.requests.length ?? 0) > 0 ? (
+        <>
+          <SectionTitle>Applications to join</SectionTitle>
+          {applications.data!.requests.map((r) => (
+            <Card key={r.id}>
+              <Text style={{ color: t.fg, fontWeight: '600' }}>{r.requesterName}</Text>
+              {r.meetingRequested ? <Body muted style={{ fontSize: 13 }}>Meeting requested</Body> : null}
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 8 }}>
+                <Button label="Accept" onPress={() => void applications.act((s, tok) => s.api.acceptJoinRequest(tok, r.id))} />
+                <Button label="Request a meeting" kind="secondary" onPress={() => void applications.act((s, tok) => s.api.requestJoinMeeting(tok, r.id))} />
+                <Button label="Decline" kind="ghost" onPress={() => void applications.act((s, tok) => s.api.declineJoinRequest(tok, r.id))} />
+              </View>
+            </Card>
+          ))}
+        </>
+      ) : null}
       {me?.isOrgAdmin ? (
         <>
           <SectionTitle>Organization admin</SectionTitle>
@@ -203,6 +220,21 @@ export default function OrgHome() {
         ) : (
           <Button label="Invite people" onPress={createInvite} busy={busy} />
         )
+      ) : null}
+      {IS_WEB && me?.signedInWith === 'linked-browser' ? (
+        <SectionTitle>This computer</SectionTitle>
+      ) : null}
+      {IS_WEB && me?.signedInWith === 'linked-browser' ? (
+        <Button
+          label="Sign out this computer"
+          kind="link"
+          onPress={() => {
+            void (async () => {
+              try { const c = await browserClient(); await c.unlink(); } catch { /* already gone */ }
+              router.replace('/link' as never);
+            })();
+          }}
+        />
       ) : null}
     </Screen>
   );

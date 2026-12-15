@@ -60,18 +60,30 @@ export class ShellClient {
 
   client(instance: string): InstanceClient { return coactosClient().client(instance); }
 
-  /** What a coactos://setup or coactos://join link refers to, before committing. */
-  async linkPreview(rawLink: string): Promise<{ kind: 'setup' | 'join'; instance: string; orgName: string }> {
+  /** What a coactos://setup, coactos://join or coactos://apply link refers to, before committing. */
+  async linkPreview(rawLink: string): Promise<{ kind: 'setup' | 'join' | 'apply'; instance: string; orgName: string }> {
     const link = parseCoactosLink(rawLink);
     if (link.kind === 'setup') {
       const ch = await this.client(link.instance).setupChallenge(link.token);
       return { kind: 'setup', instance: link.instance, orgName: ch.orgName };
     }
     if (link.kind === 'join') {
-      const info = await this.client(link.instance).inviteInfo(link.token);
+      const info = await this.client(link.instance).joinInfo(link.token);
       return { kind: 'join', instance: link.instance, orgName: info.orgName };
     }
+    if (link.kind === 'apply') {
+      const info = await this.client(link.instance).joinInfo(link.token);
+      if (info.mode !== 'apply') throw new Error('That link does not ask you to apply.');
+      return { kind: 'apply', instance: link.instance, orgName: info.orgName };
+    }
     throw new Error(`A coactos://${link.kind} link is not how you set up or join an organization.`);
+  }
+
+  /** Submit an application to join, signing with the agent's identity. */
+  async applyToJoin(rawLink: string, displayName: string): Promise<{ instance: string; orgName: string; applied: boolean }> {
+    const link = parseCoactosLink(rawLink);
+    if (link.kind !== 'apply') throw new Error('That link does not ask you to apply.');
+    return coactosClient().applyToJoin(link.instance, link.token, displayName);
   }
 
   /** Set up or join an organization, signing with the agent's identity. */

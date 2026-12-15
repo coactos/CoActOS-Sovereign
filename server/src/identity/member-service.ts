@@ -61,6 +61,8 @@ export interface AuthedMember {
 export class MemberService {
   /** Set by the app: a new member joined (e.g. to ask them to sign org-wide agreements). */
   onJoined: (identityUuid: string) => Promise<void> = async () => {};
+  /** Set by the app: an application to join was filed (e.g. to tell organization admins). */
+  onApplied: (identityUuid: string, displayName: string) => Promise<void> = async () => {};
 
   readonly deps: MemberServiceDeps;
 
@@ -153,14 +155,28 @@ export class MemberService {
       // ("I personally know them"), that takes the place of an invite token.
       const vouch = await this.#vouchingMember(body, vta.did);
       let inviteTokenHash: string | null = null;
+      let joinTicketId: string | null = null;
       if (!vouch) {
+        const tokenHash = sha256hex(String(body.token ?? ''));
         const invite = (await client.query(
           `SELECT token_hash FROM app.invites
             WHERE token_hash = $1 AND revoked_at IS NULL AND expires_at > now() AND uses < max_uses
-            FOR UPDATE`, [sha256hex(String(body.token ?? ''))],
+            FOR UPDATE`, [tokenHash],
         )).rows[0];
-        if (!invite) throw new IdentityError('This invitation is not valid (it may have expired or been used).', 404);
-        inviteTokenHash = invite.token_hash as string;
+        if (invite) {
+          inviteTokenHash = invite.token_hash as string;
+        } else {
+          // Open join: a single-use ticket issued by the /join page, only while open joining is on.
+          const ticket = (await client.query(
+            `SELECT id FROM app.join_tickets
+              WHERE token_hash = $1 AND mode = 'join' AND used_at IS NULL AND expires_at > now()
+              FOR UPDATE`, [tokenHash],
+          )).rows[0];
+          if (!ticket) throw new IdentityError('This invitation is not valid (it may have expired or been used).', 404);
+          const allow = (await client.query("SELECT landing_join_button FROM app.instance WHERE id = 1")).rows[0]?.landing_join_button;
+          if (allow !== 'join') throw new IdentityError('This organization does not allow open joining.', 403);
+          joinTicketId = ticket.id as string;
+        }
       }
       await this.#consumeChallenge(client, vta.did, body.nonce);
       const signingPublicKey = vtaKey ? vta.signingPublicKey : verified!.delegation.signingPublicKey;
@@ -181,6 +197,7 @@ export class MemberService {
       await client.query('INSERT INTO app.members (identity_uuid, did, display_name) VALUES ($1, $2, $3)', [identityUuid, vta.did, displayName]);
       if (!vtaKey) await upsertContext(client, identityUuid, verified!);
       if (inviteTokenHash) await client.query('UPDATE app.invites SET uses = uses + 1 WHERE token_hash = $1', [inviteTokenHash]);
+      if (joinTicketId) await client.query('UPDATE app.join_tickets SET used_at = now(), used_by = $2 WHERE id = $1', [joinTicketId, identityUuid]);
       await client.query('COMMIT');
       await this.onJoined(identityUuid).catch(() => {});
       return { orgName: org.org_name, did: vta.did };
@@ -190,6 +207,143 @@ export class MemberService {
     } finally {
       client.release();
     }
+  }
+
+  // ── open joining and applications ─────────────────────────────────────────
+
+  /** Issue a single-use ticket for the /join or /apply page (carried in its QR code). */
+  async startJoinTicket(mode: 'join' | 'apply') {
+    const org = await this.#org();
+    const allow = (await this.deps.db.query('SELECT landing_join_button FROM app.instance WHERE id = 1')).rows[0]?.landing_join_button;
+    if (mode === 'join' && allow !== 'join') throw new IdentityError('This organization does not allow open joining.', 403);
+    if (mode === 'apply' && allow !== 'apply') throw new IdentityError('This organization does not take applications here.', 403);
+    const token = randomBytes(24).toString('base64url');
+    const expiresAt = new Date(Date.now() + 15 * 60_000);
+    await this.deps.db.query('INSERT INTO app.join_tickets (id, mode, token_hash, expires_at) VALUES ($1, $2, $3, $4)',
+      [randomBytes(9).toString('base64url'), mode, sha256hex(token), expiresAt]);
+    return { token, joinUrl: buildCoactosLink({ kind: mode, instance: this.deps.publicUrl, token }), expiresAt, orgName: org.org_name };
+  }
+
+  /** What a scanned join/apply link refers to, before the person commits. */
+  async joinInfo(token: unknown) {
+    const org = await this.#org();
+    const hash = sha256hex(String(token ?? ''));
+    const invite = await this.deps.db.query(
+      'SELECT 1 FROM app.invites WHERE token_hash = $1 AND revoked_at IS NULL AND expires_at > now() AND uses < max_uses', [hash]);
+    if (invite.rowCount) return { orgName: org.org_name, mode: 'invite', domain: this.deps.domain };
+    const ticket = await this.deps.db.query(
+      "SELECT mode FROM app.join_tickets WHERE token_hash = $1 AND used_at IS NULL AND expires_at > now()", [hash]);
+    if (ticket.rowCount) return { orgName: org.org_name, mode: ticket.rows[0].mode, domain: this.deps.domain };
+    throw new IdentityError('This link is not valid (it may have expired or been used).', 404);
+  }
+
+  /** File an application to join (the /apply ceremony): record the person, await an admin's answer. */
+  async apply(body: { token?: unknown; name?: unknown; did?: unknown; rotationLog?: unknown; delegation?: unknown; nonce?: unknown; signature?: unknown; signingKey?: unknown }) {
+    const org = await this.#org();
+    const displayName = cleanName(body.name);
+    const vtaKey = body.signingKey === 'vta';
+    const verified = vtaKey ? null : verifyPresentation(body);
+    const vta = vtaKey ? verifyVta(body.did, body.rotationLog) : verified!.vta;
+    const identityUuid = identityUuidOf(vta.did);
+
+    const client = await this.deps.db.connect();
+    try {
+      await client.query('BEGIN');
+      const ticket = (await client.query(
+        `SELECT id FROM app.join_tickets
+          WHERE token_hash = $1 AND mode = 'apply' AND used_at IS NULL AND expires_at > now() FOR UPDATE`,
+        [sha256hex(String(body.token ?? ''))],
+      )).rows[0];
+      if (!ticket) throw new IdentityError('This application link is not valid (it may have expired or been used).', 404);
+      await this.#consumeChallenge(client, vta.did, body.nonce);
+      const signingPublicKey = vtaKey ? vta.signingPublicKey : verified!.delegation.signingPublicKey;
+      verifyContextSignature(signingPublicKey, signedStatement('apply', this.deps.domain, body.nonce as string, vta.did), body.signature);
+      if ((await client.query('SELECT 1 FROM app.members WHERE identity_uuid = $1', [identityUuid])).rowCount) {
+        throw new IdentityError('You are already a member of this organization.', 409);
+      }
+
+      const id = randomBytes(12).toString('base64url');
+      await client.query(
+        `INSERT INTO app.org_join_requests (id, requester_uuid, requester_did, requester_name, rotation_log, delegation, vta_key, status)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, 'pending')
+         ON CONFLICT (requester_uuid) DO UPDATE SET status = 'pending', meeting_requested = false,
+           requester_did = EXCLUDED.requester_did, requester_name = EXCLUDED.requester_name,
+           rotation_log = EXCLUDED.rotation_log, delegation = EXCLUDED.delegation, vta_key = EXCLUDED.vta_key,
+           created_at = now()`,
+        [id, identityUuid, vta.did, displayName, body.rotationLog ?? [], body.delegation ?? null, vtaKey],
+      );
+      await client.query('UPDATE app.join_tickets SET used_at = now() WHERE id = $1', [ticket.id]);
+      await client.query('COMMIT');
+      await this.onApplied(identityUuid, displayName).catch(() => {});
+      return { applied: true, orgName: org.org_name };
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw err;
+    } finally {
+      client.release();
+    }
+  }
+  /** Pending applications to join, for organization admins. */
+  async joinRequests(m: AuthedMember) {
+    await this.deps.governance.require(m, 'org.invite', null);
+    const rows = await this.deps.db.query(
+      `SELECT id, requester_uuid, requester_did, requester_name, message, status, meeting_requested, created_at, decided_at
+         FROM app.org_join_requests WHERE status = 'pending' ORDER BY created_at`,
+    );
+    return { requests: rows.rows.map((r) => this.#requestShape(r)) };
+  }
+
+  /** Accept an application: register, admit and seat the applicant exactly as an invite would. */
+  async acceptJoinRequest(m: AuthedMember, id: string) {
+    await this.deps.governance.require(m, 'org.invite', null);
+    const r = (await this.deps.db.query("SELECT * FROM app.org_join_requests WHERE id = $1 AND status = 'pending'", [id])).rows[0];
+    if (!r) throw new IdentityError('No such pending application.', 404);
+    const org = await this.#org();
+    const tds = this.deps.trust.ds;
+    const vtaKey = r.vta_key === true;
+    const verified = vtaKey ? null : verifyPresentation({ did: r.requester_did, rotationLog: r.rotation_log, delegation: r.delegation });
+    const vta = vtaKey ? verifyVta(r.requester_did, r.rotation_log) : verified!.vta;
+    const identity = vtaKey
+      ? await registerVta(tds, vta, r.requester_name, this.routingHandle(r.requester_uuid))
+      : await registerIdentity(tds, verified!, r.requester_name, this.routingHandle(r.requester_uuid));
+    const vtn = await identitiesRepo.findByUuid(tds, org.vtn_identity_uuid);
+    if (!vtn) throw new Error('org VTN missing from trust DB');
+    await admitWithCredential(tds, { community: vtn, member: identity, memberDid: r.requester_did, role: 'member', passphrase: this.deps.communityKeySecret });
+    await this.deps.db.query('INSERT INTO app.members (identity_uuid, did, display_name) VALUES ($1, $2, $3) ON CONFLICT (identity_uuid) DO NOTHING', [r.requester_uuid, r.requester_did, r.requester_name]);
+    if (!vtaKey) await upsertContext(this.deps.db, r.requester_uuid, verified!);
+    await this.deps.db.query("UPDATE app.org_join_requests SET status = 'accepted', decided_at = now(), decided_by = $2 WHERE id = $1", [id, m.identityUuid]);
+    await this.onJoined(r.requester_uuid).catch(() => {});
+    return { accepted: true };
+  }
+
+  /** Decline an application. */
+  async declineJoinRequest(m: AuthedMember, id: string) {
+    await this.deps.governance.require(m, 'org.invite', null);
+    const changed = await this.deps.db.query(
+      "UPDATE app.org_join_requests SET status = 'declined', decided_at = now(), decided_by = $2 WHERE id = $1 AND status = 'pending' RETURNING id",
+      [id, m.identityUuid],
+    );
+    if (!changed.rowCount) throw new IdentityError('No such pending application.', 404);
+    return { declined: true };
+  }
+
+  /** Ask the applicant to meet before a decision is made. */
+  async requestMeeting(m: AuthedMember, id: string) {
+    await this.deps.governance.require(m, 'org.invite', null);
+    const changed = await this.deps.db.query(
+      "UPDATE app.org_join_requests SET meeting_requested = true WHERE id = $1 AND status = 'pending' RETURNING id",
+      [id],
+    );
+    if (!changed.rowCount) throw new IdentityError('No such pending application.', 404);
+    return { meetingRequested: true };
+  }
+
+  #requestShape(r: Record<string, any>) {
+    return {
+      id: r.id, requesterDid: r.requester_did, requesterName: r.requester_name,
+      message: r.message ?? '', status: r.status, meetingRequested: Boolean(r.meeting_requested),
+      createdAt: r.created_at instanceof Date ? r.created_at.toISOString() : String(r.created_at ?? ''),
+    };
   }
 
   /**
