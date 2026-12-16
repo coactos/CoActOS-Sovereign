@@ -12,7 +12,7 @@
     "stack:smoke": "node scripts/stack-smoke.mjs",
     "check:version": "node scripts/check-version.mjs",
     "sync:device-version": "node scripts/sync-device-version.mjs",
-    "test": "npm test -w @coactos/app-core && npm test -w @coactos/vta-core && npm run check:portability -w @coactos/vta-core && npm test -w @coactos/client-core && npm test -w @coactos/mobile && npm test -w @coactos/server && npm test -w @coactos/directory"
+    "test": "npm test -w @coactos/app-core && npm test -w @coactos/vta-core && npm run check:portability -w @coactos/vta-core && npm test -w @coactos/client-core && npm test -w @coactos/mobile && npm test -w @coactos/server && npm test -w @coactos/directory && npm test -w @coactos/control"
   },
   "dependencies": {
     "@hpke/chacha20poly1305": "1.8.0",
@@ -35,6 +35,7 @@
     "client-core",
     "server",
     "mobile",
-    "directory"
+    "directory",
+    "control"
   ]
 }
