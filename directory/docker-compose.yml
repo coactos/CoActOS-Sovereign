@@ -1,0 +1,45 @@
+# The public CoActOS instance directory — a single service CoActOS runs in one
+# place (not per-tenant), deployed from git:
+#
+#   cd directory
+#   cp .env.example .env          # set DIRECTORY_DOMAIN
+#   # place the Cloudflare Origin Certificate at directory/certs/<DIRECTORY_DOMAIN>.pem/.key
+#   docker compose up -d --build
+#
+# Instances point at it with COACTOS_DIRECTORY_URL=https://<DIRECTORY_DOMAIN>.
+name: coactos-directory
+
+services:
+  directory:
+    build:
+      context: ..
+      dockerfile: directory/Dockerfile
+    environment:
+      HOST: 0.0.0.0
+      PORT: 8788
+      DIRECTORY_DB: /data/directory.db
+    volumes:
+      - directory-data:/data
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      DIRECTORY_DOMAIN: ${DIRECTORY_DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./certs:/etc/caddy/certs:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - directory
+    restart: unless-stopped
+
+volumes:
+  directory-data:
+  caddy-data:
+  caddy-config:

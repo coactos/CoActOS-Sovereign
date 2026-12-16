@@ -63,6 +63,13 @@ export interface OrgLandingConfig {
   vtnDid: string | null;
 }
 
+/** An org's opt-in state in the public instance directory. */
+export interface OrgDirectoryListing {
+  listed: boolean;
+  listedAt: string | null;
+  directoryUrl: string | null;
+}
+
 export interface Me {
   did: string;
   identityUuid: string;
@@ -707,6 +714,23 @@ export class InstanceClient {
   /** Remove the logo. */
   removeOrgLogo(token: string) {
     return this.#call<OrgLandingConfig>('DELETE', '/api/v1/org/logo', { token });
+  }
+
+  // ── the public instance directory (opt-in org listing) ────────────────────
+
+  /** The org's opt-in state in the public directory. */
+  orgDirectoryListing(token: string) {
+    return this.#call<OrgDirectoryListing>('GET', '/api/v1/org/directory-listing', { token });
+  }
+
+  /** Opt in: publish the org's listing to the public directory. Admins only. */
+  setOrgDirectoryListing(token: string) {
+    return this.#call<OrgDirectoryListing>('POST', '/api/v1/org/directory-listing', { token, body: {} });
+  }
+
+  /** Opt out: withdraw the org's listing. Admins only. */
+  unlistOrgDirectoryListing(token: string) {
+    return this.#call<OrgDirectoryListing>('DELETE', '/api/v1/org/directory-listing', { token });
   }
 
   // ── teams & projects ──────────────────────────────────────────────────

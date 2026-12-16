@@ -18,6 +18,8 @@ deploy/backups/
 # (its README documents the convention) but never the .pem/.key files.
 deploy/certs/*.pem
 deploy/certs/*.key
+directory/certs/*.pem
+directory/certs/*.key
 
 # Local development instance (trust DB and secrets).
 .dev/

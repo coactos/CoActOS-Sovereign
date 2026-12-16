@@ -256,4 +256,6 @@ the listing with the org's credential-issuer (`did:peer:4`) key and pushes it to
 `COACTOS_DIRECTORY_URL` (`POST /api/v1/listings`, `listed: true` → listed,
 `listed: false` → de-listed). The registry verifies every signature against the
 signer's DID — an **index, never an authority** — and serves `GET /api/v1/directory`
-plus a public HTML page. There is **no crawling**: instances push on toggle.
+plus a public HTML page. There is **no crawling**: instances push on toggle. It is
+deployed from git on CoActOS's own host (`directory/docker-compose.yml`), not via
+the image registry.

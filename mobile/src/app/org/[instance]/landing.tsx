@@ -20,6 +20,7 @@ const BUTTONS: Array<[OrgLandingButton, string]> = [
 export default function OrgLanding() {
   const router = useRouter();
   const { data, error, act, session } = useLoad((s, tok) => s.api.orgLanding(tok), []);
+  const dir = useLoad((s, tok) => s.api.orgDirectoryListing(tok), []);
 
   const [description, setDescription] = useState('');
   const [hideName, setHideName] = useState(false);
@@ -143,6 +144,24 @@ export default function OrgLanding() {
               ? 'An “Apply” button opens a built-in /apply page: applicants scan its code and their request goes to the admins, who accept, decline, or ask to meet.'
               : 'No button is shown; use the instructions above to tell people how to join.'}
         </Body>
+      </Card>
+      <SectionTitle>Public directory</SectionTitle>
+      <Card>
+        {!dir.data?.directoryUrl ? (
+          <Body muted style={{ fontSize: 12 }}>No public directory is configured for this instance.</Body>
+        ) : dir.data.listed ? (
+          <Body>This organization is listed in the public directory.</Body>
+        ) : (
+          <Body muted>List this organization so people can find it in the public directory.</Body>
+        )}
+        {dir.error ? <ErrorText error={dir.error} /> : null}
+        {dir.data?.directoryUrl ? (
+          <Button
+            label={dir.data.listed ? 'Withdraw from the directory' : 'List this org publicly'}
+            kind="secondary"
+            onPress={() => void dir.act((s, tok) => (dir.data?.listed ? s.api.unlistOrgDirectoryListing(tok) : s.api.setOrgDirectoryListing(tok)))}
+          />
+        ) : null}
       </Card>
       <Button label="Save" onPress={save} disabled={!seeded} />
     </Screen>

@@ -12,6 +12,22 @@ invent, alter or authoritatively rank listings.
 DIRECTORY_DB=:memory: PORT=8788 npm start -w @coactos/directory
 ```
 
+## Deploy (production — one place CoActOS runs it)
+
+The directory is a single, centrally-operated service (not per-tenant), so it is
+deployed from git on its own host — **not** published to an image registry:
+
+```bash
+cd directory
+cp .env.example .env        # set DIRECTORY_DOMAIN
+# place the Cloudflare Origin Certificate in directory/certs/ (see certs/README.md)
+docker compose up -d --build
+```
+
+Point every instance at it: `COACTOS_DIRECTORY_URL=https://<DIRECTORY_DOMAIN>`.
+The directory keeps its data in the `directory-data` volume (SQLite,
+`/data/directory.db`).
+
 ## API
 
 | Method | Path | Purpose |

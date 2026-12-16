@@ -1,0 +1,9 @@
+# HTTPS for the directory using a Cloudflare Origin Certificate (a plain file
+# mounted read-only from ./certs; no Let's Encrypt). Place it at:
+#   directory/certs/<DIRECTORY_DOMAIN>.pem   and   directory/certs/<DIRECTORY_DOMAIN>.key
+# In Cloudflare set SSL/TLS mode to Full (strict).
+{$DIRECTORY_DOMAIN} {
+	encode zstd gzip
+	tls /etc/caddy/certs/{$DIRECTORY_DOMAIN}.pem /etc/caddy/certs/{$DIRECTORY_DOMAIN}.key
+	reverse_proxy directory:8788
+}
