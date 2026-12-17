@@ -4,6 +4,7 @@
  * `makeProvisioner` / `makeUpgrader` compose them with injected I/O so the real
  * orchestration (see index.ts) and the tests share the same logic.
  */
+import { existsSync, readFileSync } from 'node:fs';
 import type { TenantRow } from './db.js';
 import type { EdgeSyncer, Provisioner, Upgrader } from './types.js';
 
@@ -86,14 +87,20 @@ export interface EdgeSyncerOpts {
   edgeCompose: string;
   workDir: string;
   header?: string;
-  /** A shared cert basename (e.g. a `*.coactos.com` wildcard) instead of per-domain files. */
+  /** A shared cert basename (e.g. `wildcard.coactos.com`) instead of per-domain files. */
   certBase?: string;
+  /** A file whose contents are prepended verbatim (static routes: directory, control). */
+  staticFile?: string;
 }
 
 /** (Re)generate the shared edge Caddyfile from all live tenants and reload Caddy. */
 export function makeEdgeSyncer(io: Pick<ProvisionerIO, 'writeFile' | 'run'>, opts: EdgeSyncerOpts): EdgeSyncer {
   return async (tenants) => {
-    await io.writeFile(opts.edgeCaddyfile, edgeCaddyfile(tenants, opts.header, opts.certBase));
+    const staticText = (opts.staticFile && existsSync(opts.staticFile))
+      ? readFileSync(opts.staticFile, 'utf8').replace(/\n*$/, '') + '\n'
+      : '';
+    const header = staticText + (opts.header ? opts.header + '\n' : '');
+    await io.writeFile(opts.edgeCaddyfile, edgeCaddyfile(tenants, header, opts.certBase));
     await io.run(`docker compose -f "${opts.edgeCompose}" exec -w /etc/caddy edge caddy reload`, opts.workDir);
   };
 }

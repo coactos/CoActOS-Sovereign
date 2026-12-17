@@ -53,6 +53,7 @@ const edgeSync = process.env.CONTROL_EDGE_CADDYFILE
       edgeCompose: process.env.CONTROL_EDGE_COMPOSE ?? '../deploy/edge/docker-compose.yml',
       workDir: process.env.CONTROL_WORK_DIR ?? '..',
       certBase: process.env.CONTROL_EDGE_CERT,
+      staticFile: process.env.CONTROL_EDGE_STATIC,
     })
   : undefined;
 

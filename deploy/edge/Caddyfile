@@ -1,14 +1,11 @@
-# Shared edge: one block per CoActOS instance. Each Host routes to that
-# instance's app loopback port (APP_PORT in its own deploy/.env), reached here
-# as host.docker.internal (instances bind 127.0.0.1 on the host). HTTPS uses a
-# Cloudflare Origin Certificate mounted from ../certs (no Let's Encrypt, so no
-# rate-limit risk).
-#
-#   tenant-a.coactos.com {
-#       encode zstd gzip
-#       tls /etc/caddy/certs/tenant-a.coactos.com.pem /etc/caddy/certs/tenant-a.coactos.com.key
-#       reverse_proxy host.docker.internal:3001
-#   }
-#
-# Add one block per tenant, matching that tenant's APP_PORT, then reload:
-#   docker compose exec -w /etc/caddy edge caddy reload
+directory.coactos.com {
+	encode zstd gzip
+	tls /etc/caddy/certs/wildcard.coactos.com.pem /etc/caddy/certs/wildcard.coactos.com.key
+	reverse_proxy host.docker.internal:8788
+}
+
+control.coactos.com {
+	encode zstd gzip
+	tls /etc/caddy/certs/wildcard.coactos.com.pem /etc/caddy/certs/wildcard.coactos.com.key
+	reverse_proxy host.docker.internal:8789
+}

@@ -18,8 +18,14 @@ echo "→ base tools (curl first, needed by the Docker installer)"
 apt-get update -y
 apt-get install -y ca-certificates curl git age rclone
 
-echo "→ Docker Engine + Compose v2 (official repo)"
-curl -fsSL https://get.docker.com | sh
+echo "→ Docker Engine + Compose v2 (official repo, deterministic)"
+rm -f /etc/apt/sources.list.d/docker*.list
+install -m 0755 -d /etc/apt/keyrings
+curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+chmod a+r /etc/apt/keyrings/docker.asc
+echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo "$VERSION_CODENAME") stable" > /etc/apt/sources.list.d/docker.list
+apt-get update -y
+apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
 
 echo "→ Node 24 (control plane only; directory/instances build inside Docker)"
 if ! command -v node >/dev/null 2>&1; then
