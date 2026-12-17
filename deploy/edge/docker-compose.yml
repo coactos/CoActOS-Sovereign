@@ -1,18 +1,16 @@
 # Shared edge for multiple CoActOS instances on one host.
-# Each public domain routes (by Host) to one instance's app loopback port.
+# Each public domain routes (by Host) to one backend's loopback port.
 # Run from this directory:  docker compose up -d
 name: coactos-edge
 
 services:
   edge:
     image: caddy:2
-    ports:
-      - "80:80"
-      - "443:443"
-      - "443:443/udp"
-    # Reach instances bound to host loopback ports (127.0.0.1:<APP_PORT>).
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
+    # Host networking: Caddy binds 80/443 directly (no Docker NAT) and reaches
+    # loopback-bound backends via 127.0.0.1 — the directory (127.0.0.1:8788),
+    # the control plane (127.0.0.1:8789), and tenant apps (127.0.0.1:<APP_PORT>).
+    # This keeps every high port loopback-only; only 80 and 443 are exposed.
+    network_mode: host
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - ../certs:/etc/caddy/certs:ro

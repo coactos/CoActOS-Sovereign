@@ -1,11 +1,11 @@
 directory.coactos.com {
 	encode zstd gzip
 	tls /etc/caddy/certs/wildcard.coactos.com.pem /etc/caddy/certs/wildcard.coactos.com.key
-	reverse_proxy host.docker.internal:8788
+	reverse_proxy 127.0.0.1:8788
 }
 
 control.coactos.com {
 	encode zstd gzip
 	tls /etc/caddy/certs/wildcard.coactos.com.pem /etc/caddy/certs/wildcard.coactos.com.key
-	reverse_proxy host.docker.internal:8789
+	reverse_proxy 127.0.0.1:8789
 }

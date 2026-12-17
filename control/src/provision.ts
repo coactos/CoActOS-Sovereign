@@ -28,7 +28,7 @@ export function caddyHostBlock(t: Pick<TenantRow, 'domain' | 'port'>, certBase?:
     `${t.domain} {`,
     '\tencode zstd gzip',
     `\ttls /etc/caddy/certs/${cert}.pem /etc/caddy/certs/${cert}.key`,
-    `\treverse_proxy host.docker.internal:${t.port}`,
+    `\treverse_proxy 127.0.0.1:${t.port}`,
     '}',
     '',
   ].join('\n');

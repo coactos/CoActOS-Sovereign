@@ -22,7 +22,7 @@ test('tenantEnvContent has every compose-consumed value', () => {
 test('caddy block and the full edge file', () => {
   const block = caddyHostBlock(tenant);
   assert.match(block, /acme\.coactos\.com \{/);
-  assert.match(block, /reverse_proxy host\.docker\.internal:3001/);
+  assert.match(block, /reverse_proxy 127\.0\.0\.1:3001/);
   const file = edgeCaddyfile([tenant], '# header');
   assert.ok(file.startsWith('# header\n'));
   assert.match(file, /acme\.coactos\.com \{/);
@@ -87,5 +87,5 @@ test('makeUpgrader rewrites the env then pulls up', async () => {
 test('edge blocks can use a shared wildcard cert', () => {
   const block = caddyHostBlock(tenant, '*.coactos.com');
   assert.match(block, /tls \/etc\/caddy\/certs\/\*\.coactos\.com\.pem/);
-  assert.match(block, /reverse_proxy host\.docker\.internal:3001/);
+  assert.match(block, /reverse_proxy 127\.0\.0\.1:3001/);
 });
