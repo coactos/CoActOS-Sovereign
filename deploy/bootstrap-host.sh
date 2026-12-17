@@ -14,9 +14,12 @@ set -eu
 REPO_DIR="${COACTOS_HOME:-/opt/coactos}"
 REPO_URL="${COACTOS_REPO:-https://github.com/coactos/CoActOS-Sovereign.git}"
 
-echo "→ system packages"
+echo "→ base tools (curl first, needed by the Docker installer)"
 apt-get update -y
-apt-get install -y ca-certificates curl git age rclone docker.io docker-compose-plugin
+apt-get install -y ca-certificates curl git age rclone
+
+echo "→ Docker Engine + Compose v2 (official repo)"
+curl -fsSL https://get.docker.com | sh
 
 echo "→ Node 24 (control plane only; directory/instances build inside Docker)"
 if ! command -v node >/dev/null 2>&1; then
