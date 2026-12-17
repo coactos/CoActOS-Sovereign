@@ -30,3 +30,46 @@ export function renderDashboard(tenants: DashboardRow[]): string {
 <style>body{font-family:system-ui,sans-serif;max-width:64rem;margin:2rem auto;padding:0 1rem;line-height:1.5}table{border-collapse:collapse;width:100%;font-size:.9rem}td,th{border-bottom:1px solid #e3e3e3;padding:.4rem .5rem;text-align:left;vertical-align:top}</style></head>
 <body><h1>CoActOS hosting</h1><table><thead><tr><th>Domain</th><th>Status</th><th>Port</th><th>Version</th><th>Org</th><th>Owner</th><th>Identity</th><th>Usage</th></tr></thead><tbody>${rows}</tbody></table></body></html>`;
 }
+export function renderLanding(): string {
+  return `<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Sovereign CoActOS</title>
+<style>body{font-family:system-ui,sans-serif;max-width:40rem;margin:3rem auto;padding:0 1rem;line-height:1.6}h1{font-size:1.6rem}.cta{display:inline-block;margin-top:1rem;padding:.7rem 1.1rem;background:#06c;color:#fff;text-decoration:none;border-radius:6px}</style></head>
+<body><h1>Sovereign CoActOS</h1>
+<p>Self-hosted governance, decisions, teams and agreements on your own <code>.coactos.com</code> domain &mdash; with verifiable digital identity. Your organization&rsquo;s data stays yours.</p>
+<p><a class="cta" href="/launch">Launch your organization</a></p></body></html>`;
+}
+
+export function renderWizard(): string {
+  return `<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Launch your organization</title>
+<style>body{font-family:system-ui,sans-serif;max-width:32rem;margin:3rem auto;padding:0 1rem;line-height:1.6}label{display:block;margin-top:1rem;font-weight:600}input{width:100%;padding:.5rem;margin-top:.3rem;box-sizing:border-box}button{margin-top:1rem;padding:.6rem 1rem}#result{margin-top:1rem}</style></head>
+<body><h1>Launch your organization</h1>
+<p>Choose a name and a <code>.coactos.com</code> address. Verify an email address, then claim the instance with the CoActOS app.</p>
+<form id="f">
+<label>Organization name<input name="orgName" required /></label>
+<label>Your email<input name="email" type="email" required /></label>
+<label>Address (optional)<input name="subdomain" placeholder="acme" /></label>
+<button type="submit">Request access</button>
+</form>
+<div id="result"></div>
+<script>
+document.getElementById('f').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const r = document.getElementById('result');
+  const fd = new FormData(e.target);
+  const body = { orgName: fd.get('orgName'), email: fd.get('email'), subdomain: fd.get('subdomain') };
+  const res = await fetch('/api/v1/signups', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const j = await res.json().catch(() => ({}));
+  r.textContent = '';
+  if (!res.ok) { r.textContent = j.error || ('Error ' + res.status); return; }
+  r.appendChild(document.createTextNode('Check your email, or use this link: '));
+  const a = document.createElement('a'); a.href = j.verifyUrl; a.textContent = 'verify now';
+  r.appendChild(a);
+});
+</script></body></html>`;
+}
+
+export function renderVerified(): string {
+  return `<!doctype html><html><head><meta charset="utf-8"><title>Email verified</title></head>
+<body style="font-family:system-ui,sans-serif;max-width:32rem;margin:3rem auto;padding:0 1rem"><h1>Email verified</h1><p>Thanks &mdash; you&rsquo;re in the queue. We&rsquo;ll provision your organization and contact you when it&rsquo;s ready to claim.</p></body></html>`;
+}

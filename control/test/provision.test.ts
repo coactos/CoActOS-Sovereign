@@ -83,3 +83,9 @@ test('makeUpgrader rewrites the env then pulls up', async () => {
   assert.equal(calls[0], 'write:/opt/coactos/instances/acme.coactos.com/.env');
   assert.match(calls[1], /pull && docker compose -p "coactos-acme"/);
 });
+
+test('edge blocks can use a shared wildcard cert', () => {
+  const block = caddyHostBlock(tenant, '*.coactos.com');
+  assert.match(block, /tls \/etc\/caddy\/certs\/\*\.coactos\.com\.pem/);
+  assert.match(block, /reverse_proxy host\.docker\.internal:3001/);
+});

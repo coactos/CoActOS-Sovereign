@@ -21,11 +21,12 @@ export function tenantEnvContent(t: Pick<TenantRow, 'domain' | 'project' | 'port
 }
 
 /** One edge-Caddy `Host` block routing a domain to its instance's loopback port. */
-export function caddyHostBlock(t: Pick<TenantRow, 'domain' | 'port'>): string {
+export function caddyHostBlock(t: Pick<TenantRow, 'domain' | 'port'>, certBase?: string): string {
+  const cert = certBase ?? t.domain;
   return [
     `${t.domain} {`,
     '\tencode zstd gzip',
-    `\ttls /etc/caddy/certs/${t.domain}.pem /etc/caddy/certs/${t.domain}.key`,
+    `\ttls /etc/caddy/certs/${cert}.pem /etc/caddy/certs/${cert}.key`,
     `\treverse_proxy host.docker.internal:${t.port}`,
     '}',
     '',
@@ -33,8 +34,8 @@ export function caddyHostBlock(t: Pick<TenantRow, 'domain' | 'port'>): string {
 }
 
 /** The full edge Caddyfile rendered from all tenants (idempotent, no appending). */
-export function edgeCaddyfile(tenants: Array<Pick<TenantRow, 'domain' | 'port'>>, header = ''): string {
-  return (header ? header + '\n' : '') + tenants.map(caddyHostBlock).join('');
+export function edgeCaddyfile(tenants: Array<Pick<TenantRow, 'domain' | 'port'>>, header = '', certBase?: string): string {
+  return (header ? header + '\n' : '') + tenants.map((t) => caddyHostBlock(t, certBase)).join('');
 }
 
 /** The `coactos://setup` link the founding admin scans on their device. */
@@ -85,12 +86,14 @@ export interface EdgeSyncerOpts {
   edgeCompose: string;
   workDir: string;
   header?: string;
+  /** A shared cert basename (e.g. a `*.coactos.com` wildcard) instead of per-domain files. */
+  certBase?: string;
 }
 
 /** (Re)generate the shared edge Caddyfile from all live tenants and reload Caddy. */
 export function makeEdgeSyncer(io: Pick<ProvisionerIO, 'writeFile' | 'run'>, opts: EdgeSyncerOpts): EdgeSyncer {
   return async (tenants) => {
-    await io.writeFile(opts.edgeCaddyfile, edgeCaddyfile(tenants, opts.header));
+    await io.writeFile(opts.edgeCaddyfile, edgeCaddyfile(tenants, opts.header, opts.certBase));
     await io.run(`docker compose -f "${opts.edgeCompose}" exec -w /etc/caddy edge caddy reload`, opts.workDir);
   };
 }

@@ -52,6 +52,7 @@ const edgeSync = process.env.CONTROL_EDGE_CADDYFILE
       edgeCaddyfile: process.env.CONTROL_EDGE_CADDYFILE,
       edgeCompose: process.env.CONTROL_EDGE_COMPOSE ?? '../deploy/edge/docker-compose.yml',
       workDir: process.env.CONTROL_WORK_DIR ?? '..',
+      certBase: process.env.CONTROL_EDGE_CERT,
     })
   : undefined;
 
@@ -64,7 +65,7 @@ const upgrader = process.env.CONTROL_INSTANCES_DIR
   : undefined;
 
 const db = openDb(dbPath);
-const app = buildApp(db, { provisioner, edgeSync, upgrader, currentVersion: process.env.CONTROL_CURRENT_VERSION, pushToken: process.env.CONTROL_PUSH_TOKEN, adminToken: process.env.CONTROL_ADMIN_TOKEN ?? undefined });
+const app = buildApp(db, { provisioner, edgeSync, upgrader, currentVersion: process.env.CONTROL_CURRENT_VERSION, publicUrl: process.env.CONTROL_PUBLIC_URL, pushToken: process.env.CONTROL_PUSH_TOKEN, adminToken: process.env.CONTROL_ADMIN_TOKEN ?? undefined });
 
 const shutdown = (signal: string) => {
   console.log(`[control] ${signal}: shutting down`);

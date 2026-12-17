@@ -207,12 +207,15 @@ layer + business concerns. Steps, in order:
 4. **Security separation:** one public surface (the edge), per-tenant loopback +
    volumes, per-instance secrets; keep each `app` non-privileged and
    CPU/memory-capped so a compromised tenant's blast radius is its own volume.
-5. **Billing/metering:** the AI assistant already meters use per instance
-   (`/api/v1/ai/usage`); extend to instance-level metering and map tenants → plan.
-6. **Control plane (the real new code):** a provisioning API/service doing steps
-   1–2 — a tenant registry (domain, port, project, owner, plan, status) and a small
-   worker that runs the Compose ops. **This does not yet exist** in the repo and is
-   the main engineering lift for offering hosting.
+5. **Billing/metering:** each instance already pushes a **usage digest**
+   (`POST /api/v1/tenant-usage`: `memberCount`, `adminCount`, …) to the control
+   plane, which stores it per tenant. Extend the digest (AI usage, storage) and map
+   tenants → plan when pricing is decided.
+6. **Control plane (implemented):** the standalone `control/` service — a tenant
+   registry, provisioning (`provisionTenant` → `docker compose up`), lifecycle
+   (suspend/resume/delete), rolling upgrades (auto + per-tenant pin), edge-Caddy
+   regeneration, a self-service signup/verify/approve flow, a usage-digest ingest
+   for metering, and an admin dashboard. See §8.
 7. **Licensing:** CoActOS is `AGPL-3.0-only OR LicenseRef-CoActOS-Commercial`
    (`LICENSE`, `COMMERCIAL-LICENSE.md`). Selling a hosted service requires the
    **commercial** track. When the future **utility-server hub** ships, note it is
@@ -235,18 +238,20 @@ multi-tenant operating model that both paths share; it does not replace that pla
    (`client-core/src/version.ts`); the device app, image and git tag all follow it.
 2. **Registry** — **GHCR**, **private** with a read-only token on servers; image
    `ghcr.io/coactos/coactos-instance`.
-3. **Port allocation** — per-tenant `APP_PORT` (3001…N) from the instance's `.env`;
-   the hosting control plane (future) will allocate it.
+3. **Port allocation** — per-tenant `APP_PORT` (3001…N), allocated by the control
+   plane (`alloc.ts`) and written to the tenant `.env`.
 4. **Edge proxy** — **Caddy** (`deploy/edge/`), Cloudflare origin certs, no Let's
    Encrypt.
 5. **Repo layout** — a single compose file driven by `COMPOSE_PROJECT_NAME` /
    `APP_PORT`.
-6. **Backup policy** — per-project `./backup.sh` (project-scoped); the operator
-   schedules it with `age` encryption + retention (still to be wired).
+6. **Backup policy** — per-project `./backup.sh`; `./offsite-backup.sh` tar+gzip →
+   `age`-encrypt → Cloudflare R2 (private key off-host) with retention, and
+   `./offsite-restore.sh` to restore.
 
-Still open (tracked separately, not here): the **hosting control plane**
-(provisioning, tenant registry, metering/billing). The **instance directory**
-(`directory/`) is now implemented — see §7.
+Still open (tracked separately): **pricing/monetization** (metering is in place —
+see §5 step 5) and a real email provider for signup verification (the `mailer` is
+injectable in `control/`). The **instance directory** (`directory/`) and the
+**hosting control plane** (`control/`) are implemented — see §7 and §8.
 
 ## 7. Public instance directory (implemented)
 
@@ -259,3 +264,15 @@ signer's DID — an **index, never an authority** — and serves `GET /api/v1/di
 plus a public HTML page. There is **no crawling**: instances push on toggle. It is
 deployed from git on CoActOS's own host (`directory/docker-compose.yml`), not via
 the image registry.
+
+## 8. Hosting control plane (implemented)
+
+The `control/` service (standalone Fastify + SQLite, like `directory/`) owns the
+tenant registry and the hosted-service operations from §5: `provisionTenant`
+(allocates port/project, writes `instances/<tenant>/.env`, `docker compose -p
+<tenant> up -d init app`, regenerates the edge Caddyfile), a self-service
+**signup → email-verify → operator-approve** flow (`/api/v1/signups…`), lifecycle
+(suspend/resume/delete), **upgrades with per-tenant pin**, a **usage-digest**
+ingest for billing (`POST /api/v1/tenant-usage`), and an HTML **admin dashboard**
+at `/admin` (landing `/` and wizard `/launch` are public). Instances report in via
+`COACTOS_CONTROL_URL` + `COACTOS_CONTROL_TOKEN`. See `control/README.md`.

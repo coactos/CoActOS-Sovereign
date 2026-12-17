@@ -1,9 +1,9 @@
 /** CoActOS-Sovereign hosting control plane: tenant registry + wizard/dashboard/billing API. Holds no identity. */
 import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
-import { timingSafeEqual } from 'node:crypto';
-import { TENANT_COLUMNS, type ControlDb, type TenantRow, type TenantStatus } from './db.js';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { SIGNUP_COLUMNS, TENANT_COLUMNS, type ControlDb, type SignupRow, type TenantRow, type TenantStatus } from './db.js';
 import { domainFor, nextPort, projectFor, slugify, validateSlug } from './alloc.js';
-import { renderDashboard } from './render.js';
+import { renderDashboard, renderLanding, renderVerified, renderWizard } from './render.js';
 import { CtlError, toView, type ControlOpts, type Provisioner, type Upgrader } from './types.js';
 
 export function buildApp(db: ControlDb, opts: ControlOpts = {}): FastifyInstance {
@@ -13,6 +13,9 @@ export function buildApp(db: ControlDb, opts: ControlOpts = {}): FastifyInstance
   const secret = opts.adminToken ?? process.env.CONTROL_ADMIN_TOKEN ?? '';
   const currentVersion = opts.currentVersion ?? process.env.CONTROL_CURRENT_VERSION ?? '1.0.0';
   const upgrader: Upgrader = opts.upgrader ?? (async () => {});
+  const mailer = opts.mailer ?? (async () => {});
+  const publicBaseUrl = (opts.publicUrl ?? process.env.CONTROL_PUBLIC_URL ?? 'http://localhost:8789').replace(/\/+$/, '');
+  const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
 
   const get = (domain: string): TenantRow | undefined =>
     db.raw.prepare(`SELECT ${TENANT_COLUMNS} FROM tenants WHERE domain = ?`).get(domain) as unknown as TenantRow | undefined;
@@ -48,25 +51,27 @@ export function buildApp(db: ControlDb, opts: ControlOpts = {}): FastifyInstance
 
   app.get('/healthz', { logLevel: 'warn' }, async () => ({ ok: true, control: true }));
 
+  const provisionTenant = async (orgName: string, email: string, subdomain?: string) => {
+    const slug = (subdomain && subdomain.trim()) ? slugify(subdomain) : slugify(orgName);
+    const err = validateSlug(slug);
+    if (err) throw new CtlError(400, err);
+    const domain = domainFor(slug, base);
+    if (get(domain)) throw new CtlError(409, 'That subdomain is already taken.');
+    const taken = new Set((db.raw.prepare('SELECT port FROM tenants').all() as unknown as Array<{ port: number }>).map((r) => r.port));
+    db.raw.prepare('INSERT INTO tenants (domain, project, port, org_name, owner_email, status, version) VALUES (?, ?, ?, ?, ?, \'provisioning\', ?)')
+      .run(domain, projectFor(slug), nextPort(taken), orgName, email, currentVersion);
+    const result = await provisioner(get(domain)!);
+    db.raw.prepare("UPDATE tenants SET status = 'pending_claim' WHERE domain = ?").run(domain);
+    await syncEdgeNow();
+    return { ...toView(get(domain)!), setupUrl: result.setupUrl ?? null };
+  };
+
   app.post<{ Body: Record<string, unknown> }>('/api/v1/tenants', { preHandler: guard }, async (req) => {
     const orgName = typeof req.body?.orgName === 'string' ? req.body.orgName.trim() : '';
     const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
     if (!orgName) throw new CtlError(400, 'orgName is required');
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new CtlError(400, 'A valid email is required');
-    const slug = (typeof req.body?.subdomain === 'string' && req.body.subdomain.trim()) ? slugify(req.body.subdomain) : slugify(orgName);
-    const err = validateSlug(slug);
-    if (err) throw new CtlError(400, err);
-    const domain = domainFor(slug, base);
-    if (get(domain)) throw new CtlError(409, 'That subdomain is already taken.');
-
-    const taken = new Set((db.raw.prepare('SELECT port FROM tenants').all() as unknown as Array<{ port: number }>).map((r) => r.port));
-    db.raw.prepare('INSERT INTO tenants (domain, project, port, org_name, owner_email, status, version) VALUES (?, ?, ?, ?, ?, \'provisioning\', ?)')
-      .run(domain, projectFor(slug), nextPort(taken), orgName, email, currentVersion);
-
-    const result = await provisioner(get(domain)!);
-    db.raw.prepare("UPDATE tenants SET status = 'pending_claim' WHERE domain = ?").run(domain);
-    await syncEdgeNow();
-    return { ...toView(get(domain)!), setupUrl: result.setupUrl ?? null };
+    return provisionTenant(orgName, email, typeof req.body?.subdomain === 'string' ? req.body.subdomain : undefined);
   });
 
   app.get('/api/v1/tenants', { preHandler: guard }, async () => ({ tenants: all().map(toView) }));
@@ -144,7 +149,76 @@ export function buildApp(db: ControlDb, opts: ControlOpts = {}): FastifyInstance
 
   app.post('/api/v1/edge/sync', { preHandler: guard }, async () => { await syncEdgeNow(); return { ok: true }; });
 
-  app.get('/', { preHandler: guard }, async (_req, reply) => {
+  const signupHits = new Map<string, number[]>();
+  const allowSignup = (ip: string): boolean => {
+    const now = Date.now();
+    const window = (signupHits.get(ip) ?? []).filter((t) => now - t < 3_600_000);
+    if (window.length >= 5) return false;
+    window.push(now);
+    signupHits.set(ip, window);
+    return true;
+  };
+  const signupById = (id: string) => db.raw.prepare(`SELECT ${SIGNUP_COLUMNS} FROM signups WHERE id = ?`).get(id) as unknown as SignupRow | undefined;
+  const pendingSignups = () => db.raw.prepare(`SELECT ${SIGNUP_COLUMNS} FROM signups WHERE status = 'pending' ORDER BY requested_at`).all() as unknown as SignupRow[];
+
+  app.post<{ Body: Record<string, unknown> }>('/api/v1/signups', async (req, reply) => {
+    if (!allowSignup(req.ip)) return reply.status(429).send({ error: 'Too many requests. Try again later.' });
+    const orgName = typeof req.body?.orgName === 'string' ? req.body.orgName.trim() : '';
+    const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+    if (!orgName) throw new CtlError(400, 'orgName is required');
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new CtlError(400, 'A valid email is required');
+    const slug = (typeof req.body?.subdomain === 'string' && req.body.subdomain.trim()) ? slugify(req.body.subdomain) : slugify(orgName);
+    const verr = validateSlug(slug);
+    if (verr) throw new CtlError(400, verr);
+    if (get(domainFor(slug, base))) throw new CtlError(409, 'That subdomain is already taken.');
+    if (db.raw.prepare("SELECT 1 FROM signups WHERE slug = ? AND status != 'rejected'").get(slug)) throw new CtlError(409, 'That subdomain is already requested.');
+
+    const token = randomBytes(24).toString('base64url');
+    const id = randomBytes(12).toString('base64url');
+    db.raw.prepare('INSERT INTO signups (id, org_name, slug, email, verify_token_hash) VALUES (?, ?, ?, ?, ?)')
+      .run(id, orgName, slug, email, sha256(token));
+    const verifyUrl = `${publicBaseUrl}/api/v1/signups/verify?token=${token}`;
+    void mailer(email, verifyUrl).catch(() => {});
+    return { id, verifyUrl };
+  });
+
+  app.get<{ Querystring: { token?: string } }>('/api/v1/signups/verify', async (req, reply) => {
+    const hash = sha256(String(req.query.token ?? ''));
+    const r = db.raw.prepare('UPDATE signups SET email_verified = 1 WHERE verify_token_hash = ? AND email_verified = 0').run(hash);
+    if (r.changes === 0) return reply.status(404).send({ error: 'Unknown or already-verified token.' });
+    return reply.type('text/html').send(renderVerified());
+  });
+
+  app.get('/api/v1/signups', { preHandler: guard }, async () => ({
+    signups: pendingSignups().map((s) => ({ id: s.id, orgName: s.org_name, slug: s.slug, email: s.email, emailVerified: s.email_verified === 1, requestedAt: s.requested_at })),
+  }));
+
+  app.post<{ Params: { id: string } }>('/api/v1/signups/:id/approve', { preHandler: guard }, async (req) => {
+    const s = signupById(req.params.id);
+    if (!s || s.status !== 'pending') throw new CtlError(404, 'No pending request with that id.');
+    if (s.email_verified !== 1) throw new CtlError(409, 'Email not verified yet.');
+    const result = await provisionTenant(s.org_name, s.email, s.slug);
+    db.raw.prepare("UPDATE signups SET status = 'approved', tenant_domain = ?, decided_at = unixepoch() WHERE id = ?").run(result.domain, s.id);
+    return { approved: true, domain: result.domain, setupUrl: result.setupUrl ?? null };
+  });
+
+  app.post<{ Params: { id: string } }>('/api/v1/signups/:id/reject', { preHandler: guard }, async (req) => {
+    const r = db.raw.prepare("UPDATE signups SET status = 'rejected', decided_at = unixepoch() WHERE id = ? AND status = 'pending'").run(req.params.id);
+    if (r.changes === 0) throw new CtlError(404, 'No pending request with that id.');
+    return { rejected: true };
+  });
+
+  app.get('/', async (_req, reply) => {
+    reply.type('text/html').header('cache-control', 'no-cache');
+    return renderLanding();
+  });
+
+  app.get('/launch', async (_req, reply) => {
+    reply.type('text/html').header('cache-control', 'no-cache');
+    return renderWizard();
+  });
+
+  app.get('/admin', { preHandler: guard }, async (_req, reply) => {
     reply.type('text/html').header('cache-control', 'no-cache');
     return renderDashboard(all().map(toView));
   });

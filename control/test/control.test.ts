@@ -140,3 +140,40 @@ test('a scoped push token gates claimed/usage only', async () => {
   await app.close();
   db.close();
 });
+
+test('signup request → verify → approve provisions a tenant', async () => {
+  const db = openDb(':memory:');
+  const app = buildApp(db, {
+    adminToken: 'admin-token',
+    publicUrl: 'https://control.coactos.com',
+    provisioner: async (t) => ({ domain: t.domain, setupUrl: `coactos://setup?instance=${t.domain}` }),
+  });
+  const adminAuth = { authorization: 'Bearer admin-token' };
+
+  // Public pages reachable without auth; the admin dashboard is guarded.
+  assert.equal((await app.inject({ method: 'GET', url: '/' })).statusCode, 200);
+  assert.equal((await app.inject({ method: 'GET', url: '/launch' })).statusCode, 200);
+  assert.equal((await app.inject({ method: 'GET', url: '/admin' })).statusCode, 401);
+
+  // Public signup (no auth) → returns a verification link.
+  const s = (await app.inject({ method: 'POST', url: '/api/v1/signups', payload: { orgName: 'Delta', email: 'd@delta.dev' } })).json() as { id: string; verifyUrl: string };
+  assert.ok(s.verifyUrl.startsWith('https://control.coactos.com/api/v1/signups/verify?token='));
+
+  assert.equal(((await app.inject({ method: 'GET', url: '/api/v1/signups', headers: adminAuth })).json() as { signups: unknown[] }).signups.length, 1);
+
+  // Approving before verifying is refused.
+  assert.equal((await app.inject({ method: 'POST', url: `/api/v1/signups/${s.id}/approve`, headers: adminAuth })).statusCode, 409);
+
+  // Verify via the link.
+  const token = s.verifyUrl.split('token=')[1];
+  assert.equal((await app.inject({ method: 'GET', url: `/api/v1/signups/verify?token=${token}` })).statusCode, 200);
+
+  // Approve provisions the tenant and returns the claim link.
+  const approved = (await app.inject({ method: 'POST', url: `/api/v1/signups/${s.id}/approve`, headers: adminAuth })).json() as { approved: boolean; domain: string; setupUrl: string | null };
+  assert.equal(approved.approved, true);
+  assert.equal(approved.domain, 'delta.coactos.com');
+  assert.equal(approved.setupUrl, 'coactos://setup?instance=delta.coactos.com');
+
+  await app.close();
+  db.close();
+});

@@ -41,5 +41,9 @@ export interface ControlOpts {
   currentVersion?: string;
   /** Scoped token for instance pushes (claimed/usage). Falls back to adminToken. */
   pushToken?: string;
+  /** Sends the email-verification link to a signup (absent = dev no-op). */
+  mailer?: (email: string, verifyUrl: string) => Promise<void>;
+  /** Public base URL for building verification links (e.g. https://sovereign.coactos.com). */
+  publicUrl?: string;
   adminToken?: string;
 }
