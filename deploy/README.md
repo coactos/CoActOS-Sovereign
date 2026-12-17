@@ -84,6 +84,34 @@ before overwriting anything):
 ./restore.sh ./backups/<stamp>
 ```
 
+### Offsite (encrypted) backups
+
+`./offsite-backup.sh` tar+gzips a per-tenant backup, encrypts it with `age` to a
+public key, uploads the ciphertext to **Cloudflare R2** (via `rclone`), then wipes
+the plaintext and prunes to the newest N. The `age` **private key stays off the
+host**, so R2 — and anyone else — holds only unreadable ciphertext.
+
+```bash
+# once: create an age keypair; publish the public key, keep the private key off-host
+age-keygen -o /safe/place/coactos-backup.key.txt        # prints the public key
+
+# once: rclone remote for R2 (S3-compatible)
+rclone config create coactos-r2 s3 provider=Cloudflare \
+  access_key_id=… secret_access_key=… \
+  endpoint=https://<account-id>.r2.cloudflarestorage.com
+
+# per instance, daily (cron)
+AGE_RECIPIENT=age1… RCLONE_REMOTE=coactos-r2 \
+  COMPOSE_PROJECT_NAME=coactos-<tenant> ./offsite-backup.sh
+
+# restore (the private key at the path below)
+AGE_IDENTITY=/safe/place/coactos-backup.key.txt RCLONE_REMOTE=coactos-r2 \
+  COMPOSE_PROJECT_NAME=coactos-<tenant> ./offsite-restore.sh <stamp>
+```
+
+Env: `AGE_RECIPIENT`, `RCLONE_REMOTE`, `RCLONE_PREFIX` (default `backups/<project>`),
+`KEEP` (default 7). The host needs `age` and `rclone` installed.
+
 People's own identities (VTAs), private keys and relationship credentials live
 on their phones, never on the instance: a backup cannot restore them, and
 losing the instance does not lose them. Each person keeps their own recovery

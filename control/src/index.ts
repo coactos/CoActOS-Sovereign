@@ -1,13 +1,70 @@
 /** Standalone control-plane entry point. */
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { dirname } from 'node:path';
 import { openDb } from './db.js';
 import { buildApp } from './app.js';
+import { makeEdgeSyncer, makeProvisioner, makeUpgrader, type ProvisionerIO } from './provision.js';
+
+const execP = promisify(execFile);
+
+const realIo: ProvisionerIO = {
+  async writeFile(path, content) {
+    await mkdir(dirname(path), { recursive: true });
+    await writeFile(path, content);
+  },
+  async run(cmd, cwd) {
+    const { stdout } = await execP('sh', ['-c', cmd], { cwd });
+    return stdout;
+  },
+  async readSetupCode(project) {
+    const { stdout } = await execP('docker', ['compose', '-p', project, 'exec', '-T', 'app', 'cat', '/secrets/setup_code']);
+    return stdout.trim();
+  },
+  async fetchSetup(domain, setupCode, orgName) {
+    const res = await fetch(`https://${domain}/setup/start`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ setupCode, orgName }),
+    });
+    if (!res.ok) throw new Error(`setup/start failed: ${res.status}`);
+    return ((await res.json()) as { enrollUrl: string }).enrollUrl;
+  },
+};
 
 const host = process.env.HOST ?? '127.0.0.1';
 const port = Number(process.env.PORT ?? 8789);
 const dbPath = process.env.CONTROL_DB ?? '/data/control.db';
 
+// Real provisioning is active only when the operator points it at a host layout.
+const provisioner = process.env.CONTROL_INSTANCES_DIR
+  ? makeProvisioner(realIo, {
+      instancesDir: process.env.CONTROL_INSTANCES_DIR,
+      composeFile: process.env.CONTROL_COMPOSE_FILE ?? '../deploy/docker-compose.yml',
+      workDir: process.env.CONTROL_WORK_DIR ?? '..',
+    })
+  : undefined;
+
+// Edge Caddyfile regen + reload (the shared edge that fronts every tenant).
+const edgeSync = process.env.CONTROL_EDGE_CADDYFILE
+  ? makeEdgeSyncer(realIo, {
+      edgeCaddyfile: process.env.CONTROL_EDGE_CADDYFILE,
+      edgeCompose: process.env.CONTROL_EDGE_COMPOSE ?? '../deploy/edge/docker-compose.yml',
+      workDir: process.env.CONTROL_WORK_DIR ?? '..',
+    })
+  : undefined;
+
+const upgrader = process.env.CONTROL_INSTANCES_DIR
+  ? makeUpgrader(realIo, {
+      instancesDir: process.env.CONTROL_INSTANCES_DIR,
+      composeFile: process.env.CONTROL_COMPOSE_FILE ?? '../deploy/docker-compose.yml',
+      workDir: process.env.CONTROL_WORK_DIR ?? '..',
+    })
+  : undefined;
+
 const db = openDb(dbPath);
-const app = buildApp(db, { adminToken: process.env.CONTROL_ADMIN_TOKEN ?? undefined });
+const app = buildApp(db, { provisioner, edgeSync, upgrader, currentVersion: process.env.CONTROL_CURRENT_VERSION, pushToken: process.env.CONTROL_PUSH_TOKEN, adminToken: process.env.CONTROL_ADMIN_TOKEN ?? undefined });
 
 const shutdown = (signal: string) => {
   console.log(`[control] ${signal}: shutting down`);

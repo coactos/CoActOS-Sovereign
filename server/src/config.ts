@@ -24,6 +24,9 @@ export interface Config {
   webDir: string;
   /** Public instance directory to push an opt-in org listing to. Unset = not listed. */
   directoryUrl: string | undefined;
+  /** Hosting control plane the instance reports to. Unset = standalone. */
+  controlUrl: string | undefined;
+  controlToken: string | undefined;
   /** The org's attached trust hub (utility server) — Option A. Unset = standalone. */
   trustHub: TrustHubConfig;
 }
@@ -59,6 +62,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     secretsDir: resolve(env.COACTOS_SECRETS_DIR ?? '/secrets'),
     webDir: resolve(env.COACTOS_WEB_DIR ?? '/app/web'),
     directoryUrl: env.COACTOS_DIRECTORY_URL?.trim().replace(/\/+$/, '') || undefined,
+    controlUrl: env.COACTOS_CONTROL_URL?.trim().replace(/\/+$/, '') || undefined,
+    controlToken: env.COACTOS_CONTROL_TOKEN?.trim() || undefined,
     trustHub: {
       url: env.COACTOS_TRUST_HUB_URL?.trim().replace(/\/+$/, '') || undefined,
       vtn: env.COACTOS_TRUST_HUB_VTN?.trim() || undefined,

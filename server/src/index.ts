@@ -16,6 +16,7 @@ import { backfillOrgCredentials } from './trust/membership-credentials.js';
 import { createDatabase, migrate, waitForDatabase } from './db/index.js';
 import { openTrustDb } from './trust/trust-db.js';
 import { buildApp } from './app.js';
+import { computeUsageDigest, pushClaimed, pushUsage } from './control/control-plane.js';
 import { VERSION } from '@coactos/client-core/version';
 
 async function main(command: string): Promise<void> {
@@ -67,6 +68,7 @@ async function main(command: string): Promise<void> {
     const n = await trust.ds.transaction((tx) => backfillOrgCredentials(tx, org.vtn_identity_uuid, readSecret(config.secretsDir, 'community_key_secret')));
     if (n) console.log(`[trust] issued membership credentials to ${n} existing member(s)`);
   }
+  const controlCfg = { url: config.controlUrl, token: config.controlToken };
   const app = await buildApp({
     db,
     trust,
@@ -75,8 +77,18 @@ async function main(command: string): Promise<void> {
     publicUrl: config.publicUrl,
     webDir: config.webDir,
     directoryUrl: config.directoryUrl,
+    onClaimed: (info) => void pushClaimed(controlCfg, info.domain, info.vtnDid),
     logger: true,
   });
+
+  // Report usage to the hosting control plane periodically (best effort).
+  if (controlCfg.url) {
+    const reportUsage = async () => {
+      try { await pushUsage(controlCfg, config.domain, await computeUsageDigest(db)); } catch { /* best effort */ }
+    };
+    void reportUsage();
+    setInterval(() => void reportUsage(), 6 * 3_600_000).unref();
+  }
 
   const configured = (await db.query('SELECT 1 FROM app.instance WHERE id = 1')).rowCount === 1;
   // A configured instance must not hold a live setup code (e.g. one created before this check existed).

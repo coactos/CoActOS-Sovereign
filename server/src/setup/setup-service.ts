@@ -52,6 +52,8 @@ export interface SetupDeps {
   secretsDir: string;
   domain: string;
   publicUrl: string;
+  /** Notified once the founding admin claims the instance (post-commit). */
+  onClaimed?: (info: { domain: string; vtnDid: string }) => void | Promise<void>;
 }
 
 export class SetupService {
@@ -215,6 +217,9 @@ export class SetupService {
       );
       await client.query('COMMIT');
       destroySetupCode(this.deps.secretsDir);
+      if (this.deps.onClaimed) {
+        void Promise.resolve(this.deps.onClaimed({ domain: this.deps.domain, vtnDid: community.did })).catch(() => {});
+      }
 
       return { orgName: s.org_name, vtnDid: community.did, adminDid: vtaDoc.did, instance: this.deps.publicUrl };
     } catch (err) {

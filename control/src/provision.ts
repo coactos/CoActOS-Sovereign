@@ -1,0 +1,96 @@
+/**
+ * Provisioning + upgrading: turn a tenant into a running instance, and move it
+ * between releases. Pure generation helpers are exported for testing;
+ * `makeProvisioner` / `makeUpgrader` compose them with injected I/O so the real
+ * orchestration (see index.ts) and the tests share the same logic.
+ */
+import type { TenantRow } from './db.js';
+import type { EdgeSyncer, Provisioner, Upgrader } from './types.js';
+
+/** The per-tenant `.env` consumed by `docker compose --env-file`. */
+export function tenantEnvContent(t: Pick<TenantRow, 'domain' | 'project' | 'port' | 'version'>): string {
+  return [
+    `# CoActOS-Sovereign tenant: ${t.domain}`,
+    `COACTOS_DOMAIN=${t.domain}`,
+    `COACTOS_PUBLIC_URL=https://${t.domain}`,
+    `COACTOS_VERSION=${t.version}`,
+    `COMPOSE_PROJECT_NAME=${t.project}`,
+    `APP_PORT=${t.port}`,
+    '',
+  ].join('\n');
+}
+
+/** One edge-Caddy `Host` block routing a domain to its instance's loopback port. */
+export function caddyHostBlock(t: Pick<TenantRow, 'domain' | 'port'>): string {
+  return [
+    `${t.domain} {`,
+    '\tencode zstd gzip',
+    `\ttls /etc/caddy/certs/${t.domain}.pem /etc/caddy/certs/${t.domain}.key`,
+    `\treverse_proxy host.docker.internal:${t.port}`,
+    '}',
+    '',
+  ].join('\n');
+}
+
+/** The full edge Caddyfile rendered from all tenants (idempotent, no appending). */
+export function edgeCaddyfile(tenants: Array<Pick<TenantRow, 'domain' | 'port'>>, header = ''): string {
+  return (header ? header + '\n' : '') + tenants.map(caddyHostBlock).join('');
+}
+
+/** The `coactos://setup` link the founding admin scans on their device. */
+export function coactosSetupLink(instanceUrl: string, token: string): string {
+  return `coactos://setup?instance=${encodeURIComponent(instanceUrl)}&token=${encodeURIComponent(token)}`;
+}
+
+export interface ProvisionerIO {
+  writeFile(path: string, content: string): Promise<void>;
+  run(cmd: string, cwd: string): Promise<string>;
+  readSetupCode(project: string): Promise<string>;
+  fetchSetup(domain: string, setupCode: string, orgName: string): Promise<string>;
+}
+
+export interface HostOpts {
+  /** Directory where instances/<tenant>/.env are written. */
+  instancesDir: string;
+  /** Absolute path to deploy/docker-compose.yml. */
+  composeFile: string;
+  /** Working directory for `docker compose` (the deploy/ dir). */
+  workDir: string;
+}
+
+/** The real provisioning steps: .env → `docker compose up` → read setup code → claim link. */
+export function makeProvisioner(io: ProvisionerIO, opts: HostOpts): Provisioner {
+  return async (t) => {
+    const envPath = `${opts.instancesDir}/${t.domain}/.env`;
+    await io.writeFile(envPath, tenantEnvContent(t));
+    await io.run(`docker compose -p "${t.project}" -f "${opts.composeFile}" --env-file "${envPath}" up -d init app`, opts.workDir);
+    const setupCode = await io.readSetupCode(t.project);
+    const setupUrl = await io.fetchSetup(t.domain, setupCode, t.org_name);
+    return { domain: t.domain, setupUrl };
+  };
+}
+
+/** Upgrade a tenant to `version`: rewrite `.env`, then `pull` and recreate. */
+export function makeUpgrader(io: Pick<ProvisionerIO, 'writeFile' | 'run'>, opts: HostOpts): Upgrader {
+  return async (t, version) => {
+    const envPath = `${opts.instancesDir}/${t.domain}/.env`;
+    const compose = `-p "${t.project}" -f "${opts.composeFile}" --env-file "${envPath}"`;
+    await io.writeFile(envPath, tenantEnvContent({ ...t, version }));
+    await io.run(`docker compose ${compose} pull && docker compose ${compose} up -d`, opts.workDir);
+  };
+}
+
+export interface EdgeSyncerOpts {
+  edgeCaddyfile: string;
+  edgeCompose: string;
+  workDir: string;
+  header?: string;
+}
+
+/** (Re)generate the shared edge Caddyfile from all live tenants and reload Caddy. */
+export function makeEdgeSyncer(io: Pick<ProvisionerIO, 'writeFile' | 'run'>, opts: EdgeSyncerOpts): EdgeSyncer {
+  return async (tenants) => {
+    await io.writeFile(opts.edgeCaddyfile, edgeCaddyfile(tenants, opts.header));
+    await io.run(`docker compose -f "${opts.edgeCompose}" exec -w /etc/caddy edge caddy reload`, opts.workDir);
+  };
+}

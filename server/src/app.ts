@@ -77,6 +77,8 @@ export interface AppDeps {
   webDir?: string;
   /** Public instance directory to push an opt-in org listing to (COACTOS_DIRECTORY_URL). */
   directoryUrl?: string;
+  /** Called when the founding admin claims the instance (push to the control plane). */
+  onClaimed?: (info: { domain: string; vtnDid: string }) => void | Promise<void>;
   /** Where content-free push notifications go (default: Expo's push service). */
   push?: PushSender;
   /** Per-IP limit on API requests per minute (default 600), and per-member limit on changes (default 120). */
