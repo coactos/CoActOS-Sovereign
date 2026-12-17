@@ -276,3 +276,10 @@ the AI assistant, security).
 - **"Unable to resolve module" in the app after adding a file:** restart Metro.
 - **`EBADENGINE` warnings on `npm install`:** you are on an odd-numbered Node
   release; use Node 24 LTS.
+
+## License & contributing
+
+CoActOS-Sovereign is **source-available** under `AGPL-3.0-only OR
+LicenseRef-CoActOS-Commercial`. It is a single-maintainer project: the source is
+published so it can be read, audited and self-hosted, but **external code
+contributions are not accepted** — see [CONTRIBUTING.md](CONTRIBUTING.md).
