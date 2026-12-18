@@ -48,7 +48,6 @@ export interface ProvisionerIO {
   writeFile(path: string, content: string): Promise<void>;
   run(cmd: string, cwd: string): Promise<string>;
   readSetupCode(project: string): Promise<string>;
-  fetchSetup(domain: string, setupCode: string, orgName: string): Promise<string>;
 }
 
 export interface HostOpts {
@@ -67,8 +66,7 @@ export function makeProvisioner(io: ProvisionerIO, opts: HostOpts): Provisioner 
     await io.writeFile(envPath, tenantEnvContent(t));
     await io.run(`docker compose -p "${t.project}" -f "${opts.composeFile}" --env-file "${envPath}" up -d init app`, opts.workDir);
     const setupCode = await io.readSetupCode(t.project);
-    const setupUrl = await io.fetchSetup(t.domain, setupCode, t.org_name);
-    return { domain: t.domain, setupUrl };
+    return { domain: t.domain, setupCode };
   };
 }
 

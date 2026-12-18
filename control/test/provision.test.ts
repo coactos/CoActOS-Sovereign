@@ -55,18 +55,18 @@ test('makeProvisioner runs the steps in order', async () => {
     async writeFile(path, content) { writtenPath = path; writtenContent = content; calls.push('writeFile'); },
     async run(cmd) { calls.push(`run:${cmd}`); return 'stdout'; },
     async readSetupCode(project) { calls.push(`readSetupCode:${project}`); return 'SECRET-CODE'; },
-    async fetchSetup(domain, code, orgName) { calls.push(`fetchSetup:${domain}:${code}:${orgName}`); return 'coactos://setup?token=x'; },
   };
   const provisioner = makeProvisioner(io, { instancesDir: '/opt/coactos/instances', composeFile: '/opt/coactos/deploy/docker-compose.yml', workDir: '/opt/coactos/deploy' });
 
   const result = await provisioner(tenant);
-  assert.equal(result.setupUrl, 'coactos://setup?token=x');
+  assert.equal(result.domain, 'acme.coactos.com');
+  assert.equal(result.setupCode, 'SECRET-CODE');
   assert.equal(writtenPath, '/opt/coactos/instances/acme.coactos.com/.env');
   assert.match(writtenContent, /COACTOS_DOMAIN=acme\.coactos\.com/);
   assert.match(calls[1], /docker compose -p "coactos-acme"/);
   assert.match(calls[1], /--env-file "\/opt\/coactos\/instances\/acme\.coactos\.com\/\.env"/);
   assert.match(calls[2], /readSetupCode:coactos-acme/);
-  assert.match(calls[3], /fetchSetup:acme\.coactos\.com:SECRET-CODE:Acme Co-op/);
+  assert.equal(calls.length, 3);
 });
 
 test('makeUpgrader rewrites the env then pulls up', async () => {

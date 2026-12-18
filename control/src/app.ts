@@ -60,10 +60,13 @@ export function buildApp(db: ControlDb, opts: ControlOpts = {}): FastifyInstance
     const taken = new Set((db.raw.prepare('SELECT port FROM tenants').all() as unknown as Array<{ port: number }>).map((r) => r.port));
     db.raw.prepare('INSERT INTO tenants (domain, project, port, org_name, owner_email, status, version) VALUES (?, ?, ?, ?, ?, \'provisioning\', ?)')
       .run(domain, projectFor(slug), nextPort(taken), orgName, email, currentVersion);
-    const result = await provisioner(get(domain)!);
-    db.raw.prepare("UPDATE tenants SET status = 'pending_claim' WHERE domain = ?").run(domain);
+    const { setupCode } = await provisioner(get(domain)!);
+    // Route the new domain BEFORE requesting its claim link, so the instance's
+    // own /setup/start endpoint is reachable through the edge.
     await syncEdgeNow();
-    return { ...toView(get(domain)!), setupUrl: result.setupUrl ?? null };
+    const setupUrl = (setupCode && opts.fetchSetup) ? await opts.fetchSetup(domain, setupCode, orgName) : null;
+    db.raw.prepare("UPDATE tenants SET status = 'pending_claim' WHERE domain = ?").run(domain);
+    return { ...toView(get(domain)!), setupUrl };
   };
 
   app.post<{ Body: Record<string, unknown> }>('/api/v1/tenants', { preHandler: guard }, async (req) => {

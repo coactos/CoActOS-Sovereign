@@ -41,12 +41,29 @@ test('edge sync runs after lifecycle mutations', async () => {
   db.close();
 });
 
+test('edge is synced before the claim link is fetched', async () => {
+  const db = openDb(':memory:');
+  const order: string[] = [];
+  const app = buildApp(db, {
+    adminToken: 'secret-token',
+    provisioner: async (t) => { order.push(`provision:${t.domain}`); return { domain: t.domain, setupCode: 'CODE' }; },
+    edgeSync: async () => { order.push('edgeSync'); },
+    fetchSetup: async (domain) => { order.push(`fetchSetup:${domain}`); return `coactos://setup?instance=${domain}`; },
+  });
+  const auth = { authorization: 'Bearer secret-token' };
+  await app.inject({ method: 'POST', url: '/api/v1/tenants', headers: auth, payload: { orgName: 'Echo', email: 'e@e.dev' } });
+  assert.deepEqual(order, ['provision:echo.coactos.com', 'edgeSync', 'fetchSetup:echo.coactos.com']);
+  await app.close();
+  db.close();
+});
+
 test('tenant lifecycle over HTTP', async () => {
   const db = openDb(':memory:');
   const provisioned: string[] = [];
   const app = buildApp(db, {
     adminToken: 'secret-token',
-    provisioner: async (t) => { provisioned.push(t.domain); return { domain: t.domain, setupUrl: `coactos://setup?instance=${t.domain}` }; },
+    provisioner: async (t) => { provisioned.push(t.domain); return { domain: t.domain, setupCode: 'SETUP-CODE' }; },
+    fetchSetup: async (domain) => `coactos://setup?instance=${domain}`,
   });
   const auth = { authorization: 'Bearer secret-token' };
 
@@ -146,7 +163,8 @@ test('signup request → verify → approve provisions a tenant', async () => {
   const app = buildApp(db, {
     adminToken: 'admin-token',
     publicUrl: 'https://control.coactos.com',
-    provisioner: async (t) => ({ domain: t.domain, setupUrl: `coactos://setup?instance=${t.domain}` }),
+    provisioner: async (t) => ({ domain: t.domain, setupCode: 'SETUP-CODE' }),
+    fetchSetup: async (domain) => `coactos://setup?instance=${domain}`,
   });
   const adminAuth = { authorization: 'Bearer admin-token' };
 

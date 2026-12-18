@@ -22,10 +22,14 @@ export const toView = (r: TenantRow): TenantView => ({
 
 export interface ProvisionResult {
   domain: string;
-  setupUrl?: string;
+  /** One-time setup code read back from the new instance (pre-claim). */
+  setupCode?: string;
 }
-/** Turns a registered tenant into a running instance; returns the claim link. */
+/** Turns a registered tenant into a running instance; returns its setup code. */
 export type Provisioner = (t: TenantRow) => Promise<ProvisionResult>;
+
+/** Requests the claim link once the instance's edge route is live. */
+export type SetupFetcher = (domain: string, setupCode: string, orgName: string) => Promise<string>;
 
 export type EdgeSyncer = (tenants: Array<Pick<TenantRow, 'domain' | 'port'>>) => Promise<void>;
 
@@ -36,6 +40,8 @@ export interface ControlOpts {
   baseDomain?: string;
   provisioner?: Provisioner;
   edgeSync?: EdgeSyncer;
+  /** Requests the claim link after the instance's edge route is live. */
+  fetchSetup?: SetupFetcher;
   upgrader?: Upgrader;
   /** The latest stable image new tenants get; also the default upgrade target. */
   currentVersion?: string;
