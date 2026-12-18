@@ -45,8 +45,8 @@ export function buildApp(db: ControlDb, opts: ControlOpts = {}): FastifyInstance
 
   app.setErrorHandler((err, _req, reply) => {
     if (err instanceof CtlError) return reply.status(err.statusCode).send({ error: err.message });
-    app.log.error(err);
-    return reply.status(500).send({ error: 'Internal error' });
+    console.error('[control] request failed:', err);
+    return reply.status(500).send({ error: err instanceof Error ? err.message : 'Internal error' });
   });
 
   app.get('/healthz', { logLevel: 'warn' }, async () => ({ ok: true, control: true }));
