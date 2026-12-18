@@ -1,0 +1,24 @@
+# CoActOS-Sovereign hosting control plane (systemd).
+# Install:
+#   sudo cp deploy/coactos-control.service /etc/systemd/system/
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now coactos-control
+# Logs:   journalctl -u coactos-control -f
+# It loads control/.env at startup (control/bin/start.mjs uses --env-file-if-exists).
+[Unit]
+Description=CoActOS-Sovereign hosting control plane
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/coactos
+ExecStart=/usr/bin/npm start -w @coactos/control
+Restart=always
+RestartSec=5
+# The provisioner shells out to `docker compose` and writes /opt/coactos/instances,
+# so it runs as root (same as the manual run).
+User=root
+
+[Install]
+WantedBy=multi-user.target
