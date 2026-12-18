@@ -112,8 +112,12 @@ export function buildApp(db: ControlDb, opts: ControlOpts = {}): FastifyInstance
   });
 
   app.delete<{ Params: { domain: string } }>('/api/v1/tenants/:domain', { preHandler: guard }, async (req) => {
-    const res = db.raw.prepare('DELETE FROM tenants WHERE domain = ?').run(req.params.domain);
-    if (res.changes === 0) throw new CtlError(404, 'No such tenant.');
+    const r = get(req.params.domain);
+    if (!r) throw new CtlError(404, 'No such tenant.');
+    if (opts.destroyer) {
+      try { await opts.destroyer(r); } catch (e) { console.error('[control] destroy failed', e); }
+    }
+    db.raw.prepare('DELETE FROM tenants WHERE domain = ?').run(req.params.domain);
     await syncEdgeNow();
     return { domain: req.params.domain, deleted: true };
   });
@@ -257,7 +261,7 @@ export function buildApp(db: ControlDb, opts: ControlOpts = {}): FastifyInstance
 
   app.get('/admin', { preHandler: guard }, async (_req, reply) => {
     reply.type('text/html').header('cache-control', 'no-cache');
-    return renderDashboard(all().map(toView));
+    return renderDashboard(all().map(toView), secret, publicBaseUrl);
   });
 
   return app;

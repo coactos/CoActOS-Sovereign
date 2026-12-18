@@ -5,7 +5,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { openDb } from './db.js';
 import { buildApp } from './app.js';
-import { makeEdgeSyncer, makeProvisioner, makeUpgrader, type ProvisionerIO } from './provision.js';
+import { makeDestroyer, makeEdgeSyncer, makeProvisioner, makeUpgrader, type ProvisionerIO } from './provision.js';
 
 const execP = promisify(execFile);
 
@@ -99,8 +99,16 @@ const upgrader = process.env.CONTROL_INSTANCES_DIR
     })
   : undefined;
 
+const destroyer = process.env.CONTROL_INSTANCES_DIR
+  ? makeDestroyer(realIo, {
+      instancesDir: process.env.CONTROL_INSTANCES_DIR,
+      composeFile: process.env.CONTROL_COMPOSE_FILE ?? '../deploy/docker-compose.yml',
+      workDir: process.env.CONTROL_WORK_DIR ?? '..',
+    })
+  : undefined;
+
 const db = openDb(dbPath);
-const app = buildApp(db, { provisioner, edgeSync, setupOpener: openSetup, mailer, upgrader, currentVersion: process.env.CONTROL_CURRENT_VERSION, publicUrl: process.env.CONTROL_PUBLIC_URL, pushToken: process.env.CONTROL_PUSH_TOKEN, adminToken: process.env.CONTROL_ADMIN_TOKEN ?? undefined });
+const app = buildApp(db, { provisioner, edgeSync, setupOpener: openSetup, mailer, upgrader, destroyer, currentVersion: process.env.CONTROL_CURRENT_VERSION, publicUrl: process.env.CONTROL_PUBLIC_URL, pushToken: process.env.CONTROL_PUSH_TOKEN, adminToken: process.env.CONTROL_ADMIN_TOKEN ?? undefined });
 
 const shutdown = (signal: string) => {
   console.log(`[control] ${signal}: shutting down`);

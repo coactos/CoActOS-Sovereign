@@ -95,6 +95,18 @@ test('makeUpgrader rewrites the env then pulls up', async () => {
   assert.match(calls[1], /pull && docker compose -p "coactos-acme"/);
 });
 
+test('makeDestroyer tears down the project and removes its directory', async () => {
+  const calls: string[] = [];
+  const destroyer = makeDestroyer({
+    async run(cmd) { calls.push(cmd); return ''; },
+  }, { instancesDir: '/opt/coactos/instances', composeFile: '/opt/coactos/deploy/docker-compose.yml', workDir: '/opt/coactos/deploy' });
+
+  await destroyer({ domain: 'acme.coactos.com', project: 'coactos-acme' });
+  assert.match(calls[0], /docker compose -p "coactos-acme"/);
+  assert.match(calls[0], /down -v/);
+  assert.match(calls[1], /rm -rf "\/opt\/coactos\/instances\/acme\.coactos\.com"/);
+});
+
 test('edge blocks can use a shared wildcard cert', () => {
   const block = caddyHostBlock(tenant, '*.coactos.com');
   assert.match(block, /tls \/etc\/caddy\/certs\/\*\.coactos\.com\.pem/);

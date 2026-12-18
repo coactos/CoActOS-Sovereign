@@ -66,6 +66,23 @@ test('provisioning returns a claim URL and /claim opens a fresh session', async 
   db.close();
 });
 
+test('deleting a tenant tears it down', async () => {
+  const db = openDb(':memory:');
+  const destroyed: string[] = [];
+  const app = buildApp(db, {
+    adminToken: 'secret-token',
+    provisioner: async (t) => ({ domain: t.domain }),
+    destroyer: async (t) => { destroyed.push(t.domain); },
+  });
+  const auth = { authorization: 'Bearer secret-token' };
+  const t = (await app.inject({ method: 'POST', url: '/api/v1/tenants', headers: auth, payload: { orgName: 'Echo', email: 'e@e.dev' } })).json() as { domain: string };
+  const del = await app.inject({ method: 'DELETE', url: `/api/v1/tenants/${t.domain}`, headers: auth });
+  assert.equal(del.statusCode, 200);
+  assert.deepEqual(destroyed, [t.domain]);
+  await app.close();
+  db.close();
+});
+
 test('tenant lifecycle over HTTP', async () => {
   const db = openDb(':memory:');
   const provisioned: string[] = [];

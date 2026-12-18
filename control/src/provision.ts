@@ -99,6 +99,15 @@ export function makeUpgrader(io: Pick<ProvisionerIO, 'writeFile' | 'run'>, opts:
   };
 }
 
+/** Tear a tenant down: stop/remove its containers + volumes, then delete its dir. */
+export function makeDestroyer(io: Pick<ProvisionerIO, 'run'>, opts: HostOpts): (t: Pick<TenantRow, 'domain' | 'project'>) => Promise<void> {
+  return async (t) => {
+    const dir = `${opts.instancesDir}/${t.domain}`;
+    await io.run(`docker compose -p "${t.project}" -f "${opts.composeFile}" --env-file "${dir}/.env" down -v 2>/dev/null || true`, opts.workDir);
+    await io.run(`rm -rf "${dir}"`, opts.workDir);
+  };
+}
+
 export interface EdgeSyncerOpts {
   edgeCaddyfile: string;
   edgeCompose: string;

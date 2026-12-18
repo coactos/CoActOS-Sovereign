@@ -15,20 +15,36 @@ interface DashboardRow {
   usage: Record<string, unknown> | null;
 }
 
-export function renderDashboard(tenants: DashboardRow[]): string {
+export function renderDashboard(tenants: DashboardRow[], adminToken = '', publicUrl = ''): string {
   const rows = tenants.length
     ? tenants.map((t) => {
       const usage = t.usage
         ? Object.entries(t.usage).map(([k, v]) => `${esc(k)}=${esc(String(v))}`).join(' ')
         : '—';
-      return `<tr><td>${esc(t.domain)}</td><td>${esc(t.status)}</td><td>${t.port}</td><td>${esc(t.version)}</td><td>${esc(t.org_name)}</td><td>${esc(t.owner_email)}</td><td>${t.vtn_did ? 'claimed' : '—'}</td><td>${usage}</td></tr>`;
+      const claim = t.status === 'pending_claim'
+        ? `<a href="${esc(publicUrl)}/claim?domain=${encodeURIComponent(t.domain)}">claim</a>`
+        : '—';
+      const del = `<button data-del="${esc(t.domain)}" style="color:#b00">delete</button>`;
+      return `<tr><td>${esc(t.domain)}</td><td>${esc(t.status)}</td><td>${t.port}</td><td>${esc(t.version)}</td><td>${esc(t.org_name)}</td><td>${esc(t.owner_email)}</td><td>${t.vtn_did ? 'claimed' : '—'}</td><td>${usage}</td><td>${claim} ${del}</td></tr>`;
     }).join('\n')
-    : '<tr><td colspan="8">No tenants yet.</td></tr>';
+    : '<tr><td colspan="9">No tenants yet.</td></tr>';
 
   return `<!doctype html>
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>CoActOS hosting</title>
-<style>body{font-family:system-ui,sans-serif;max-width:64rem;margin:2rem auto;padding:0 1rem;line-height:1.5}table{border-collapse:collapse;width:100%;font-size:.9rem}td,th{border-bottom:1px solid #e3e3e3;padding:.4rem .5rem;text-align:left;vertical-align:top}</style></head>
-<body><h1>CoActOS hosting</h1><table><thead><tr><th>Domain</th><th>Status</th><th>Port</th><th>Version</th><th>Org</th><th>Owner</th><th>Identity</th><th>Usage</th></tr></thead><tbody>${rows}</tbody></table></body></html>`;
+<style>body{font-family:system-ui,sans-serif;max-width:64rem;margin:2rem auto;padding:0 1rem;line-height:1.5}table{border-collapse:collapse;width:100%;font-size:.9rem}td,th{border-bottom:1px solid #e3e3e3;padding:.4rem .5rem;text-align:left;vertical-align:top}button{border:1px solid #b00;background:#fff;color:#b00;border-radius:4px;cursor:pointer;padding:0 .4rem}a{color:#06c}</style></head>
+<body><h1>CoActOS hosting</h1><table><thead><tr><th>Domain</th><th>Status</th><th>Port</th><th>Version</th><th>Org</th><th>Owner</th><th>Identity</th><th>Usage</th><th>Actions</th></tr></thead><tbody>${rows}</tbody></table>
+<script>
+var TOKEN = ${JSON.stringify(adminToken)};
+document.querySelectorAll('[data-del]').forEach(function (b) {
+  b.addEventListener('click', function () {
+    var d = b.getAttribute('data-del');
+    if (!confirm('Delete ' + d + ' and wipe its data, containers and volumes?')) return;
+    fetch('/api/v1/tenants/' + encodeURIComponent(d), { method: 'DELETE', headers: { authorization: 'Bearer ' + TOKEN } })
+      .then(function (r) { if (r.ok) location.reload(); else alert('Delete failed (' + r.status + ')'); })
+      .catch(function () { alert('Delete request failed'); });
+  });
+});
+</script></body></html>`;
 }
 export function renderLanding(): string {
   return `<!doctype html>
