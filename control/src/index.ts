@@ -19,8 +19,21 @@ const realIo: ProvisionerIO = {
     return stdout;
   },
   async readSetupCode(project) {
-    const { stdout } = await execP('docker', ['compose', '-p', project, 'exec', '-T', 'app', 'cat', '/secrets/setup_code']);
-    return stdout.trim();
+    let last = '';
+    // `docker compose up -d init app` returns before `init` finishes seeding the
+    // one-time code, so poll briefly instead of racing it.
+    for (let attempt = 0; attempt < 20; attempt++) {
+      try {
+        const { stdout } = await execP('docker', ['compose', '-p', project, 'exec', '-T', 'app', 'cat', '/secrets/setup_code']);
+        const code = stdout.trim();
+        if (code) return code;
+        last = code;
+      } catch (e) {
+        last = (e as Error).message;
+      }
+      await new Promise((r) => setTimeout(r, 3000));
+    }
+    throw new Error(`setup code not ready after retries (last: ${String(last).slice(0, 120)})`);
   },
 };
 
