@@ -75,3 +75,25 @@ test('healthz reports the version', async () => {
   await app.close();
   db.close();
 });
+
+test('the HTML index renders a listing panel', async () => {
+  const db = openDb(':memory:');
+  const app = buildApp(db);
+  const issuer = await new DidPeer4Method().create();
+  const keyB64 = Buffer.from(issuer.signingKeyPair.publicKey).toString('base64');
+  const desc = makeDescriptor(issuer, {
+    description: 'A cooperative that builds software together.',
+    joinButton: 'apply',
+    logoUrl: 'https://acme.coactos.com/org-logo',
+  });
+  const sig = signInstanceListing(desc, issuer.signingKeyPair.secretKey);
+  await app.inject({ method: 'POST', url: '/api/v1/listings', payload: { descriptor: desc, signature: sig, signerKey: keyB64 } });
+
+  const html = (await app.inject({ method: 'GET', url: '/' })).body as string;
+  assert.match(html, /Acme Co-op/);
+  assert.match(html, /A cooperative that builds software together/);
+  assert.match(html, /Apply/);
+  assert.match(html, /acme\.coactos\.com\/org-logo/);
+  await app.close();
+  db.close();
+});

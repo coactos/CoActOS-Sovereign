@@ -20,6 +20,10 @@ export interface InstanceListingDescriptor {
   publicUrl: string;
   listed: boolean;
   listedAt: string;
+  /** Optional directory-panel fields, copied from the org landing page. */
+  description?: string;
+  joinButton?: 'none' | 'join' | 'apply';
+  logoUrl?: string;
 }
 
 /** The bytes the signature covers: the descriptor, serialized as-is. */

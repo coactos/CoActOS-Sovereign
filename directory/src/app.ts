@@ -119,7 +119,15 @@ export function buildApp(db: DirectoryDb, opts: { buildSha?: string | null } = {
 
   app.get('/', async (_req, reply) => {
     reply.type('text/html').header('cache-control', 'public, max-age=60');
-    return renderIndex(rows().map(toView), VERSION);
+    const panels = rows().map(toView).map((v) => ({
+      orgName: v.orgName,
+      domain: v.domain,
+      publicUrl: v.publicUrl,
+      description: v.descriptor.description,
+      joinButton: v.descriptor.joinButton,
+      logoUrl: v.descriptor.logoUrl,
+    }));
+    return renderIndex(panels, VERSION);
   });
 
   return app;

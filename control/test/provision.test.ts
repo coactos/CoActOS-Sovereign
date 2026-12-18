@@ -19,6 +19,17 @@ test('tenantEnvContent has every compose-consumed value', () => {
   assert.match(env, /APP_PORT=3001/);
 });
 
+test('tenantEnvContent includes optional hosted wiring', () => {
+  const env = tenantEnvContent({ ...tenant, version: '1.2.3' }, {
+    directoryUrl: 'https://directory.coactos.com',
+    controlUrl: 'https://control.coactos.com',
+    controlToken: 'push-tok',
+  });
+  assert.match(env, /COACTOS_DIRECTORY_URL=https:\/\/directory\.coactos\.com/);
+  assert.match(env, /COACTOS_CONTROL_URL=https:\/\/control\.coactos\.com/);
+  assert.match(env, /COACTOS_CONTROL_TOKEN=push-tok/);
+});
+
 test('caddy block and the full edge file', () => {
   const block = caddyHostBlock(tenant);
   assert.match(block, /acme\.coactos\.com \{/);

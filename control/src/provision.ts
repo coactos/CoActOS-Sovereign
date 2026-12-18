@@ -8,17 +8,27 @@ import { existsSync, readFileSync } from 'node:fs';
 import type { TenantRow } from './db.js';
 import type { EdgeSyncer, Provisioner, Upgrader } from './types.js';
 
+export interface TenantEnvExtras {
+  directoryUrl?: string;
+  controlUrl?: string;
+  controlToken?: string;
+}
+
 /** The per-tenant `.env` consumed by `docker compose --env-file`. */
-export function tenantEnvContent(t: Pick<TenantRow, 'domain' | 'project' | 'port' | 'version'>): string {
-  return [
+export function tenantEnvContent(t: Pick<TenantRow, 'domain' | 'project' | 'port' | 'version'>, extras: TenantEnvExtras = {}): string {
+  const lines = [
     `# CoActOS-Sovereign tenant: ${t.domain}`,
     `COACTOS_DOMAIN=${t.domain}`,
     `COACTOS_PUBLIC_URL=https://${t.domain}`,
     `COACTOS_VERSION=${t.version}`,
     `COMPOSE_PROJECT_NAME=${t.project}`,
     `APP_PORT=${t.port}`,
-    '',
-  ].join('\n');
+  ];
+  if (extras.directoryUrl) lines.push(`COACTOS_DIRECTORY_URL=${extras.directoryUrl}`);
+  if (extras.controlUrl) lines.push(`COACTOS_CONTROL_URL=${extras.controlUrl}`);
+  if (extras.controlToken) lines.push(`COACTOS_CONTROL_TOKEN=${extras.controlToken}`);
+  lines.push('');
+  return lines.join('\n');
 }
 
 /** One edge-Caddy `Host` block routing a domain to its instance's loopback port. */
@@ -57,13 +67,20 @@ export interface HostOpts {
   composeFile: string;
   /** Working directory for `docker compose` (the deploy/ dir). */
   workDir: string;
+  /** Public instance directory tenants can opt in to. */
+  directoryUrl?: string;
+  /** Control-plane URL + push token, sent to tenants for claim/usage pushbacks. */
+  controlUrl?: string;
+  controlToken?: string;
 }
 
 /** The real provisioning steps: .env → `docker compose up` → read setup code → claim link. */
 export function makeProvisioner(io: ProvisionerIO, opts: HostOpts): Provisioner {
   return async (t) => {
     const envPath = `${opts.instancesDir}/${t.domain}/.env`;
-    await io.writeFile(envPath, tenantEnvContent(t));
+    await io.writeFile(envPath, tenantEnvContent(t, {
+      directoryUrl: opts.directoryUrl, controlUrl: opts.controlUrl, controlToken: opts.controlToken,
+    }));
     await io.run(`docker compose -p "${t.project}" -f "${opts.composeFile}" --env-file "${envPath}" up -d init app`, opts.workDir);
     const setupCode = await io.readSetupCode(t.project);
     return { domain: t.domain, setupCode };
@@ -75,7 +92,9 @@ export function makeUpgrader(io: Pick<ProvisionerIO, 'writeFile' | 'run'>, opts:
   return async (t, version) => {
     const envPath = `${opts.instancesDir}/${t.domain}/.env`;
     const compose = `-p "${t.project}" -f "${opts.composeFile}" --env-file "${envPath}"`;
-    await io.writeFile(envPath, tenantEnvContent({ ...t, version }));
+    await io.writeFile(envPath, tenantEnvContent({ ...t, version }, {
+      directoryUrl: opts.directoryUrl, controlUrl: opts.controlUrl, controlToken: opts.controlToken,
+    }));
     await io.run(`docker compose ${compose} pull && docker compose ${compose} up -d`, opts.workDir);
   };
 }

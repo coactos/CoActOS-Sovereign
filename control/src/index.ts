@@ -71,6 +71,9 @@ const provisioner = process.env.CONTROL_INSTANCES_DIR
       instancesDir: process.env.CONTROL_INSTANCES_DIR,
       composeFile: process.env.CONTROL_COMPOSE_FILE ?? '../deploy/docker-compose.yml',
       workDir: process.env.CONTROL_WORK_DIR ?? '..',
+      directoryUrl: process.env.CONTROL_DIRECTORY_URL,
+      controlUrl: process.env.CONTROL_PUBLIC_URL,
+      controlToken: process.env.CONTROL_PUSH_TOKEN,
     })
   : undefined;
 
@@ -90,6 +93,9 @@ const upgrader = process.env.CONTROL_INSTANCES_DIR
       instancesDir: process.env.CONTROL_INSTANCES_DIR,
       composeFile: process.env.CONTROL_COMPOSE_FILE ?? '../deploy/docker-compose.yml',
       workDir: process.env.CONTROL_WORK_DIR ?? '..',
+      directoryUrl: process.env.CONTROL_DIRECTORY_URL,
+      controlUrl: process.env.CONTROL_PUBLIC_URL,
+      controlToken: process.env.CONTROL_PUSH_TOKEN,
     })
   : undefined;
 

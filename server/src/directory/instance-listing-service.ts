@@ -73,8 +73,12 @@ export class InstanceListingService {
 
   async #signed(listed: boolean) {
     const inst = (await this.#db.query(
-      'SELECT org_name, domain, vtn_did, vtn_identity_uuid FROM app.instance WHERE id = 1',
-    )).rows[0] as { org_name: string; domain: string; vtn_did: string; vtn_identity_uuid: string } | undefined;
+      'SELECT org_name, domain, vtn_did, vtn_identity_uuid, org_description, landing_join_button, landing_logo_url, landing_logo_data FROM app.instance WHERE id = 1',
+    )).rows[0] as {
+      org_name: string; domain: string; vtn_did: string; vtn_identity_uuid: string;
+      org_description: string; landing_join_button: string;
+      landing_logo_url: string | null; landing_logo_data: Buffer | null;
+    } | undefined;
     if (!inst) throw new IdentityError('The organization is not set up yet.', 409);
 
     const signer = await communitySigner(this.#trust.ds, inst.vtn_identity_uuid, this.#keySecret);
@@ -85,6 +89,11 @@ export class InstanceListingService {
     );
     if (!keyRow) throw new Error('The organization has no credential-issuer key.');
 
+    const joinButton: InstanceListingDescriptor['joinButton'] =
+      inst.landing_join_button === 'join' || inst.landing_join_button === 'apply' ? inst.landing_join_button : 'none';
+    const logoUrl = inst.landing_logo_data
+      ? `${this.#publicUrl}/org-logo`
+      : (inst.landing_logo_url ?? undefined);
     const descriptor: InstanceListingDescriptor = {
       v: INSTANCE_LISTING_DESCRIPTOR,
       orgDid: inst.vtn_did,
@@ -94,6 +103,9 @@ export class InstanceListingService {
       publicUrl: this.#publicUrl,
       listed,
       listedAt: new Date().toISOString(),
+      description: inst.org_description || undefined,
+      joinButton,
+      logoUrl,
     };
     return {
       descriptor,
