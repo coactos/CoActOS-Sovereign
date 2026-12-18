@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { caddyHostBlock, coactosSetupLink, edgeCaddyfile, makeEdgeSyncer, makeProvisioner, makeUpgrader, tenantEnvContent, type ProvisionerIO } from '../src/provision.ts';
+import { caddyHostBlock, coactosSetupLink, edgeCaddyfile, makeDestroyer, makeEdgeSyncer, makeProvisioner, makeUpgrader, tenantEnvContent, type ProvisionerIO } from '../src/provision.ts';
 import type { TenantRow } from '../src/db.ts';
 
 const tenant: TenantRow = {
