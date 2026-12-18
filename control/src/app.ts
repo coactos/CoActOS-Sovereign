@@ -3,7 +3,7 @@ import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { SIGNUP_COLUMNS, TENANT_COLUMNS, type ControlDb, type SignupRow, type TenantRow, type TenantStatus } from './db.js';
 import { domainFor, nextPort, projectFor, slugify, validateSlug } from './alloc.js';
-import { renderClaim, renderDashboard, renderLanding, renderVerified, renderWizard } from './render.js';
+import { renderClaim, renderDashboard, renderLanding, renderLogin, renderVerified, renderWizard } from './render.js';
 import { CtlError, toView, type ControlOpts, type Provisioner, type Upgrader } from './types.js';
 
 export function buildApp(db: ControlDb, opts: ControlOpts = {}): FastifyInstance {
@@ -21,12 +21,24 @@ export function buildApp(db: ControlDb, opts: ControlOpts = {}): FastifyInstance
     db.raw.prepare(`SELECT ${TENANT_COLUMNS} FROM tenants WHERE domain = ?`).get(domain) as unknown as TenantRow | undefined;
   const all = () => db.raw.prepare(`SELECT ${TENANT_COLUMNS} FROM tenants ORDER BY created_at`).all() as unknown as TenantRow[];
 
-  const guard = async (req: FastifyRequest): Promise<void> => {
-    if (!secret) return;
-    const provided = (req.headers.authorization ?? '').replace(/^Bearer\s+/i, '');
-    const a = Buffer.from(provided);
+  const AUTH_COOKIE = 'control_auth';
+  const readCookie = (req: FastifyRequest): string | null => {
+    const header = req.headers.cookie;
+    if (!header) return null;
+    const pair = header.split(';').map((s) => s.trim()).find((s) => s.startsWith(`${AUTH_COOKIE}=`));
+    return pair ? decodeURIComponent(pair.slice(AUTH_COOKIE.length + 1)) : null;
+  };
+  /** True when the request carries the admin token (bearer header or session cookie). */
+  const authed = (req: FastifyRequest): boolean => {
+    if (!secret) return true;
+    const bearer = (req.headers.authorization ?? '').replace(/^Bearer\s+/i, '');
+    const candidate = bearer || readCookie(req) || '';
+    const a = Buffer.from(candidate);
     const b = Buffer.from(secret);
-    if (a.length !== b.length || !timingSafeEqual(a, b)) throw new CtlError(401, 'Unauthorized');
+    return a.length === b.length && timingSafeEqual(a, b);
+  };
+  const guard = async (req: FastifyRequest): Promise<void> => {
+    if (!authed(req)) throw new CtlError(401, 'Unauthorized');
   };
 
   // A scoped token for instance pushes (claimed/usage). Falls back to the admin
@@ -259,9 +271,17 @@ export function buildApp(db: ControlDb, opts: ControlOpts = {}): FastifyInstance
     return renderWizard();
   });
 
-  app.get('/admin', { preHandler: guard }, async (_req, reply) => {
+  app.get('/admin', async (req, reply) => {
     reply.type('text/html').header('cache-control', 'no-cache');
-    return renderDashboard(all().map(toView), secret, publicBaseUrl);
+    if (!authed(req)) return renderLogin();
+    return renderDashboard(all().map(toView), publicBaseUrl);
+  });
+
+  app.post<{ Body: Record<string, unknown> }>('/admin/login', async (req, reply) => {
+    const token = typeof req.body?.token === 'string' ? req.body.token : '';
+    if (!secret || token !== secret) return reply.status(401).send({ error: 'Invalid token' });
+    reply.header('set-cookie', `${AUTH_COOKIE}=${encodeURIComponent(secret)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=2592000`);
+    return { ok: true };
   });
 
   return app;

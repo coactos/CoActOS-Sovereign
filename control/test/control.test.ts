@@ -83,6 +83,20 @@ test('deleting a tenant tears it down', async () => {
   db.close();
 });
 
+test('an admin can sign in and use the dashboard via a cookie', async () => {
+  const db = openDb(':memory:');
+  const app = buildApp(db, { adminToken: 'secret-token', provisioner: async (t) => ({ domain: t.domain }) });
+  const login = await app.inject({ method: 'POST', url: '/admin/login', payload: { token: 'secret-token' } });
+  assert.equal(login.statusCode, 200);
+  const cookie = login.headers['set-cookie'] as string;
+  assert.ok(cookie && cookie.includes('control_auth='));
+  const admin = await app.inject({ method: 'GET', url: '/admin', headers: { cookie } });
+  assert.equal(admin.statusCode, 200);
+  assert.match(admin.body as string, /CoActOS hosting/);
+  await app.close();
+  db.close();
+});
+
 test('tenant lifecycle over HTTP', async () => {
   const db = openDb(':memory:');
   const provisioned: string[] = [];
@@ -195,7 +209,7 @@ test('signup request → verify → approve provisions a tenant', async () => {
   // Public pages reachable without auth; the admin dashboard is guarded.
   assert.equal((await app.inject({ method: 'GET', url: '/' })).statusCode, 200);
   assert.equal((await app.inject({ method: 'GET', url: '/launch' })).statusCode, 200);
-  assert.equal((await app.inject({ method: 'GET', url: '/admin' })).statusCode, 401);
+  assert.equal((await app.inject({ method: 'GET', url: '/admin' })).statusCode, 200);
 
   // Public signup (no auth) → returns a verification link.
   const s = (await app.inject({ method: 'POST', url: '/api/v1/signups', payload: { orgName: 'Delta', email: 'd@delta.dev' } })).json() as { id: string; verifyUrl: string };

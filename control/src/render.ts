@@ -15,7 +15,7 @@ interface DashboardRow {
   usage: Record<string, unknown> | null;
 }
 
-export function renderDashboard(tenants: DashboardRow[], adminToken = '', publicUrl = ''): string {
+export function renderDashboard(tenants: DashboardRow[], publicUrl = ''): string {
   const rows = tenants.length
     ? tenants.map((t) => {
       const usage = t.usage
@@ -34,15 +34,32 @@ export function renderDashboard(tenants: DashboardRow[], adminToken = '', public
 <style>body{font-family:system-ui,sans-serif;max-width:64rem;margin:2rem auto;padding:0 1rem;line-height:1.5}table{border-collapse:collapse;width:100%;font-size:.9rem}td,th{border-bottom:1px solid #e3e3e3;padding:.4rem .5rem;text-align:left;vertical-align:top}button{border:1px solid #b00;background:#fff;color:#b00;border-radius:4px;cursor:pointer;padding:0 .4rem}a{color:#06c}</style></head>
 <body><h1>CoActOS hosting</h1><table><thead><tr><th>Domain</th><th>Status</th><th>Port</th><th>Version</th><th>Org</th><th>Owner</th><th>Identity</th><th>Usage</th><th>Actions</th></tr></thead><tbody>${rows}</tbody></table>
 <script>
-var TOKEN = ${JSON.stringify(adminToken)};
 document.querySelectorAll('[data-del]').forEach(function (b) {
   b.addEventListener('click', function () {
     var d = b.getAttribute('data-del');
     if (!confirm('Delete ' + d + ' and wipe its data, containers and volumes?')) return;
-    fetch('/api/v1/tenants/' + encodeURIComponent(d), { method: 'DELETE', headers: { authorization: 'Bearer ' + TOKEN } })
+    fetch('/api/v1/tenants/' + encodeURIComponent(d), { method: 'DELETE' })
       .then(function (r) { if (r.ok) location.reload(); else alert('Delete failed (' + r.status + ')'); })
       .catch(function () { alert('Delete request failed'); });
   });
+});
+</script></body></html>`;
+}
+
+export function renderLogin(): string {
+  return `<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>CoActOS hosting — sign in</title>
+<style>body{font-family:system-ui,sans-serif;max-width:24rem;margin:3rem auto;padding:0 1rem;line-height:1.6}input{width:100%;padding:.5rem;margin-top:.3rem;box-sizing:border-box}button{margin-top:1rem;padding:.6rem 1rem}#err{color:#b00;margin-top:.5rem}</style></head>
+<body><h1>Sign in</h1><p>Enter the control-plane admin token.</p>
+<form id="f"><input id="t" type="password" autocomplete="current-password" placeholder="Admin token" required /><button type="submit">Sign in</button></form>
+<p id="err"></p>
+<script>
+document.getElementById('f').addEventListener('submit', function (e) {
+  e.preventDefault();
+  document.getElementById('err').textContent = '';
+  fetch('/admin/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ token: document.getElementById('t').value }) })
+    .then(function (r) { if (r.ok) location.reload(); else document.getElementById('err').textContent = 'Invalid token.'; })
+    .catch(function () { document.getElementById('err').textContent = 'Sign-in request failed.'; });
 });
 </script></body></html>`;
 }
