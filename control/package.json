@@ -5,7 +5,7 @@
   "description": "CoActOS-Sovereign hosting control plane: tenant registry, provisioning, metering ingest, admin dashboard",
   "type": "module",
   "scripts": {
-    "start": "node bin/start.mjs",
+    "start": "node --env-file-if-exists=.env bin/start.mjs",
     "test": "node --no-warnings --loader ../test-loader.mjs --test test/*.test.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
