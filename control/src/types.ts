@@ -28,8 +28,15 @@ export interface ProvisionResult {
 /** Turns a registered tenant into a running instance; returns its setup code. */
 export type Provisioner = (t: TenantRow) => Promise<ProvisionResult>;
 
-/** Requests the claim link once the instance's edge route is live. */
-export type SetupFetcher = (domain: string, setupCode: string, orgName: string) => Promise<string>;
+/** A freshly-opened, short-lived enrollment session, relayed from the instance. */
+export interface OpenSetupSession {
+  token: string;
+  enrollUrl: string;
+  expiresAt: string;
+  qrSvg?: string;
+}
+/** Opens a fresh enrollment session for a tenant (relays the instance's /setup/start). */
+export type SetupOpener = (domain: string, project: string, orgName: string) => Promise<OpenSetupSession>;
 
 export type EdgeSyncer = (tenants: Array<Pick<TenantRow, 'domain' | 'port'>>) => Promise<void>;
 
@@ -40,15 +47,15 @@ export interface ControlOpts {
   baseDomain?: string;
   provisioner?: Provisioner;
   edgeSync?: EdgeSyncer;
-  /** Requests the claim link after the instance's edge route is live. */
-  fetchSetup?: SetupFetcher;
+  /** Opens a fresh enrollment session (used by /claim and re-send). */
+  setupOpener?: SetupOpener;
   upgrader?: Upgrader;
   /** The latest stable image new tenants get; also the default upgrade target. */
   currentVersion?: string;
   /** Scoped token for instance pushes (claimed/usage). Falls back to adminToken. */
   pushToken?: string;
-  /** Sends the email-verification link to a signup (absent = dev no-op). */
-  mailer?: (email: string, verifyUrl: string) => Promise<void>;
+  /** Sends email (verification, claim links). Absent = dev no-op. */
+  mailer?: (to: string, subject: string, html: string) => Promise<void>;
   /** Public base URL for building verification links (e.g. https://sovereign.coactos.com). */
   publicUrl?: string;
   adminToken?: string;

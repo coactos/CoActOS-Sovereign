@@ -73,3 +73,33 @@ export function renderVerified(): string {
   return `<!doctype html><html><head><meta charset="utf-8"><title>Email verified</title></head>
 <body style="font-family:system-ui,sans-serif;max-width:32rem;margin:3rem auto;padding:0 1rem"><h1>Email verified</h1><p>Thanks &mdash; you&rsquo;re in the queue. We&rsquo;ll provision your organization and contact you when it&rsquo;s ready to claim.</p></body></html>`;
 }
+export function renderClaim(): string {
+  return `<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Claim your organization</title>
+<style>body{font-family:system-ui,sans-serif;max-width:32rem;margin:3rem auto;padding:0 1rem;line-height:1.6;text-align:center}#qr{display:inline-block;padding:1rem}#qr svg{width:200px;height:200px}.open{display:inline-block;margin-top:1rem;padding:.7rem 1.1rem;background:#06c;color:#fff;text-decoration:none;border-radius:6px}#err{color:#b00;margin-top:1rem}</style></head>
+<body><h1>Claim your organization</h1>
+<p id="domain"></p>
+<div id="qr"></div>
+<div id="status"></div>
+<p><a class="open" id="open" href="#">Open in CoActOS</a></p>
+<p id="err"></p>
+<script>
+var domain = new URLSearchParams(location.search).get('domain') || '';
+if (!domain) { document.getElementById('domain').textContent = 'Missing domain.'; }
+else {
+  document.getElementById('domain').textContent = domain;
+  fetch('/api/v1/claim', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ domain: domain }) })
+    .then(function (res) { return res.json().then(function (j) { return { ok: res.ok, status: res.status, body: j }; }); })
+    .then(function (r) {
+      var err = document.getElementById('err');
+      if (!r.ok) { err.textContent = r.body.error || ('Error ' + r.status); return; }
+      if (r.body.qrSvg) document.getElementById('qr').innerHTML = r.body.qrSvg;
+      document.getElementById('open').href = r.body.enrollUrl;
+      var msg = 'Scan the QR with the CoActOS app, or tap Open.';
+      if (r.body.expiresAt) msg = msg + ' This link stays valid for 15 minutes (until ' + new Date(r.body.expiresAt).toLocaleTimeString() + ').';
+      document.getElementById('status').textContent = msg;
+    })
+    .catch(function (e) { document.getElementById('err').textContent = 'Failed to load the claim link: ' + e; });
+}
+</script></body></html>`;
+}

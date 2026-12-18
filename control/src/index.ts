@@ -37,16 +37,29 @@ const realIo: ProvisionerIO = {
   },
 };
 
-/** Request the instance's claim link once its edge route is live. */
-const fetchSetup = async (domain: string, setupCode: string, orgName: string): Promise<string> => {
+/** Open a fresh enrollment session for a tenant (relays the instance's /setup/start). */
+const openSetup = async (domain: string, project: string, orgName: string) => {
+  const setupCode = await realIo.readSetupCode(project);
   const res = await fetch(`https://${domain}/setup/start`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ setupCode, orgName }),
   });
   if (!res.ok) throw new Error(`setup/start failed: ${res.status}`);
-  return ((await res.json()) as { enrollUrl: string }).enrollUrl;
+  return (await res.json()) as { token: string; enrollUrl: string; expiresAt: string; qrSvg?: string };
 };
+
+/** Resend-backed mailer; a no-op until RESEND_API_KEY is set. */
+const mailer = process.env.RESEND_API_KEY
+  ? async (to: string, subject: string, html: string): Promise<void> => {
+      const res = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: `Bearer ${process.env.RESEND_API_KEY}` },
+        body: JSON.stringify({ from: process.env.CONTROL_MAIL_FROM || 'CoActOS <onboarding@coactos.com>', to: [to], subject, html }),
+      });
+      if (!res.ok) throw new Error(`resend: ${res.status} ${await res.text()}`);
+    }
+  : async () => {};
 
 const host = process.env.HOST ?? '127.0.0.1';
 const port = Number(process.env.PORT ?? 8789);
@@ -81,7 +94,7 @@ const upgrader = process.env.CONTROL_INSTANCES_DIR
   : undefined;
 
 const db = openDb(dbPath);
-const app = buildApp(db, { provisioner, edgeSync, fetchSetup, upgrader, currentVersion: process.env.CONTROL_CURRENT_VERSION, publicUrl: process.env.CONTROL_PUBLIC_URL, pushToken: process.env.CONTROL_PUSH_TOKEN, adminToken: process.env.CONTROL_ADMIN_TOKEN ?? undefined });
+const app = buildApp(db, { provisioner, edgeSync, setupOpener: openSetup, mailer, upgrader, currentVersion: process.env.CONTROL_CURRENT_VERSION, publicUrl: process.env.CONTROL_PUBLIC_URL, pushToken: process.env.CONTROL_PUSH_TOKEN, adminToken: process.env.CONTROL_ADMIN_TOKEN ?? undefined });
 
 const shutdown = (signal: string) => {
   console.log(`[control] ${signal}: shutting down`);

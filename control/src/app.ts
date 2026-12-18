@@ -3,7 +3,7 @@ import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { SIGNUP_COLUMNS, TENANT_COLUMNS, type ControlDb, type SignupRow, type TenantRow, type TenantStatus } from './db.js';
 import { domainFor, nextPort, projectFor, slugify, validateSlug } from './alloc.js';
-import { renderDashboard, renderLanding, renderVerified, renderWizard } from './render.js';
+import { renderClaim, renderDashboard, renderLanding, renderVerified, renderWizard } from './render.js';
 import { CtlError, toView, type ControlOpts, type Provisioner, type Upgrader } from './types.js';
 
 export function buildApp(db: ControlDb, opts: ControlOpts = {}): FastifyInstance {
@@ -60,13 +60,16 @@ export function buildApp(db: ControlDb, opts: ControlOpts = {}): FastifyInstance
     const taken = new Set((db.raw.prepare('SELECT port FROM tenants').all() as unknown as Array<{ port: number }>).map((r) => r.port));
     db.raw.prepare('INSERT INTO tenants (domain, project, port, org_name, owner_email, status, version) VALUES (?, ?, ?, ?, ?, \'provisioning\', ?)')
       .run(domain, projectFor(slug), nextPort(taken), orgName, email, currentVersion);
-    const { setupCode } = await provisioner(get(domain)!);
-    // Route the new domain BEFORE requesting its claim link, so the instance's
-    // own /setup/start endpoint is reachable through the edge.
+    await provisioner(get(domain)!);
+    // The claim link is stable (no token baked in); a fresh short-lived session is
+    // opened on demand when the founding admin visits /claim.
     await syncEdgeNow();
-    const setupUrl = (setupCode && opts.fetchSetup) ? await opts.fetchSetup(domain, setupCode, orgName) : null;
+    const claimUrl = `${publicBaseUrl}/claim?domain=${encodeURIComponent(domain)}`;
+    void mailer(email, 'Claim your CoActOS organization',
+      `<!doctype html><p>Your CoActOS organization is ready at <strong>${domain}</strong>.</p><p><a href="${claimUrl}">Claim your organization</a></p>`)
+      .catch(() => {});
     db.raw.prepare("UPDATE tenants SET status = 'pending_claim' WHERE domain = ?").run(domain);
-    return { ...toView(get(domain)!), setupUrl };
+    return { ...toView(get(domain)!), claimUrl };
   };
 
   app.post<{ Body: Record<string, unknown> }>('/api/v1/tenants', { preHandler: guard }, async (req) => {
@@ -152,6 +155,37 @@ export function buildApp(db: ControlDb, opts: ControlOpts = {}): FastifyInstance
 
   app.post('/api/v1/edge/sync', { preHandler: guard }, async () => { await syncEdgeNow(); return { ok: true }; });
 
+  // Public, on-demand claim handoff. Open a fresh session and return a scannable link.
+  const claimHits = new Map<string, number[]>();
+  app.post<{ Body: Record<string, unknown> }>('/api/v1/claim', async (req, reply) => {
+    const now = Date.now();
+    const hits = (claimHits.get(req.ip) ?? []).filter((t) => now - t < 15 * 60_000);
+    if (hits.length >= 10) return reply.status(429).send({ error: 'Too many attempts. Try again shortly.' });
+    hits.push(now);
+    claimHits.set(req.ip, hits);
+
+    const domain = typeof req.body?.domain === 'string' ? req.body.domain.trim() : '';
+    const r = get(domain);
+    if (!r) throw new CtlError(404, 'No such tenant.');
+    if (!opts.setupOpener) throw new CtlError(501, 'Claim is not configured on this host.');
+    const session = await opts.setupOpener(domain, r.project, r.org_name);
+    return { orgName: r.org_name, ...session };
+  });
+
+  app.get('/claim', async (_req, reply) => {
+    reply.type('text/html').header('cache-control', 'no-cache');
+    return renderClaim();
+  });
+
+  // Admin re-send convenience: open (or re-open) a session and hand back the link.
+  app.post<{ Params: { domain: string } }>('/api/v1/tenants/:domain/setup', { preHandler: guard }, async (req) => {
+    const r = get(req.params.domain);
+    if (!r) throw new CtlError(404, 'No such tenant.');
+    if (!opts.setupOpener) throw new CtlError(501, 'Claim is not configured on this host.');
+    const session = await opts.setupOpener(r.domain, r.project, r.org_name);
+    return { domain: r.domain, claimUrl: `${publicBaseUrl}/claim?domain=${encodeURIComponent(r.domain)}`, ...session };
+  });
+
   const signupHits = new Map<string, number[]>();
   const allowSignup = (ip: string): boolean => {
     const now = Date.now();
@@ -181,7 +215,7 @@ export function buildApp(db: ControlDb, opts: ControlOpts = {}): FastifyInstance
     db.raw.prepare('INSERT INTO signups (id, org_name, slug, email, verify_token_hash) VALUES (?, ?, ?, ?, ?)')
       .run(id, orgName, slug, email, sha256(token));
     const verifyUrl = `${publicBaseUrl}/api/v1/signups/verify?token=${token}`;
-    void mailer(email, verifyUrl).catch(() => {});
+    void mailer(email, 'Verify your CoActOS sign-up', `<!doctype html><p>Verify your email to request a CoActOS organization:</p><p><a href="${verifyUrl}">Verify now</a></p>`).catch(() => {});
     return { id, verifyUrl };
   });
 
@@ -202,7 +236,7 @@ export function buildApp(db: ControlDb, opts: ControlOpts = {}): FastifyInstance
     if (s.email_verified !== 1) throw new CtlError(409, 'Email not verified yet.');
     const result = await provisionTenant(s.org_name, s.email, s.slug);
     db.raw.prepare("UPDATE signups SET status = 'approved', tenant_domain = ?, decided_at = unixepoch() WHERE id = ?").run(result.domain, s.id);
-    return { approved: true, domain: result.domain, setupUrl: result.setupUrl ?? null };
+    return { approved: true, domain: result.domain, claimUrl: result.claimUrl };
   });
 
   app.post<{ Params: { id: string } }>('/api/v1/signups/:id/reject', { preHandler: guard }, async (req) => {

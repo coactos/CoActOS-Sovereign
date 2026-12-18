@@ -41,18 +41,27 @@ test('edge sync runs after lifecycle mutations', async () => {
   db.close();
 });
 
-test('edge is synced before the claim link is fetched', async () => {
+test('provisioning returns a claim URL and /claim opens a fresh session', async () => {
   const db = openDb(':memory:');
-  const order: string[] = [];
+  const opened: string[] = [];
   const app = buildApp(db, {
     adminToken: 'secret-token',
-    provisioner: async (t) => { order.push(`provision:${t.domain}`); return { domain: t.domain, setupCode: 'CODE' }; },
-    edgeSync: async () => { order.push('edgeSync'); },
-    fetchSetup: async (domain) => { order.push(`fetchSetup:${domain}`); return `coactos://setup?instance=${domain}`; },
+    publicUrl: 'https://control.coactos.com',
+    provisioner: async (t) => ({ domain: t.domain }),
+    setupOpener: async (domain, project, orgName) => {
+      opened.push(`${domain}:${project}:${orgName}`);
+      return { token: 'tok', enrollUrl: `coactos://setup?instance=${domain}&token=tok`, expiresAt: new Date().toISOString(), qrSvg: '<svg></svg>' };
+    },
   });
   const auth = { authorization: 'Bearer secret-token' };
-  await app.inject({ method: 'POST', url: '/api/v1/tenants', headers: auth, payload: { orgName: 'Echo', email: 'e@e.dev' } });
-  assert.deepEqual(order, ['provision:echo.coactos.com', 'edgeSync', 'fetchSetup:echo.coactos.com']);
+  const created = (await app.inject({ method: 'POST', url: '/api/v1/tenants', headers: auth, payload: { orgName: 'Echo', email: 'e@e.dev' } })).json() as { domain: string; claimUrl: string; status: string };
+  assert.equal(created.status, 'pending_claim');
+  assert.equal(created.claimUrl, 'https://control.coactos.com/claim?domain=echo.coactos.com');
+
+  const claim = (await app.inject({ method: 'POST', url: '/api/v1/claim', payload: { domain: 'echo.coactos.com' } })).json() as { enrollUrl: string; qrSvg: string };
+  assert.equal(claim.enrollUrl, 'coactos://setup?instance=echo.coactos.com&token=tok');
+  assert.equal(claim.qrSvg, '<svg></svg>');
+  assert.deepEqual(opened, ['echo.coactos.com:coactos-echo:Echo']);
   await app.close();
   db.close();
 });
@@ -62,15 +71,14 @@ test('tenant lifecycle over HTTP', async () => {
   const provisioned: string[] = [];
   const app = buildApp(db, {
     adminToken: 'secret-token',
-    provisioner: async (t) => { provisioned.push(t.domain); return { domain: t.domain, setupCode: 'SETUP-CODE' }; },
-    fetchSetup: async (domain) => `coactos://setup?instance=${domain}`,
+    provisioner: async (t) => { provisioned.push(t.domain); return { domain: t.domain }; },
   });
   const auth = { authorization: 'Bearer secret-token' };
 
-  const created = (await app.inject({ method: 'POST', url: '/api/v1/tenants', headers: auth, payload: { orgName: 'Acme Co-op', email: 'owner@acme.dev' } })).json() as { domain: string; status: string; setupUrl: string | null; port: number; vtn_did: string | null; version: string; pinned: number };
+  const created = (await app.inject({ method: 'POST', url: '/api/v1/tenants', headers: auth, payload: { orgName: 'Acme Co-op', email: 'owner@acme.dev' } })).json() as { domain: string; status: string; claimUrl: string; port: number; vtn_did: string | null; version: string; pinned: number };
   assert.equal(created.status, 'pending_claim');
   assert.equal(created.domain, 'acme-co-op.coactos.com');
-  assert.equal(created.setupUrl, 'coactos://setup?instance=acme-co-op.coactos.com');
+  assert.match(created.claimUrl, /\/claim\?domain=acme-co-op\.coactos\.com$/);
   assert.equal(created.version, '1.0.0');
   assert.equal(created.pinned, 0);
   assert.deepEqual(provisioned, ['acme-co-op.coactos.com']);
@@ -163,8 +171,7 @@ test('signup request → verify → approve provisions a tenant', async () => {
   const app = buildApp(db, {
     adminToken: 'admin-token',
     publicUrl: 'https://control.coactos.com',
-    provisioner: async (t) => ({ domain: t.domain, setupCode: 'SETUP-CODE' }),
-    fetchSetup: async (domain) => `coactos://setup?instance=${domain}`,
+    provisioner: async (t) => ({ domain: t.domain }),
   });
   const adminAuth = { authorization: 'Bearer admin-token' };
 
@@ -187,10 +194,10 @@ test('signup request → verify → approve provisions a tenant', async () => {
   assert.equal((await app.inject({ method: 'GET', url: `/api/v1/signups/verify?token=${token}` })).statusCode, 200);
 
   // Approve provisions the tenant and returns the claim link.
-  const approved = (await app.inject({ method: 'POST', url: `/api/v1/signups/${s.id}/approve`, headers: adminAuth })).json() as { approved: boolean; domain: string; setupUrl: string | null };
+  const approved = (await app.inject({ method: 'POST', url: `/api/v1/signups/${s.id}/approve`, headers: adminAuth })).json() as { approved: boolean; domain: string; claimUrl: string };
   assert.equal(approved.approved, true);
   assert.equal(approved.domain, 'delta.coactos.com');
-  assert.equal(approved.setupUrl, 'coactos://setup?instance=delta.coactos.com');
+  assert.equal(approved.claimUrl, 'https://control.coactos.com/claim?domain=delta.coactos.com');
 
   await app.close();
   db.close();
