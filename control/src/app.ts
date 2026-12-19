@@ -79,7 +79,7 @@ export function buildApp(db: ControlDb, opts: ControlOpts = {}): FastifyInstance
     const claimUrl = `${publicBaseUrl}/claim?domain=${encodeURIComponent(domain)}`;
     void mailer(email, 'Claim your CoActOS organization',
       `<!doctype html><p>Your CoActOS organization is ready at <strong>${domain}</strong>.</p><p><a href="${claimUrl}">Claim your organization</a></p>`)
-      .catch(() => {});
+      .catch((e) => console.error('[control] mailer failed:', e));
     db.raw.prepare("UPDATE tenants SET status = 'pending_claim' WHERE domain = ?").run(domain);
     return { ...toView(get(domain)!), claimUrl };
   };
@@ -231,7 +231,7 @@ export function buildApp(db: ControlDb, opts: ControlOpts = {}): FastifyInstance
     db.raw.prepare('INSERT INTO signups (id, org_name, slug, email, verify_token_hash) VALUES (?, ?, ?, ?, ?)')
       .run(id, orgName, slug, email, sha256(token));
     const verifyUrl = `${publicBaseUrl}/api/v1/signups/verify?token=${token}`;
-    void mailer(email, 'Verify your CoActOS sign-up', `<!doctype html><p>Verify your email to request a CoActOS organization:</p><p><a href="${verifyUrl}">Verify now</a></p>`).catch(() => {});
+    void mailer(email, 'Verify your CoActOS sign-up', `<!doctype html><p>Verify your email to request a CoActOS organization:</p><p><a href="${verifyUrl}">Verify now</a></p>`).catch((e) => console.error('[control] mailer failed:', e));
     return { id, verifyUrl };
   });
 
@@ -274,7 +274,11 @@ export function buildApp(db: ControlDb, opts: ControlOpts = {}): FastifyInstance
   app.get('/admin', async (req, reply) => {
     reply.type('text/html').header('cache-control', 'no-cache');
     if (!authed(req)) return renderLogin();
-    return renderDashboard(all().map(toView), publicBaseUrl);
+    const signups = pendingSignups().map((s) => ({
+      id: s.id, orgName: s.org_name, slug: s.slug, email: s.email,
+      emailVerified: s.email_verified === 1, requestedAt: s.requested_at,
+    }));
+    return renderDashboard(all().map(toView), publicBaseUrl, signups);
   });
 
   app.post<{ Body: Record<string, unknown> }>('/admin/login', async (req, reply) => {

@@ -15,7 +15,16 @@ interface DashboardRow {
   usage: Record<string, unknown> | null;
 }
 
-export function renderDashboard(tenants: DashboardRow[], publicUrl = ''): string {
+interface SignupRow {
+  id: string;
+  orgName: string;
+  slug: string;
+  email: string;
+  emailVerified: boolean;
+  requestedAt: number;
+}
+
+export function renderDashboard(tenants: DashboardRow[], publicUrl = '', signups: SignupRow[] = []): string {
   const rows = tenants.length
     ? tenants.map((t) => {
       const usage = t.usage
@@ -29,11 +38,34 @@ export function renderDashboard(tenants: DashboardRow[], publicUrl = ''): string
     }).join('\n')
     : '<tr><td colspan="9">No tenants yet.</td></tr>';
 
+  const signupRows = signups.length
+    ? signups.map((s) => {
+      const approve = `<button data-approve="${esc(s.id)}">approve</button>`;
+      const reject = `<button data-reject="${esc(s.id)}">reject</button>`;
+      return `<tr><td>${esc(s.orgName)}</td><td>${esc(s.slug)}.coactos.com</td><td>${esc(s.email)}</td><td>${s.emailVerified ? 'yes' : 'no'}</td><td>${approve} ${reject}</td></tr>`;
+    }).join('\n')
+    : '<tr><td colspan="5">No pending signups.</td></tr>';
+
   return `<!doctype html>
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>CoActOS hosting</title>
-<style>body{font-family:system-ui,sans-serif;max-width:64rem;margin:2rem auto;padding:0 1rem;line-height:1.5}table{border-collapse:collapse;width:100%;font-size:.9rem}td,th{border-bottom:1px solid #e3e3e3;padding:.4rem .5rem;text-align:left;vertical-align:top}button{border:1px solid #b00;background:#fff;color:#b00;border-radius:4px;cursor:pointer;padding:0 .4rem}a{color:#06c}</style></head>
-<body><h1>CoActOS hosting</h1><table><thead><tr><th>Domain</th><th>Status</th><th>Port</th><th>Version</th><th>Org</th><th>Owner</th><th>Identity</th><th>Usage</th><th>Actions</th></tr></thead><tbody>${rows}</tbody></table>
+<style>body{font-family:system-ui,sans-serif;max-width:64rem;margin:2rem auto;padding:0 1rem;line-height:1.5}table{border-collapse:collapse;width:100%;font-size:.9rem;margin-bottom:2rem}td,th{border-bottom:1px solid #e3e3e3;padding:.4rem .5rem;text-align:left;vertical-align:top}button{border:1px solid #b00;background:#fff;color:#b00;border-radius:4px;cursor:pointer;padding:0 .4rem}a{color:#06c}</style></head>
+<body><h1>CoActOS hosting</h1>
+<h2>Pending signups</h2>
+<table><thead><tr><th>Org</th><th>Address</th><th>Email</th><th>Verified</th><th>Actions</th></tr></thead><tbody>${signupRows}</tbody></table>
+<h2>Instances</h2>
+<table><thead><tr><th>Domain</th><th>Status</th><th>Port</th><th>Version</th><th>Org</th><th>Owner</th><th>Identity</th><th>Usage</th><th>Actions</th></tr></thead><tbody>${rows}</tbody></table>
 <script>
+function act(id, path) {
+  fetch('/api/v1/signups/' + encodeURIComponent(id) + path, { method: 'POST' })
+    .then(function (r) { if (r.ok) location.reload(); else alert('Action failed (' + r.status + ')'); })
+    .catch(function () { alert('Request failed'); });
+}
+document.querySelectorAll('[data-approve]').forEach(function (b) {
+  b.addEventListener('click', function () { if (confirm('Approve this signup and provision it?')) act(b.getAttribute('data-approve'), '/approve'); });
+});
+document.querySelectorAll('[data-reject]').forEach(function (b) {
+  b.addEventListener('click', function () { if (confirm('Reject this signup?')) act(b.getAttribute('data-reject'), '/reject'); });
+});
 document.querySelectorAll('[data-del]').forEach(function (b) {
   b.addEventListener('click', function () {
     var d = b.getAttribute('data-del');
