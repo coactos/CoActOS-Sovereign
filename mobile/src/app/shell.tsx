@@ -41,8 +41,9 @@ export default function Shell() {
         setEnrolled(enrolledName);
         const me = await request<{ did?: string; name?: string } | null>('vta.get', {});
         if (me?.did) { setIdentity({ did: me.did, name: me.name ?? null }); setLocked(true); }
-      } catch { /* no identity yet */ }
-      finally { setChecking(false); }
+      } catch (e) {
+        console.error('[shell] identity check failed:', e);
+      } finally { setChecking(false); }
     })();
   }, []);
 
