@@ -2,7 +2,7 @@
 #
 #   1. Point DNS for your domain at this server (ports 80 and 443 open).
 #   2. cp .env.example .env   and set COACTOS_DOMAIN.
-#   3. docker compose up -d
+#   3. docker compose --profile standalone up -d
 #   4. docker compose logs app | grep "Setup code"   →  open https://<domain>/setup
 #
 # Everything else (the session and community-key secrets, and the one-time
@@ -55,6 +55,9 @@ services:
     restart: unless-stopped
 
   caddy:
+    # Standalone (single-instance) TLS only. In hosted mode the shared edge fronts
+    # the app, so the control plane starts just `init app` and never this service.
+    profiles: ["standalone"]
     image: caddy:2
     ports:
       - "80:80"
