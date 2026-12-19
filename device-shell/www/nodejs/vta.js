@@ -48,11 +48,18 @@ export async function createVtaLayer(home) {
     set: async (k, v) => { secrets[k] = v; flush(); },
     delete: async (k) => { delete secrets[k]; flush(); },
   };
-  const ds = new SqliteDataSource(join(home, 'coactos-vta.db'));
-  // Checkpoint any uncommitted WAL data (e.g. after an abrupt kill during an
-  // update) so the VTA is visible even if the WAL was never merged into the main DB.
-  // `wal_checkpoint` returns a row, so it must go through `get`, not `exec`.
-  try { await ds.get('PRAGMA wal_checkpoint(TRUNCATE)'); } catch { /* ignore */ }
+  const dbPath = join(home, 'coactos-vta.db');
+  // Recover any uncommitted WAL data (e.g. after an abrupt kill during an update)
+  // before the VTA layer opens the DB, so the identity is never hidden. Use a raw
+  // connection so the checkpoint runs even if the layer's own open path skips it.
+  try {
+    const { DatabaseSync } = await import('node:sqlite');
+    const raw = new DatabaseSync(dbPath);
+    raw.prepare('PRAGMA journal_mode = WAL').get();
+    raw.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get();
+    raw.close();
+  } catch { /* ignore */ }
+  const ds = new SqliteDataSource(dbPath);
   return EmbeddedVtaLayer.open(ds, store);
 }
 
