@@ -83,6 +83,26 @@ test('deleting a tenant tears it down', async () => {
   db.close();
 });
 
+test('provisioning creates DNS and deleting removes it', async () => {
+  const db = openDb(':memory:');
+  const dnsCalls: string[] = [];
+  const app = buildApp(db, {
+    adminToken: 'secret-token',
+    provisioner: async (t) => ({ domain: t.domain }),
+    dns: {
+      async create(domain) { dnsCalls.push(`create:${domain}`); },
+      async remove(domain) { dnsCalls.push(`remove:${domain}`); },
+    },
+  });
+  const auth = { authorization: 'Bearer secret-token' };
+  const t = (await app.inject({ method: 'POST', url: '/api/v1/tenants', headers: auth, payload: { orgName: 'Echo', email: 'e@e.dev' } })).json() as { domain: string };
+  assert.deepEqual(dnsCalls, [`create:${t.domain}`]);
+  await app.inject({ method: 'DELETE', url: `/api/v1/tenants/${t.domain}`, headers: auth });
+  assert.deepEqual(dnsCalls, [`create:${t.domain}`, `remove:${t.domain}`]);
+  await app.close();
+  db.close();
+});
+
 test('an admin can sign in and use the dashboard via a cookie', async () => {
   const db = openDb(':memory:');
   const app = buildApp(db, { adminToken: 'secret-token', provisioner: async (t) => ({ domain: t.domain }) });

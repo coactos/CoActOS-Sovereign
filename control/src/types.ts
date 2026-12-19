@@ -43,6 +43,12 @@ export type EdgeSyncer = (tenants: Array<Pick<TenantRow, 'domain' | 'port'>>) =>
 /** Upgrade one tenant to a target version (rewrite .env → pull → up). */
 export type Upgrader = (t: TenantRow, version: string) => Promise<void>;
 
+/** Creates/removes a tenant's public DNS record (e.g. a proxied Cloudflare A record). */
+export interface DnsProvider {
+  create(domain: string): Promise<void>;
+  remove(domain: string): Promise<void>;
+}
+
 /** Tear a tenant down (containers, volumes, files). */
 export type Destroyer = (t: Pick<TenantRow, 'domain' | 'project'>) => Promise<void>;
 
@@ -55,6 +61,8 @@ export interface ControlOpts {
   upgrader?: Upgrader;
   /** Tears a tenant down (containers, volumes, files) on delete. */
   destroyer?: Destroyer;
+  /** Creates/removes a tenant's public DNS record. */
+  dns?: DnsProvider;
   /** The latest stable image new tenants get; also the default upgrade target. */
   currentVersion?: string;
   /** Scoped token for instance pushes (claimed/usage). Falls back to adminToken. */

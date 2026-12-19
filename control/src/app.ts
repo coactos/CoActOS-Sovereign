@@ -76,6 +76,9 @@ export function buildApp(db: ControlDb, opts: ControlOpts = {}): FastifyInstance
     // The claim link is stable (no token baked in); a fresh short-lived session is
     // opened on demand when the founding admin visits /claim.
     await syncEdgeNow();
+    if (opts.dns) {
+      try { await opts.dns.create(domain); } catch (e) { console.error('[control] dns create failed', e); }
+    }
     const claimUrl = `${publicBaseUrl}/claim?domain=${encodeURIComponent(domain)}`;
     void mailer(email, 'Claim your CoActOS organization',
       `<!doctype html><p>Your CoActOS organization is ready at <strong>${domain}</strong>.</p><p><a href="${claimUrl}">Claim your organization</a></p>`)
@@ -128,6 +131,9 @@ export function buildApp(db: ControlDb, opts: ControlOpts = {}): FastifyInstance
     if (!r) throw new CtlError(404, 'No such tenant.');
     if (opts.destroyer) {
       try { await opts.destroyer(r); } catch (e) { console.error('[control] destroy failed', e); }
+    }
+    if (opts.dns) {
+      try { await opts.dns.remove(req.params.domain); } catch (e) { console.error('[control] dns remove failed', e); }
     }
     db.raw.prepare('DELETE FROM tenants WHERE domain = ?').run(req.params.domain);
     await syncEdgeNow();

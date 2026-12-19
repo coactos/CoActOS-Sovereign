@@ -6,6 +6,7 @@ import { dirname } from 'node:path';
 import { openDb } from './db.js';
 import { buildApp } from './app.js';
 import { makeDestroyer, makeEdgeSyncer, makeProvisioner, makeUpgrader, type ProvisionerIO } from './provision.js';
+import { makeCloudflareDns } from './dns.js';
 
 const execP = promisify(execFile);
 
@@ -64,6 +65,15 @@ const mailer = process.env.RESEND_API_KEY
 
 console.log(`[control] mailer: ${process.env.RESEND_API_KEY ? 'resend' : 'disabled'}`);
 
+const dns = process.env.CLOUDFLARE_API_TOKEN && process.env.CLOUDFLARE_ZONE_ID && process.env.CONTROL_ORIGIN_IP
+  ? makeCloudflareDns({
+      token: process.env.CLOUDFLARE_API_TOKEN,
+      zoneId: process.env.CLOUDFLARE_ZONE_ID,
+      ip: process.env.CONTROL_ORIGIN_IP,
+    })
+  : undefined;
+console.log(`[control] dns: ${dns ? 'cloudflare' : 'disabled'}`);
+
 const host = process.env.HOST ?? '127.0.0.1';
 const port = Number(process.env.PORT ?? 8789);
 const dbPath = process.env.CONTROL_DB ?? '/data/control.db';
@@ -111,7 +121,7 @@ const destroyer = process.env.CONTROL_INSTANCES_DIR
   : undefined;
 
 const db = openDb(dbPath);
-const app = buildApp(db, { provisioner, edgeSync, setupOpener: openSetup, mailer, upgrader, destroyer, currentVersion: process.env.CONTROL_CURRENT_VERSION, publicUrl: process.env.CONTROL_PUBLIC_URL, pushToken: process.env.CONTROL_PUSH_TOKEN, adminToken: process.env.CONTROL_ADMIN_TOKEN ?? undefined });
+const app = buildApp(db, { provisioner, edgeSync, setupOpener: openSetup, mailer, upgrader, destroyer, dns, currentVersion: process.env.CONTROL_CURRENT_VERSION, publicUrl: process.env.CONTROL_PUBLIC_URL, pushToken: process.env.CONTROL_PUSH_TOKEN, adminToken: process.env.CONTROL_ADMIN_TOKEN ?? undefined });
 
 const shutdown = (signal: string) => {
   console.log(`[control] ${signal}: shutting down`);
