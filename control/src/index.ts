@@ -38,9 +38,10 @@ const realIo: ProvisionerIO = {
 };
 
 /** Open a fresh enrollment session for a tenant (relays the instance's /setup/start). */
-const openSetup = async (domain: string, project: string, orgName: string) => {
+const openSetup = async (project: string, orgName: string, port: number) => {
   const setupCode = await realIo.readSetupCode(project);
-  const res = await fetch(`https://${domain}/setup/start`, {
+  // Reach the instance on its loopback port (same host) — no DNS or edge needed.
+  const res = await fetch(`http://127.0.0.1:${port}/setup/start`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ setupCode, orgName }),
@@ -60,6 +61,8 @@ const mailer = process.env.RESEND_API_KEY
       if (!res.ok) throw new Error(`resend: ${res.status} ${await res.text()}`);
     }
   : async () => {};
+
+console.log(`[control] mailer: ${process.env.RESEND_API_KEY ? 'resend' : 'disabled'}`);
 
 const host = process.env.HOST ?? '127.0.0.1';
 const port = Number(process.env.PORT ?? 8789);

@@ -36,7 +36,7 @@ export interface OpenSetupSession {
   qrSvg?: string;
 }
 /** Opens a fresh enrollment session for a tenant (relays the instance's /setup/start). */
-export type SetupOpener = (domain: string, project: string, orgName: string) => Promise<OpenSetupSession>;
+export type SetupOpener = (project: string, orgName: string, port: number) => Promise<OpenSetupSession>;
 
 export type EdgeSyncer = (tenants: Array<Pick<TenantRow, 'domain' | 'port'>>) => Promise<void>;
 

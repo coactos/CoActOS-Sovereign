@@ -184,7 +184,7 @@ export function buildApp(db: ControlDb, opts: ControlOpts = {}): FastifyInstance
     const r = get(domain);
     if (!r) throw new CtlError(404, 'No such tenant.');
     if (!opts.setupOpener) throw new CtlError(501, 'Claim is not configured on this host.');
-    const session = await opts.setupOpener(domain, r.project, r.org_name);
+    const session = await opts.setupOpener(r.project, r.org_name, r.port);
     return { orgName: r.org_name, ...session };
   });
 
@@ -198,7 +198,7 @@ export function buildApp(db: ControlDb, opts: ControlOpts = {}): FastifyInstance
     const r = get(req.params.domain);
     if (!r) throw new CtlError(404, 'No such tenant.');
     if (!opts.setupOpener) throw new CtlError(501, 'Claim is not configured on this host.');
-    const session = await opts.setupOpener(r.domain, r.project, r.org_name);
+    const session = await opts.setupOpener(r.project, r.org_name, r.port);
     return { domain: r.domain, claimUrl: `${publicBaseUrl}/claim?domain=${encodeURIComponent(r.domain)}`, ...session };
   });
 

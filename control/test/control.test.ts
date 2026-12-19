@@ -48,9 +48,9 @@ test('provisioning returns a claim URL and /claim opens a fresh session', async 
     adminToken: 'secret-token',
     publicUrl: 'https://control.coactos.com',
     provisioner: async (t) => ({ domain: t.domain }),
-    setupOpener: async (domain, project, orgName) => {
-      opened.push(`${domain}:${project}:${orgName}`);
-      return { token: 'tok', enrollUrl: `coactos://setup?instance=${domain}&token=tok`, expiresAt: new Date().toISOString(), qrSvg: '<svg></svg>' };
+    setupOpener: async (project, orgName, port) => {
+      opened.push(`${project}:${orgName}:${port}`);
+      return { token: 'tok', enrollUrl: 'coactos://setup?instance=echo.coactos.com&token=tok', expiresAt: new Date().toISOString(), qrSvg: '<svg></svg>' };
     },
   });
   const auth = { authorization: 'Bearer secret-token' };
@@ -61,7 +61,7 @@ test('provisioning returns a claim URL and /claim opens a fresh session', async 
   const claim = (await app.inject({ method: 'POST', url: '/api/v1/claim', payload: { domain: 'echo.coactos.com' } })).json() as { enrollUrl: string; qrSvg: string };
   assert.equal(claim.enrollUrl, 'coactos://setup?instance=echo.coactos.com&token=tok');
   assert.equal(claim.qrSvg, '<svg></svg>');
-  assert.deepEqual(opened, ['echo.coactos.com:coactos-echo:Echo']);
+  assert.deepEqual(opened, ['coactos-echo:Echo:3001']);
   await app.close();
   db.close();
 });
