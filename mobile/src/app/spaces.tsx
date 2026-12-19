@@ -118,6 +118,14 @@ export default function Lobby() {
     return out;
   })();
 
+  // Scope the Lobby to the currently selected organization.
+  const visibleMine = mine.filter((s) => {
+    const twin = twins.circleOfSpace[s.uuid];
+    return !twin || twin.instance === activeUrl;
+  });
+  const visibleServerSpaces = serverSpaces.filter((s) => s.instance === activeUrl);
+  const visiblePending = pending.filter((p) => p.instance === activeUrl);
+
   const reload = useCallback(() => {
     void (async () => {
       try {
@@ -405,7 +413,7 @@ export default function Lobby() {
       {found ? (
         <Card>
           <Body muted>Founding a Space creates it on one of your organizations' servers.</Body>
-          {orgs.map((o) => (
+          {orgs.filter((o) => o.url === activeUrl).map((o) => (
             <View key={o.url} style={{ marginTop: 10 }}>
               <Text style={{ color: t.fg, fontWeight: '600' }}>{o.orgName}</Text>
               <Field
@@ -450,10 +458,10 @@ export default function Lobby() {
         </Card>
       ))}
 
-      {pending.length ? (
+      {visiblePending.length ? (
         <>
           <SectionTitle>Spaces to finish founding</SectionTitle>
-          {pending.map((p) => (
+          {visiblePending.map((p) => (
             <Card key={`draft-${p.instance}-${p.circleId}`}>
               <Text style={{ color: t.fg, fontWeight: '600' }}>{p.name}</Text>
               <Text style={{ color: t.muted, fontSize: 12 }}>{p.orgName} · ready to claim</Text>
@@ -508,8 +516,8 @@ export default function Lobby() {
           </Pressable>
         </View>
       </Card>
-      {mine.length === 0 && serverSpaces.length === 0 ? <EmptyState title="No Spaces yet" hint="Found a Space, scan an invitation, or accept one above." /> : null}
-      {mine.map((s) => (
+      {visibleMine.length === 0 && visibleServerSpaces.length === 0 ? <EmptyState title="No Spaces yet" hint="Found a Space, scan an invitation, or accept one above." /> : null}
+      {visibleMine.map((s) => (
         <Card key={s.uuid}>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
             <View style={{ flexShrink: 1 }}>
@@ -582,7 +590,7 @@ export default function Lobby() {
           ) : null}
         </Card>
       ))}
-      {serverSpaces.map((s) => (
+      {visibleServerSpaces.map((s) => (
         <Card key={`org-${s.circleId}`}>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
             <View style={{ flexShrink: 1 }}>
