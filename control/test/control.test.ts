@@ -103,6 +103,21 @@ test('provisioning creates DNS and deleting removes it', async () => {
   db.close();
 });
 
+test('deleting a tenant frees its signup slug', async () => {
+  const db = openDb(':memory:');
+  const app = buildApp(db, { adminToken: 'admin-token', publicUrl: 'https://control.coactos.com', provisioner: async (t) => ({ domain: t.domain }) });
+  const adminAuth = { authorization: 'Bearer admin-token' };
+  const s = (await app.inject({ method: 'POST', url: '/api/v1/signups', payload: { orgName: 'Delta', email: 'd@delta.dev' } })).json() as { id: string; verifyUrl: string };
+  const token = s.verifyUrl.split('token=')[1];
+  await app.inject({ method: 'GET', url: `/api/v1/signups/verify?token=${token}` });
+  const approved = (await app.inject({ method: 'POST', url: `/api/v1/signups/${s.id}/approve`, headers: adminAuth })).json() as { domain: string };
+  await app.inject({ method: 'DELETE', url: `/api/v1/tenants/${approved.domain}`, headers: adminAuth });
+  const again = await app.inject({ method: 'POST', url: '/api/v1/signups', payload: { orgName: 'Delta', email: 'd@delta.dev' } });
+  assert.equal(again.statusCode, 200);
+  await app.close();
+  db.close();
+});
+
 test('an admin can sign in and use the dashboard via a cookie', async () => {
   const db = openDb(':memory:');
   const app = buildApp(db, { adminToken: 'secret-token', provisioner: async (t) => ({ domain: t.domain }) });

@@ -136,6 +136,7 @@ export function buildApp(db: ControlDb, opts: ControlOpts = {}): FastifyInstance
       try { await opts.dns.remove(req.params.domain); } catch (e) { console.error('[control] dns remove failed', e); }
     }
     db.raw.prepare('DELETE FROM tenants WHERE domain = ?').run(req.params.domain);
+    db.raw.prepare('DELETE FROM signups WHERE tenant_domain = ?').run(req.params.domain);
     await syncEdgeNow();
     return { domain: req.params.domain, deleted: true };
   });
@@ -262,7 +263,7 @@ export function buildApp(db: ControlDb, opts: ControlOpts = {}): FastifyInstance
   });
 
   app.post<{ Params: { id: string } }>('/api/v1/signups/:id/reject', { preHandler: guard }, async (req) => {
-    const r = db.raw.prepare("UPDATE signups SET status = 'rejected', decided_at = unixepoch() WHERE id = ? AND status = 'pending'").run(req.params.id);
+    const r = db.raw.prepare("DELETE FROM signups WHERE id = ? AND status = 'pending'").run(req.params.id);
     if (r.changes === 0) throw new CtlError(404, 'No pending request with that id.');
     return { rejected: true };
   });
