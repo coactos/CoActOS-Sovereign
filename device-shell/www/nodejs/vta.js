@@ -51,7 +51,8 @@ export async function createVtaLayer(home) {
   const ds = new SqliteDataSource(join(home, 'coactos-vta.db'));
   // Checkpoint any uncommitted WAL data (e.g. after an abrupt kill during an
   // update) so the VTA is visible even if the WAL was never merged into the main DB.
-  try { await ds.exec('PRAGMA wal_checkpoint(TRUNCATE)'); } catch { /* ignore */ }
+  // `wal_checkpoint` returns a row, so it must go through `get`, not `exec`.
+  try { await ds.get('PRAGMA wal_checkpoint(TRUNCATE)'); } catch { /* ignore */ }
   return EmbeddedVtaLayer.open(ds, store);
 }
 
