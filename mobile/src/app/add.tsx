@@ -84,7 +84,10 @@ export default function Add() {
         await d.client.approveLink(link.instance, link.token);
         router.replace(`/org/${orgParam(link.instance)}/devices`);
       } else if (link.kind === 'apply') {
-        await d.client.applyToJoin(link.instance, link.token, displayName);
+        const applied = await d.client.applyToJoin(link.instance, link.token, displayName);
+        // Remember this organization now: once an admin approves the application and
+        // this device signs in again, it shows up here as a member (not just a stranger).
+        await d.instances.save({ url: applied.instance, orgName: applied.orgName, role: 'member' });
         setPreview(null);
         setRaw('');
         setDone('Your application to join was sent. The organization’s admins will review it and may ask to meet before they decide.');

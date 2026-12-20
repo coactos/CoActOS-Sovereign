@@ -20,6 +20,18 @@ if (typeof window !== 'undefined') {
       document.body.appendChild(el);
     } catch { /* nothing more we can do */ }
   };
-  window.addEventListener('error', (e) => show(String(e.error?.stack ?? e.message)));
-  window.addEventListener('unhandledrejection', (e) => show(String((e as PromiseRejectionEvent).reason?.stack ?? (e as PromiseRejectionEvent).reason)));
+  /** Render a thrown value as name + message + stack, whatever shape it came in. */
+  const describe = (err: unknown, fallback: string): string => {
+    const e = err as { name?: unknown; message?: unknown; stack?: unknown } | null | undefined;
+    const name = typeof e?.name === 'string' ? e.name : 'Error';
+    const message = typeof e?.message === 'string' ? e.message : '';
+    const stack = typeof e?.stack === 'string' ? e.stack : '';
+    const head = message ? `${name}: ${message}` : fallback;
+    return stack && !stack.startsWith(head) ? `${head}\n${stack}` : head;
+  };
+  window.addEventListener('error', (e) => show(describe(e.error, e.message)));
+  window.addEventListener('unhandledrejection', (e) => {
+    const reason = (e as PromiseRejectionEvent).reason;
+    show(describe(reason, String(reason)));
+  });
 }

@@ -313,7 +313,7 @@ export class MemberService {
     if (!vtaKey) await upsertContext(this.deps.db, r.requester_uuid, verified!);
     await this.deps.db.query("UPDATE app.org_join_requests SET status = 'accepted', decided_at = now(), decided_by = $2 WHERE id = $1", [id, m.identityUuid]);
     await this.onJoined(r.requester_uuid).catch(() => {});
-    return { accepted: true };
+    return { accepted: true, requesterUuid: r.requester_uuid as string };
   }
 
   /** Decline an application. */

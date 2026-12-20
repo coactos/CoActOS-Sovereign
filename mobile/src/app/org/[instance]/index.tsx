@@ -121,6 +121,23 @@ export default function OrgHome() {
           )}
         </Card>
       ) : null}
+      {me?.can['org.invite'] && (applications.data?.requests.length ?? 0) > 0 ? (
+        <>
+          <SectionTitle>Applications for approval</SectionTitle>
+          {applications.data!.requests.map((r) => (
+            <Card key={r.id}>
+              <Text style={{ color: t.fg, fontWeight: '600' }}>{r.requesterName}</Text>
+              {r.meetingRequested ? <Body muted style={{ fontSize: 13 }}>Meeting requested</Body> : null}
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 8 }}>
+                <Button label="Accept" onPress={() => void applications.act((s, tok) => s.api.acceptJoinRequest(tok, r.id))} />
+                <Button label="Request a meeting" kind="secondary" onPress={() => void applications.act((s, tok) => s.api.requestJoinMeeting(tok, r.id))} />
+                <Button label="Decline" kind="ghost" onPress={() => void applications.act((s, tok) => s.api.declineJoinRequest(tok, r.id))} />
+              </View>
+            </Card>
+          ))}
+          <Button label="View all applications" kind="link" onPress={() => router.push(`${base}/join-requests` as never)} />
+        </>
+      ) : null}
       {credentials ? (
         <Body muted style={{ fontSize: 13 }}>
           {credentials.held} membership{credentials.held === 1 ? '' : 's'} from this organization kept with your identity on this phone
@@ -182,22 +199,6 @@ export default function OrgHome() {
           <Button label={IS_WEB ? 'This browser' : 'Signed-in computers'} kind="secondary" onPress={() => router.push(`${base}/devices` as never)} />
         </>
       )}
-      {me?.can['org.invite'] && (applications.data?.requests.length ?? 0) > 0 ? (
-        <>
-          <SectionTitle>Applications to join</SectionTitle>
-          {applications.data!.requests.map((r) => (
-            <Card key={r.id}>
-              <Text style={{ color: t.fg, fontWeight: '600' }}>{r.requesterName}</Text>
-              {r.meetingRequested ? <Body muted style={{ fontSize: 13 }}>Meeting requested</Body> : null}
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 8 }}>
-                <Button label="Accept" onPress={() => void applications.act((s, tok) => s.api.acceptJoinRequest(tok, r.id))} />
-                <Button label="Request a meeting" kind="secondary" onPress={() => void applications.act((s, tok) => s.api.requestJoinMeeting(tok, r.id))} />
-                <Button label="Decline" kind="ghost" onPress={() => void applications.act((s, tok) => s.api.declineJoinRequest(tok, r.id))} />
-              </View>
-            </Card>
-          ))}
-        </>
-      ) : null}
       {me?.isOrgAdmin ? (
         <>
           <SectionTitle>Organization admin</SectionTitle>

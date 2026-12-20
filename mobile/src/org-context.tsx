@@ -43,7 +43,7 @@ export function OrgProvider({ instance, children }: { instance: string; children
           const reg = await devicePushRegistration();
           if (!reg) return;
           try { await s.api.registerPushToken(await s.token(), reg.token, reg.platform); } catch { /* best effort */ }
-        })();
+        })().catch(() => { /* never let push registration reject the session */ });
       }
     } catch (e) {
       setError((e as Error).message);

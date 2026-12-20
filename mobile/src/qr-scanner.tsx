@@ -40,14 +40,14 @@ export function QrScanner({ onData, onClose, continuous = false }: { onData: (te
 
   useEffect(() => {
     let cancelled = false;
-    let raf = 0;
+    let timer: ReturnType<typeof setInterval> | null = null;
     let stream: MediaStream | null = null;
     const video = document.createElement('video');
     const canvas = document.createElement('canvas');
     const ctx = canvas.getContext('2d', { willReadFrequently: true });
 
     const cleanup = () => {
-      cancelAnimationFrame(raf);
+      if (timer) clearInterval(timer);
       stream?.getTracks().forEach((t) => t.stop());
       if (hostRef.current && video.parentNode === hostRef.current) hostRef.current.removeChild(video);
     };
@@ -77,7 +77,6 @@ export function QrScanner({ onData, onClose, continuous = false }: { onData: (te
           }
         }
       }
-      raf = requestAnimationFrame(tick);
     };
 
     void (async () => {
@@ -106,6 +105,7 @@ export function QrScanner({ onData, onClose, continuous = false }: { onData: (te
         const host = hostRef.current;
         if (!cancelled && host && video.parentNode !== host) host.appendChild(video);
         tick();
+        timer = setInterval(tick, 200);
       } catch (e) {
         setError(cameraProblem(e));
       }

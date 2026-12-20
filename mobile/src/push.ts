@@ -69,12 +69,16 @@ export function requestPushRegistration(
       resolve(r);
     };
     timer = setTimeout(() => finish(null), timeoutMs);
-    void port.addListener('registration', (arg: unknown) => {
-      const t = typeof (arg as { value?: unknown })?.value === 'string' ? (arg as { value: string }).value : null;
-      if (t) finish({ token: t, platform });
-    });
-    void port.addListener('registrationError', () => finish(null));
-    void port.requestPermissions().then(() => port.register()).catch(() => finish(null));
+    try {
+      void port.addListener('registration', (arg: unknown) => {
+        const t = typeof (arg as { value?: unknown })?.value === 'string' ? (arg as { value: string }).value : null;
+        if (t) finish({ token: t, platform });
+      }).catch(() => {});
+      void port.addListener('registrationError', () => finish(null)).catch(() => {});
+      void Promise.resolve().then(() => port.requestPermissions()).then(() => port.register()).catch(() => finish(null));
+    } catch {
+      finish(null);
+    }
   });
 }
 
@@ -82,7 +86,7 @@ let cached: Promise<PushRegistration | null> | null = null;
 
 /** The device's push registration, asked of the OS once per launch. */
 export function devicePushRegistration(): Promise<PushRegistration | null> {
-  if (!cached) cached = requestPushRegistration();
+  if (!cached) cached = requestPushRegistration().catch(() => null);
   return cached;
 }
 
@@ -95,5 +99,5 @@ export function onPushActionPerformed(
   void port.addListener('pushNotificationActionPerformed', (arg: unknown) => {
     const n = (arg as { notification?: { data?: unknown } })?.notification;
     cb((n?.data ?? {}) as Record<string, unknown>);
-  });
+  }).catch(() => {});
 }

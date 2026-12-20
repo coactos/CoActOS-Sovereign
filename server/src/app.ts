@@ -148,7 +148,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   };
   members.onApplied = async (who, name) => {
     const admins = (await deps.db.query('SELECT identity_uuid FROM app.members WHERE is_org_admin')).rows.map((r) => r.identity_uuid as string);
-    await notifications.notify(admins, { kind: 'org.applied', title: `${name} applied to join`, body: 'Review the application and accept, decline, or ask to meet.', link: 'org/join-requests' });
+    await notifications.notify(admins, { kind: 'org.applied', title: `${name} applied to join`, body: 'Review the application and accept, decline, or ask to meet.', link: 'join-requests' });
   };
   devices.events = {
     linked: async (identityUuid) => chat.devicesChanged(identityUuid),
@@ -420,7 +420,11 @@ document.addEventListener('click', function (e) {
     members.joinInfo(String(req.query.token ?? '')));
   app.post<{ Body: Record<string, unknown> }>(`${API}/apply`, { preHandler: limit(authLimiter) }, async (req) => members.apply(req.body ?? {}));
   app.get(`${API}/org/join-requests`, { preHandler: requireMember }, async (req) => members.joinRequests(req.member!));
-  app.post<{ Params: { id: string } }>(`${API}/org/join-requests/:id/accept`, { preHandler: requireMember }, async (req) => members.acceptJoinRequest(req.member!, req.params.id));
+  app.post<{ Params: { id: string } }>(`${API}/org/join-requests/:id/accept`, { preHandler: requireMember }, async (req) => {
+    const out = await members.acceptJoinRequest(req.member!, req.params.id);
+    if (out.requesterUuid) await notifications.notify([out.requesterUuid], { kind: 'org.accepted', title: 'Your application was accepted', body: 'You are now a member of this organization. Sign in to see it.', link: 'notifications' });
+    return { accepted: true };
+  });
   app.post<{ Params: { id: string } }>(`${API}/org/join-requests/:id/decline`, { preHandler: requireMember }, async (req) => members.declineJoinRequest(req.member!, req.params.id));
   app.post<{ Params: { id: string } }>(`${API}/org/join-requests/:id/meeting`, { preHandler: requireMember }, async (req) => members.requestMeeting(req.member!, req.params.id));
 
