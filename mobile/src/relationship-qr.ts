@@ -13,7 +13,7 @@
 
 const MAGIC = 'coactos-rex';
 /** base64url characters per frame (a QR comfortably holds ~1.7 KB alphanumeric). */
-const CHUNK = 1500;
+const CHUNK = 900;
 
 function b64urlString(s: string): string {
   // UTF-8-safe base64url (the payload is ASCII after JSON; this just keeps it

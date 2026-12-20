@@ -41,6 +41,7 @@ export function QrScanner({ onData, onClose, continuous = false }: { onData: (te
   useEffect(() => {
     let cancelled = false;
     let timer: ReturnType<typeof setInterval> | null = null;
+    let vfcHandle = 0;
     let stream: MediaStream | null = null;
     const video = document.createElement('video');
     const canvas = document.createElement('canvas');
@@ -48,12 +49,19 @@ export function QrScanner({ onData, onClose, continuous = false }: { onData: (te
 
     const cleanup = () => {
       if (timer) clearInterval(timer);
+      if (vfcHandle && (video as unknown as { cancelVideoFrameCallback?: (h: number) => void }).cancelVideoFrameCallback) {
+        (video as unknown as { cancelVideoFrameCallback: (h: number) => void }).cancelVideoFrameCallback(vfcHandle);
+      }
       stream?.getTracks().forEach((t) => t.stop());
       if (hostRef.current && video.parentNode === hostRef.current) hostRef.current.removeChild(video);
     };
 
+    let lastRun = 0;
     const tick = () => {
       if (cancelled) return;
+      const now = Date.now();
+      if (now - lastRun < 120) return; // decode at most ~8/s; a QR needs far less
+      lastRun = now;
       if (video.videoWidth > 0 && video.videoHeight > 0) {
         // Downscale before decoding: the iPad's rear camera is high-resolution, and
         // running jsQR over every full-res frame stalls the animation loop, so only the
@@ -108,7 +116,16 @@ export function QrScanner({ onData, onClose, continuous = false }: { onData: (te
         if (!cancelled && host && video.parentNode !== host) host.appendChild(video);
         await video.play();
         tick();
-        timer = setInterval(tick, 200);
+        // Decode only when a genuinely new camera frame is presented (iOS delivers
+        // frames this way; a timer can keep re-reading a stale frame). Falls back to a
+        // timer where the callback is unavailable.
+        const v = video as unknown as { requestVideoFrameCallback?: (cb: () => void) => number };
+        if (typeof v.requestVideoFrameCallback === 'function') {
+          const loop = () => { if (cancelled) return; tick(); vfcHandle = v.requestVideoFrameCallback!(loop); };
+          vfcHandle = v.requestVideoFrameCallback!(loop);
+        } else {
+          timer = setInterval(tick, 180);
+        }
       } catch (e) {
         setError(cameraProblem(e));
       }
