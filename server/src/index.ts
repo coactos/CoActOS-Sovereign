@@ -77,6 +77,7 @@ async function main(command: string): Promise<void> {
     publicUrl: config.publicUrl,
     webDir: config.webDir,
     directoryUrl: config.directoryUrl,
+    pushConfig: config.push,
     onClaimed: async (info) => {
       await pushClaimed(controlCfg, info.domain, info.vtnDid);
       try { await pushUsage(controlCfg, config.domain, await computeUsageDigest(db)); } catch { /* best effort */ }

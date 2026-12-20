@@ -30,7 +30,10 @@ import { DecisionService } from './decisions/decision-service.js';
 import { VoteService } from './decisions/vote-service.js';
 import { TensionService } from './decisions/tension-service.js';
 import { AgreementService } from './agreements/agreement-service.js';
-import { ChatService, ExpoPushSender, type PushSender } from './chat/chat-service.js';
+import { ChatService } from './chat/chat-service.js';
+import { ApnsFcmPushSender, type PushConfig } from './push/apns-fcm.js';
+import type { PushSender } from './push/push.js';
+import { NotificationContentBox } from './notifications/content-box.js';
 import { EventBus } from './events/event-bus.js';
 import { LiveService } from './events/live-service.js';
 import { NotificationService } from './notifications/notification-service.js';
@@ -79,8 +82,10 @@ export interface AppDeps {
   directoryUrl?: string;
   /** Called when the founding admin claims the instance (push to the control plane). */
   onClaimed?: (info: { domain: string; vtnDid: string }) => void | Promise<void>;
-  /** Where content-free push notifications go (default: Expo's push service). */
+  /** Where content-free push notifications go (default: direct APNs/FCM). */
   push?: PushSender;
+  /** Credentials for a self-hosted push sender (APNs key + FCM service account). */
+  pushConfig?: PushConfig;
   /** Per-IP limit on API requests per minute (default 600), and per-member limit on changes (default 120). */
   requestsPerMinute?: number;
   writesPerMinute?: number;
@@ -99,8 +104,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const devices = new DeviceService({ db: deps.db, publicUrl: deps.publicUrl, trust: deps.trust });
   const governance = new GovernanceService({ db: deps.db });
   const bus = new EventBus();
-  const push = deps.push ?? new ExpoPushSender();
-  const notifications = new NotificationService({ db: deps.db, bus, push });
+  const push = deps.push ?? new ApnsFcmPushSender(deps.pushConfig ?? {});
+  const notifications = new NotificationService({ db: deps.db, bus, push, box: new NotificationContentBox(readSecret(deps.secretsDir, 'notification_secret')), domain: deps.domain });
   const members = new MemberService({
     devices,
     governance,
@@ -124,7 +129,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const signatures = new SignatureService({ db: deps.db, trust: deps.trust });
   const roles = new RoleService({ db: deps.db, governance, signatures, notifications });
   const agreements = new AgreementService({ db: deps.db, governance, signatures, notifications });
-  const chat = new ChatService({ db: deps.db, trust: deps.trust, bus, push });
+  const chat = new ChatService({ db: deps.db, trust: deps.trust, bus, push, domain: deps.domain });
   const live = new LiveService({ bus, chat, notifications });
   circles.onMemberRemoved = async (circleId, who, by) => {
     await roles.endAllInGroup(circleId, who, by);

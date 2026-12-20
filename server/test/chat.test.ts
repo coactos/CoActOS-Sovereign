@@ -6,7 +6,7 @@ import {
   InstanceClient, LinkedBrowserClient, memoryChatStore, newAgreementKeyPair, parseCoactosLink, verifyMemberDevices,
   type BrowserSigner, type ChatEngine, type LinkStore,
 } from '@coactos/client-core';
-import type { PushMessage } from '../src/chat/chat-service.ts';
+import type { PushMessage } from '../src/push/push.ts';
 import { deviceWithVta } from '../scripts/device-sim.ts';
 import { startInstance, type RunningInstance } from './helpers.ts';
 
@@ -46,13 +46,13 @@ test('an offline member gets a content-free push and decrypts the backlog when b
   const conv = await kitchenConversation(grace);
   assert.equal(conv.title, 'Kitchen');
   // Alan's phone registered for push, then went offline.
-  await api().registerPushToken(await tok(alan), 'ExponentPushToken[alan-phone]');
+  await api().registerPushToken(await tok(alan), 'alan-phone-token', 'apns');
 
   const g = await chat(grace);
   await g.send(conv.id, { t: 'text', body: 'Delivery comes at 7 tomorrow' });
   await g.send(conv.id, { t: 'text', body: 'Can someone open up?' });
   assert.equal(pushed.length, 2);
-  assert.deepEqual(pushed[0], { to: 'ExponentPushToken[alan-phone]', title: 'Acme Co-op', body: 'You have a new message', data: { conversationId: conv.id } });
+  assert.deepEqual(pushed[0], { platform: 'apns', to: 'alan-phone-token', title: 'Acme Co-op', body: 'You have a new message', data: { conversationId: conv.id, instance: 'chat.example.com' } });
   assert.ok(pushed.every((p) => !JSON.stringify(p).includes('Delivery')), 'no content in push');
 
   // Alan comes back: unread count, then the backlog decrypts on his phone.

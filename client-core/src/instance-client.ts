@@ -1031,8 +1031,8 @@ export class InstanceClient {
   chatMe(token: string) {
     return this.#call<{ deviceId: string }>('GET', '/api/v1/chat/me', { token });
   }
-  registerPushToken(token: string, pushToken: string | null) {
-    return this.#call<{ deviceId: string; push: boolean }>('POST', '/api/v1/chat/push-token', { token, body: { token: pushToken } });
+  registerPushToken(token: string, pushToken: string | null, platform?: 'apns' | 'fcm') {
+    return this.#call<{ deviceId: string; push: boolean }>('POST', '/api/v1/chat/push-token', { token, body: { token: pushToken, platform } });
   }
   chatDirectory(token: string, dids: string[]) {
     return this.#call<{ members: import('./chat/directory.js').DirectoryEntry[] }>('GET', `/api/v1/chat/directory?dids=${encodeURIComponent(dids.join(','))}`, { token });

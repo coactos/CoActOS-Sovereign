@@ -11,6 +11,7 @@ import { join } from 'node:path';
 export const SECRET_NAMES = [
   'session_secret',
   'community_key_secret',
+  'notification_secret',
   'setup_code',
 ] as const;
 export type SecretName = (typeof SECRET_NAMES)[number];

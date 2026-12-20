@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { InstanceClient } from '@coactos/client-core';
 import { deviceWithVta } from '../scripts/device-sim.ts';
 import { startInstance, type RunningInstance } from './helpers.ts';
-import type { PushMessage } from '../src/chat/chat-service.ts';
+import type { PushMessage } from '../src/push/push.ts';
 
 let inst: RunningInstance;
 type Dev = Awaited<ReturnType<typeof deviceWithVta>>;
@@ -135,7 +135,7 @@ test('read and unread; live wake-up; push only to devices that are not connected
   assert.equal((await api().notifications(await tok(alan))).notifications[0].read, true);
   assert.equal((await api().markNotificationsRead(await tok(alan), { all: true })).unread, 0);
 
-  await api().registerPushToken(await tok(alan), 'ExponentPushToken[alan]');
+  await api().registerPushToken(await tok(alan), 'alan-token', 'fcm');
   pushed.length = 0;
   // While Alan's phone waits on the live channel it is connected: it wakes up, and gets no push.
   const start = await api().events(await tok(alan), { since: 0, notificationsSince: (await api().notifications(await tok(alan))).notifications[0].id }, 0);
@@ -150,5 +150,12 @@ test('read and unread; live wake-up; push only to devices that are not connected
   // Not connected: a push that says nothing about what happened.
   await api().createVote(await tok(grace), { circleId: kitchen, title: 'Secret menu item', voteType: 'yes_no' });
   assert.equal(pushed.length, 1);
-  assert.deepEqual(pushed[0], { to: 'ExponentPushToken[alan]', title: 'Acme Co-op', body: 'You have something new to look at', data: { kind: 'notification' } });
+  assert.deepEqual(pushed[0], { platform: 'fcm', to: 'alan-token', title: 'Acme Co-op', body: 'You have something new to look at', data: { kind: 'notification', instance: 'notify.example.com' } });
+});
+
+test('the database holds no plaintext notification content', async () => {
+  const dump = JSON.stringify((await inst.env.db.query(
+    'SELECT json_agg(title || \'|\' || body || \'|\' || coalesce(link, \'\')) AS x FROM app.notifications',
+  )).rows[0]);
+  for (const s of ['Kitchen', 'Dishwasher', 'Forager', 'Buyer', 'Code of conduct', 'New oven', 'Pizza Friday', 'Secret menu item', 'Tea or coffee']) assert.ok(!dump.includes(s), s);
 });

@@ -17,31 +17,9 @@ import type { TrustDb } from '../trust/trust-db.js';
 import { IdentityError, storedLog } from '../identity/member-identity.js';
 import type { AuthedMember } from '../identity/member-service.js';
 import type { EventBus } from '../events/event-bus.js';
+import type { PushMessage, PushSender } from '../push/push.js';
 
 const MAX_PAYLOAD = 64 * 1024;
-
-export interface PushMessage { to: string; title: string; body: string; data: Record<string, string> }
-export interface PushSender { send(messages: PushMessage[]): Promise<void> }
-
-/** Expo's push service (APNs/FCM). Notifications carry no message content. */
-export class ExpoPushSender implements PushSender {
-  readonly url: string;
-  readonly accessToken: string | undefined;
-
-  constructor(url = 'https://exp.host/--/api/v2/push/send', accessToken?: string) {
-    this.url = url;
-    this.accessToken = accessToken;
-  }
-
-  async send(messages: PushMessage[]) {
-    if (!messages.length) return;
-    await fetch(this.url, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', accept: 'application/json', ...(this.accessToken ? { authorization: `Bearer ${this.accessToken}` } : {}) },
-      body: JSON.stringify(messages.map((m) => ({ ...m, sound: 'default' }))),
-    }).catch(() => {}); // best effort
-  }
-}
 
 type Q = { query: Db['query'] } | DbClient;
 
@@ -50,12 +28,14 @@ export class ChatService {
   readonly #trust: TrustDb;
   readonly #push: PushSender;
   readonly #bus: EventBus;
+  readonly #domain: string;
 
-  constructor(deps: { db: Db; trust: TrustDb; bus: EventBus; push?: PushSender }) {
+  constructor(deps: { db: Db; trust: TrustDb; bus: EventBus; push?: PushSender; domain: string }) {
     this.#db = deps.db;
     this.#trust = deps.trust;
     this.#push = deps.push ?? { send: async () => {} };
     this.#bus = deps.bus;
+    this.#domain = deps.domain;
   }
 
   // ── devices and directory ───────────────────────────────────────────────
@@ -65,10 +45,12 @@ export class ChatService {
     return { deviceId: await this.#deviceOf(m) };
   }
 
-  async registerPush(m: AuthedMember, body: { token?: unknown }) {
+  async registerPush(m: AuthedMember, body: { token?: unknown; platform?: unknown }) {
     const deviceId = await this.#deviceOf(m);
-    const token = typeof body.token === 'string' && body.token.length <= 300 ? body.token : null;
-    await this.#db.query('UPDATE app.chat_devices SET push_token = $2 WHERE id = $1', [deviceId, token]);
+    const valid = typeof body.token === 'string' && body.token.length <= 300 && (body.platform === 'apns' || body.platform === 'fcm');
+    const token = valid ? (body.token as string) : null;
+    const platform = valid ? (body.platform as 'apns' | 'fcm') : null;
+    await this.#db.query('UPDATE app.chat_devices SET push_token = $2, push_platform = $3 WHERE id = $1', [deviceId, token, platform]);
     return { deviceId, push: Boolean(token) };
   }
 
@@ -415,18 +397,22 @@ export class ChatService {
     this.#bus.emit(identityUuids, { ...event, type: String(event.type) });
   }
 
-  async #offlineDevices(identityUuids: string[]): Promise<Array<{ id: string; push_token: string }>> {
+  async #offlineDevices(identityUuids: string[]): Promise<Array<{ id: string; push_token: string; push_platform: string }>> {
     if (!identityUuids.length) return [];
     return (await this.#db.query(
-      'SELECT id, push_token FROM app.chat_devices WHERE identity_uuid = ANY($1) AND push_token IS NOT NULL AND revoked_at IS NULL', [identityUuids],
+      'SELECT id, push_token, push_platform FROM app.chat_devices WHERE identity_uuid = ANY($1) AND push_token IS NOT NULL AND push_platform IS NOT NULL AND revoked_at IS NULL', [identityUuids],
     )).rows.filter((d) => !this.#bus.isOnline(d.id));
   }
 
   /** Content-free push to devices that were not connected. */
-  async #pushNewMessage(devices: Array<{ id: string; push_token: string }>, conversationId: string) {
+  async #pushNewMessage(devices: Array<{ id: string; push_token: string; push_platform: string }>, conversationId: string) {
     if (!devices.length) return;
     const org = (await this.#db.query('SELECT org_name FROM app.instance WHERE id = 1')).rows[0]?.org_name ?? 'CoActOS';
-    await this.#push.send(devices.map((d) => ({ to: d.push_token, title: org, body: 'You have a new message', data: { conversationId } })));
+    await this.#push.send(devices.map((d) => ({
+      platform: d.push_platform === 'fcm' ? 'fcm' : 'apns',
+      to: d.push_token, title: org, body: 'You have a new message',
+      data: { conversationId, instance: this.#domain },
+    })));
   }
 
   async #tx(fn: (c: DbClient) => Promise<void>) {

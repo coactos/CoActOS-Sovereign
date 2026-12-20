@@ -3,13 +3,18 @@
  * that they will want to know (ported from CoActOS's notification feed for the
  * features CoActOS-Sovereign has). Services call `notify` when something
  * happens; people see the feed in the app, updated live, and devices that are
- * not connected get a push that says only that something is waiting.
+ * not connected get a native push that says only that something is waiting.
+ *
+ * Title, body and link are AES-256-GCM encrypted at rest (NotificationContentBox),
+ * keyed from the instance's dedicated notification secret, so a leaked app DB
+ * alone does not reveal what happened.
  */
 import type { Db } from '../db/sqlite.js';
 import { IdentityError } from '../identity/member-identity.js';
 import type { AuthedMember } from '../identity/member-service.js';
 import type { EventBus } from '../events/event-bus.js';
-import type { PushSender } from '../chat/chat-service.js';
+import type { PushSender } from '../push/push.js';
+import type { NotificationContentBox } from './content-box.js';
 
 export type NotificationKind =
   | 'role.offered' | 'role.accepted' | 'role.declined' | 'role.interest'
@@ -38,22 +43,29 @@ export class NotificationService {
   readonly #db: Db;
   readonly #bus: EventBus;
   readonly #push: PushSender;
+  readonly #box: NotificationContentBox;
+  readonly #domain: string;
 
-  constructor(deps: { db: Db; bus: EventBus; push?: PushSender }) {
+  constructor(deps: { db: Db; bus: EventBus; push?: PushSender; box: NotificationContentBox; domain: string }) {
     this.#db = deps.db;
     this.#bus = deps.bus;
     this.#push = deps.push ?? { send: async () => {} };
+    this.#box = deps.box;
+    this.#domain = deps.domain;
   }
 
   /** Notify these people (never the actor). Failures never break the action that caused them. */
   async notify(identityUuids: Iterable<string>, n: NewNotification): Promise<void> {
     const to = [...new Set(identityUuids)].filter((u) => u && u !== n.actor);
     if (!to.length) return;
+    const title = n.title.slice(0, 300);
+    const body = (n.body ?? '').slice(0, 1000);
+    const link = n.link ?? null;
     try {
       for (const u of to) {
         await this.#db.query(
           'INSERT INTO app.notifications (identity_uuid, kind, title, body, link, actor) VALUES ($1, $2, $3, $4, $5, $6)',
-          [u, n.kind, n.title.slice(0, 300), (n.body ?? '').slice(0, 1000), n.link ?? null, n.actor ?? null],
+          [u, n.kind, this.#box.seal(title), body ? this.#box.seal(body) : body, link ? this.#box.seal(link) : null, n.actor ?? null],
         );
       }
       // Decide who needs a push before waking connected devices (waking them ends their wait).
@@ -74,7 +86,7 @@ export class NotificationService {
     )).rows;
     return {
       notifications: rows.map((r) => ({
-        id: Number(r.id), kind: r.kind as NotificationKind, title: r.title as string, body: r.body as string, link: r.link as string | null,
+        id: Number(r.id), kind: r.kind as NotificationKind, title: this.#box.openOr(r.title as string), body: this.#box.openOr(r.body as string), link: r.link ? this.#box.openOr(r.link as string) : null,
         actor: r.actor_name as string | null, createdAt: r.created_at as Date, read: Boolean(r.read_at),
       })),
       unread: await this.unread(m.identityUuid),
@@ -101,16 +113,20 @@ export class NotificationService {
   }
 
   /** Recipients' devices with push tokens that are not connected now. */
-  async #offlineDevices(identityUuids: string[]): Promise<Array<{ id: string; push_token: string }>> {
+  async #offlineDevices(identityUuids: string[]): Promise<Array<{ id: string; push_token: string; push_platform: string }>> {
     return (await this.#db.query(
-      'SELECT id, push_token FROM app.chat_devices WHERE identity_uuid = ANY($1) AND push_token IS NOT NULL AND revoked_at IS NULL', [identityUuids],
+      'SELECT id, push_token, push_platform FROM app.chat_devices WHERE identity_uuid = ANY($1) AND push_token IS NOT NULL AND push_platform IS NOT NULL AND revoked_at IS NULL', [identityUuids],
     )).rows.filter((d) => !this.#bus.isOnline(d.id));
   }
 
-  /** A generic push (no details). */
-  async #pushTo(devices: Array<{ id: string; push_token: string }>) {
+  /** A generic push to devices that were not connected (never the content). */
+  async #pushTo(devices: Array<{ id: string; push_token: string; push_platform: string }>) {
     if (!devices.length) return;
     const org = (await this.#db.query('SELECT org_name FROM app.instance WHERE id = 1')).rows[0]?.org_name ?? 'CoActOS';
-    await this.#push.send(devices.map((d) => ({ to: d.push_token, title: org, body: 'You have something new to look at', data: { kind: 'notification' } })));
+    await this.#push.send(devices.map((d) => ({
+      platform: d.push_platform === 'fcm' ? 'fcm' : 'apns',
+      to: d.push_token, title: org, body: 'You have something new to look at',
+      data: { kind: 'notification', instance: this.#domain },
+    })));
   }
 }

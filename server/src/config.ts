@@ -6,6 +6,7 @@
  * local development and tests.
  */
 import { join, resolve } from 'node:path';
+import type { PushConfig } from './push/apns-fcm.js';
 
 export interface Config {
   /** Public DNS name of the instance, e.g. org.example.com. */
@@ -27,6 +28,8 @@ export interface Config {
   /** Hosting control plane the instance reports to. Unset = standalone. */
   controlUrl: string | undefined;
   controlToken: string | undefined;
+  /** Native push credentials (APNs key + FCM service account). Unset = no push. */
+  push: PushConfig;
   /** The org's attached trust hub (utility server) — Option A. Unset = standalone. */
   trustHub: TrustHubConfig;
 }
@@ -64,6 +67,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     directoryUrl: env.COACTOS_DIRECTORY_URL?.trim().replace(/\/+$/, '') || undefined,
     controlUrl: env.COACTOS_CONTROL_URL?.trim().replace(/\/+$/, '') || undefined,
     controlToken: env.COACTOS_CONTROL_TOKEN?.trim() || undefined,
+    push: {
+      apns: env.COACTOS_APNS_KEY_PATH?.trim()
+        ? { keyPath: env.COACTOS_APNS_KEY_PATH.trim(), keyId: env.COACTOS_APNS_KEY_ID?.trim() ?? '', teamId: env.COACTOS_APNS_TEAM_ID?.trim() ?? '', bundleId: env.COACTOS_APNS_BUNDLE_ID?.trim() ?? '' }
+        : undefined,
+      fcm: env.COACTOS_FCM_SERVICE_ACCOUNT_PATH?.trim()
+        ? { serviceAccountPath: env.COACTOS_FCM_SERVICE_ACCOUNT_PATH.trim(), projectId: env.COACTOS_FCM_PROJECT_ID?.trim() || undefined }
+        : undefined,
+    },
     trustHub: {
       url: env.COACTOS_TRUST_HUB_URL?.trim().replace(/\/+$/, '') || undefined,
       vtn: env.COACTOS_TRUST_HUB_VTN?.trim() || undefined,
