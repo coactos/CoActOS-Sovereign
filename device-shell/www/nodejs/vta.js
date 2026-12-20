@@ -58,7 +58,10 @@ export async function createVtaLayer(home) {
     raw.prepare('PRAGMA journal_mode = WAL').get();
     raw.prepare('PRAGMA wal_checkpoint(TRUNCATE)').get();
     raw.close();
-  } catch { /* ignore */ }
+    console.log('[vta] WAL checkpointed on open');
+  } catch (e) {
+    console.error('[vta] WAL checkpoint failed:', e);
+  }
   const ds = new SqliteDataSource(dbPath);
   return EmbeddedVtaLayer.open(ds, store);
 }
