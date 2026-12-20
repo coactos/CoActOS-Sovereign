@@ -33,6 +33,7 @@ export default function Add() {
   const [displayName, setDisplayName] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState<string | null>(null);
   const handled = useRef(false);
 
   const inspect = useCallback(async (value: string) => {
@@ -54,11 +55,17 @@ export default function Add() {
         const s = await d.client.linkPreview(link.instance, link.token);
         if (s.status !== 'pending') throw new Error(s.status === 'expired' ? 'This sign-in request expired. Reload the page on your computer.' : 'That browser is already linked.');
         setPreview({ link, orgName: s.orgName, label: s.label, fingerprint: s.fingerprint });
+      } else if (link.kind === 'setup') {
+        setPreview({ link, orgName: (await api.setupChallenge(link.token)).orgName });
       } else {
-        const orgName = link.kind === 'setup' ? (await api.setupChallenge(link.token)).orgName : (await api.inviteInfo(link.token)).orgName;
-        setPreview({ link, orgName });
-        setDisplayName((await d.vta.getVta())?.name ?? '');
+        // coactos://join (an invitation OR a landing-page open-join ticket) and
+        // coactos://apply share the join endpoint. `joinInfo` knows both; `inviteInfo`
+        // only knows invitations, which wrongly rejected fresh join/apply tickets.
+        const info = await api.joinInfo(link.token);
+        if (link.kind === 'apply' && info.mode !== 'apply') throw new Error('That link does not ask you to apply.');
+        setPreview({ link, orgName: info.orgName });
       }
+      setDisplayName((await d.vta.getVta())?.name ?? '');
     } catch (e) {
       setError((e as Error).message);
     }
@@ -76,6 +83,11 @@ export default function Add() {
       if (link.kind === 'link') {
         await d.client.approveLink(link.instance, link.token);
         router.replace(`/org/${orgParam(link.instance)}/devices`);
+      } else if (link.kind === 'apply') {
+        await d.client.applyToJoin(link.instance, link.token, displayName);
+        setPreview(null);
+        setRaw('');
+        setDone('Your application to join was sent. The organization’s admins will review it and may ask to meet before they decide.');
       } else {
         const joined = await d.client.useLink(buildCoactosLink(link), displayName);
         await d.instances.save({ url: joined.instance, orgName: joined.orgName, role: joined.role });
@@ -110,7 +122,7 @@ export default function Add() {
       );
     }
     return (
-      <Screen title={link.kind === 'setup' ? 'Set up organization' : 'Join organization'} onBack={() => setPreview(null)}>
+      <Screen title={link.kind === 'setup' ? 'Set up organization' : link.kind === 'apply' ? 'Apply to join' : 'Join organization'} onBack={() => setPreview(null)}>
         <Card>
           <Body style={{ fontWeight: '600', marginBottom: 4 }}>{preview.orgName}</Body>
           <Body muted style={{ marginBottom: 0 }}>{host}</Body>
@@ -118,11 +130,13 @@ export default function Add() {
         <Body muted>
           {link.kind === 'setup'
             ? 'You will become this organization’s founding admin. Your identity stays on this phone; the organization only receives your public keys.'
-            : 'The organization will receive your public keys and a delegation that lets CoActOS act for your identity here. Nothing else leaves this phone.'}
+            : link.kind === 'apply'
+              ? 'Your application, with your public keys, will go to this organization’s admins for review. They may ask to meet before deciding. Nothing else leaves this phone.'
+              : 'The organization will receive your public keys and a delegation that lets CoActOS act for your identity here. Nothing else leaves this phone.'}
         </Body>
         <Field label="Your name in this organization" value={displayName} onChangeText={setDisplayName} autoCapitalize="words" maxLength={80} />
         <ErrorText error={error} />
-        <Button label={link.kind === 'setup' ? 'Set up and become admin' : 'Join'} onPress={confirm} busy={busy} disabled={!displayName.trim()} />
+        <Button label={link.kind === 'setup' ? 'Set up and become admin' : link.kind === 'apply' ? 'Submit application' : 'Join'} onPress={confirm} busy={busy} disabled={!displayName.trim()} />
       </Screen>
     );
   }
@@ -135,6 +149,7 @@ export default function Add() {
       <Body muted style={{ marginTop: 16 }}>Or paste the link you were sent:</Body>
       <Field label="Invitation, setup or sign-in link" value={raw} onChangeText={setRaw} autoCapitalize="none" autoCorrect={false} placeholder="coactos://…" />
       <ErrorText error={error} />
+      {done ? <Card><Body style={{ fontWeight: '600' }}>{done}</Body></Card> : null}
       <Button label="Continue" kind="secondary" onPress={() => void inspect(raw)} disabled={!raw.trim()} />
     </Screen>
   );

@@ -2,7 +2,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { InstanceClient } from '@coactos/client-core';
+import { InstanceClient, parseCoactosLink } from '@coactos/client-core';
 import { deviceWithVta } from '../scripts/device-sim.ts';
 import { startInstance, type RunningInstance } from './helpers.ts';
 
@@ -79,4 +79,19 @@ test('apply: an application can be declined', async () => {
 
   const members = await api().members(await tok(ada));
   assert.ok(!members.members.some((m) => m.displayName === 'Leo'), 'declined applicant is not a member');
+});
+
+test('the /join page link round-trips end to end: page → parse → join', async () => {
+  await api().setOrgLanding(await tok(ada), { joinButton: 'join' });
+  const html = await (await fetch(`${inst.url}/join`)).text();
+  const m = /coactos:\/\/join\?[^"<>\s]+/.exec(html);
+  assert.ok(m, 'the /join page carries a coactos://join link');
+  const link = m[0].replace(/&amp;/g, '&').replace(/&quot;/g, '"');
+  const { instance, token } = parseCoactosLink(link);
+  assert.equal(instance, inst.url);
+  assert.equal((await api().joinInfo(token)).mode, 'join', 'the ticket is recognized before committing');
+  const mae = await deviceWithVta('Mae');
+  await mae.client.join(instance, token, 'Mae');
+  const members = await api().members(await tok(ada));
+  assert.ok(members.members.some((x) => x.displayName === 'Mae'), 'joined via the page link');
 });

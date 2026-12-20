@@ -55,8 +55,12 @@ export function QrScanner({ onData, onClose, continuous = false }: { onData: (te
     const tick = () => {
       if (cancelled) return;
       if (video.videoWidth > 0 && video.videoHeight > 0) {
-        canvas.width = video.videoWidth;
-        canvas.height = video.videoHeight;
+        // Downscale before decoding: the iPad's rear camera is high-resolution, and
+        // running jsQR over every full-res frame stalls the animation loop, so only the
+        // first frame of a multi-frame exchange ever gets read.
+        const scale = Math.min(1, 960 / video.videoWidth);
+        canvas.width = Math.round(video.videoWidth * scale);
+        canvas.height = Math.round(video.videoHeight * scale);
         ctx?.drawImage(video, 0, 0, canvas.width, canvas.height);
         const imageData = ctx?.getImageData(0, 0, canvas.width, canvas.height);
         if (imageData) {

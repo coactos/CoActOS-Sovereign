@@ -60,7 +60,7 @@ export default function ConnectInPerson() {
   // cycles into view on its own, so a hand-off needs no choreographed taps.
   useEffect(() => {
     if (!step.startsWith('show-') || frames.length <= 1 || paused) return;
-    const id = setInterval(() => setFrameIndex((i) => (i + 1) % frames.length), 2500);
+    const id = setInterval(() => setFrameIndex((i) => (i + 1) % frames.length), 4000);
     return () => clearInterval(id);
   }, [step, frames, paused]);
 
