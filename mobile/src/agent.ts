@@ -35,7 +35,19 @@ export function request<T = unknown>(op: string, payload: Record<string, unknown
   const id = `${Date.now().toString(36)}-${++seq}`;
   return new Promise<T>((resolve, reject) => {
     pending.set(id, { resolve: resolve as (v: unknown) => void, reject });
-    void plugin.send({ eventName: op, args: [{ id, ...payload }] }).catch(reject);
+    const deadline = Date.now() + 10_000;
+    const send = () => {
+      void plugin.send({ eventName: op, args: [{ id, ...payload }] }).catch((e) => {
+        // The embedded Node runtime boots asynchronously; retry until it is ready.
+        if (/not ready/i.test(String((e as Error).message)) && Date.now() < deadline) {
+          setTimeout(send, 200);
+        } else {
+          pending.delete(id);
+          reject(e);
+        }
+      });
+    };
+    send();
   });
 }
 
