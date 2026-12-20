@@ -33,17 +33,14 @@ export default function ConnectInPerson() {
   const [step, setStep] = useState('role');
   const [frames, setFrames] = useState<string[]>([]);
   const [svgs, setSvgs] = useState<string[]>([]);
-  const [frameIndex, setFrameIndex] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [scanning, setScanning] = useState(false);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<{ received: number; count: number } | null>(null);
-  const [paused, setPaused] = useState(false);
   const c = useRef<ConnectionCeremony | null>(null);
 
   useEffect(() => {
     let live = true;
-    setFrameIndex(0);
     setSvgs([]);
     void (async () => {
       const out: string[] = [];
@@ -56,13 +53,8 @@ export default function ConnectInPerson() {
     return () => { live = false; };
   }, [frames]);
 
-  // Auto-advance the presenter's frames: with the scanner holding still, each frame
-  // cycles into view on its own, so a hand-off needs no choreographed taps.
-  useEffect(() => {
-    if (!step.startsWith('show-') || frames.length <= 1 || paused) return;
-    const id = setInterval(() => setFrameIndex((i) => (i + 1) % frames.length), 4000);
-    return () => clearInterval(id);
-  }, [step, frames, paused]);
+  // A payload that does not fit in one frame is shown all at once, side by side, so a
+  // scanner reads each without depending on any timed auto-advance.
 
   const begin = async (r: Role) => {
     setBusy(true); setError(null);
@@ -84,7 +76,6 @@ export default function ConnectInPerson() {
     setStep(ceremony.step);
     setFrames(ceremony.framesToShow());
     setProgress(ceremony.scanProgress);
-    setPaused(false);
     if (ceremony.step === 'failed') setError(ceremony.error);
   };
 
@@ -125,17 +116,20 @@ export default function ConnectInPerson() {
       <Body muted>{STEP_TEXT[step] ?? step}</Body>
       <ErrorText error={error} />
 
-      {step.startsWith('show-') && svgs[frameIndex] ? (
+      {step.startsWith('show-') && svgs.length ? (
         <Card>
           <Body muted style={{ fontSize: 13 }}>
-            Showing code {frameIndex + 1} of {frames.length}{frames.length > 1 ? ' — it advances on its own, so hold still and let them scan.' : '.'}
+            {svgs.length === 1
+              ? 'Show this code — hold still and let them scan.'
+              : `Show all ${svgs.length} codes — hold still and let them scan each.`}
           </Body>
-          <View style={{ backgroundColor: '#fff', padding: 12, borderRadius: 12, alignSelf: 'center', marginTop: 12 }}>
-            <SvgXml xml={svgs[frameIndex]} width={240} height={240} />
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 8, marginTop: 12 }}>
+            {svgs.map((s, i) => (
+              <View key={i} style={{ backgroundColor: '#fff', padding: 8, borderRadius: 12 }}>
+                <SvgXml xml={s} width={svgs.length <= 2 ? 150 : 104} height={svgs.length <= 2 ? 150 : 104} />
+              </View>
+            ))}
           </View>
-          {frames.length > 1 ? (
-            <Button label={paused ? 'Resume auto-advance' : 'Pause auto-advance'} kind="link" onPress={() => setPaused((v) => !v)} />
-          ) : null}
           <Button label="They're done scanning — continue" kind="secondary" onPress={() => void advance()} busy={busy} />
         </Card>
       ) : null}

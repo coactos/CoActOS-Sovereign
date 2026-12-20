@@ -92,7 +92,19 @@ export default function Add() {
         setRaw('');
         setDone('Your application to join was sent. The organization’s admins will review it and may ask to meet before they decide.');
       } else {
-        const joined = await d.client.useLink(buildCoactosLink(link), displayName);
+        let joined: { instance: string; orgName: string; role: 'founding_admin' | 'member' };
+        try {
+          joined = await d.client.useLink(buildCoactosLink(link), displayName);
+        } catch (e) {
+          // Already a member — e.g. an application was approved since this device last
+          // saw the organization. Adopt it: open it and sign in, rather than erroring.
+          const status = (e as { status?: number }).status;
+          if (status === 409 && /already a member/i.test((e as Error).message ?? '')) {
+            joined = { instance: link.instance, orgName: preview.orgName, role: 'member' };
+          } else {
+            throw e;
+          }
+        }
         await d.instances.save({ url: joined.instance, orgName: joined.orgName, role: joined.role });
         router.replace(`/org/${orgParam(joined.instance)}`);
       }

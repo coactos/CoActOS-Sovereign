@@ -101,9 +101,12 @@ export function QrScanner({ onData, onClose, continuous = false }: { onData: (te
         video.style.height = '100%';
         video.style.objectFit = 'cover';
         video.style.borderRadius = '12px';
-        await video.play();
+        // Attach before play(): on iOS a video that starts "playing" before it is in
+        // the document can stop delivering fresh frames to the canvas, so only the first
+        // QR ever gets decoded.
         const host = hostRef.current;
         if (!cancelled && host && video.parentNode !== host) host.appendChild(video);
+        await video.play();
         tick();
         timer = setInterval(tick, 200);
       } catch (e) {
