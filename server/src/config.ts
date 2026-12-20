@@ -69,7 +69,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     controlToken: env.COACTOS_CONTROL_TOKEN?.trim() || undefined,
     push: {
       apns: env.COACTOS_APNS_KEY_PATH?.trim()
-        ? { keyPath: env.COACTOS_APNS_KEY_PATH.trim(), keyId: env.COACTOS_APNS_KEY_ID?.trim() ?? '', teamId: env.COACTOS_APNS_TEAM_ID?.trim() ?? '', bundleId: env.COACTOS_APNS_BUNDLE_ID?.trim() ?? '' }
+        ? { keyPath: env.COACTOS_APNS_KEY_PATH.trim(), keyId: env.COACTOS_APNS_KEY_ID?.trim() ?? '', teamId: env.COACTOS_APNS_TEAM_ID?.trim() ?? '', bundleId: env.COACTOS_APNS_BUNDLE_ID?.trim() ?? '', environment: env.COACTOS_APNS_ENVIRONMENT?.trim() === 'sandbox' ? 'sandbox' : 'production' }
         : undefined,
       fcm: env.COACTOS_FCM_SERVICE_ACCOUNT_PATH?.trim()
         ? { serviceAccountPath: env.COACTOS_FCM_SERVICE_ACCOUNT_PATH.trim(), projectId: env.COACTOS_FCM_PROJECT_ID?.trim() || undefined }

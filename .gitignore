@@ -23,3 +23,4 @@ directory/certs/*.key
 
 # Local development instance (trust DB and secrets).
 .dev/
+device-shell/android/app/google-services.json

@@ -57,3 +57,17 @@ test('send routes by platform and sends generic, content-free pushes', async () 
   assert.ok(sent.some((s) => s.includes('/projects/proj/messages:send')));
   rmSync(dir, { recursive: true, force: true });
 });
+
+test('APNs environment selects the right endpoint', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'coactos-push-'));
+  const pem = generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
+  const keyPath = join(dir, 'apns.p8');
+  writeFileSync(keyPath, pem);
+  const urls: string[] = [];
+  const transport: PushTransport = { apns: async (r) => { urls.push(r.url); return 200; }, fcm: async () => 200, oauth: async () => ({ access_token: 't' }) };
+  const base = { keyPath, keyId: 'K', teamId: 'T', bundleId: 'org.coactos.sovereign' };
+  await new ApnsFcmPushSender({ apns: { ...base, environment: 'production' } }, { transport }).send([{ platform: 'apns', to: 'tok', title: 't', data: {} }]);
+  await new ApnsFcmPushSender({ apns: { ...base, environment: 'sandbox' } }, { transport }).send([{ platform: 'apns', to: 'tok', title: 't', data: {} }]);
+  assert.deepEqual(urls.map((u) => new URL(u).host), ['api.push.apple.com', 'api.sandbox.push.apple.com']);
+  rmSync(dir, { recursive: true, force: true });
+});

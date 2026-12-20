@@ -21,6 +21,8 @@ export interface ApnsConfig {
   teamId: string;
   /** The app's bundle id (also the APNs topic), e.g. org.coactos.sovereign. */
   bundleId: string;
+  /** Which APNs environment this key is for (drives the endpoint). Defaults to production. */
+  environment?: 'production' | 'sandbox';
 }
 
 export interface FcmConfig {
@@ -73,7 +75,7 @@ export interface PushTransport {
   oauth(req: { url: string; body: string }): Promise<{ access_token: string; expires_in?: number }>;
 }
 
-const APNS_HOST = 'https://api.push.apple.com';
+const APNS_HOST = (env: 'production' | 'sandbox') => (env === 'sandbox' ? 'https://api.sandbox.push.apple.com' : 'https://api.push.apple.com');
 const FCM_HOST = 'https://fcm.googleapis.com/v1';
 
 function realTransport(): PushTransport {
@@ -108,7 +110,7 @@ function realTransport(): PushTransport {
 }
 
 export class ApnsFcmPushSender implements PushSender {
-  readonly #apns?: { pem: string; keyId: string; teamId: string; topic: string };
+  readonly #apns?: { pem: string; keyId: string; teamId: string; topic: string; environment: 'production' | 'sandbox' };
   readonly #fcm?: { projectId: string; sa: ServiceAccount };
   readonly #transport: PushTransport;
   readonly #now: () => number;
@@ -121,7 +123,7 @@ export class ApnsFcmPushSender implements PushSender {
     if (cfg.apns?.keyPath) {
       const a = cfg.apns;
       if (!a.keyId || !a.teamId || !a.bundleId) throw new Error('APNs push needs keyId, teamId and bundleId');
-      this.#apns = { pem: readFileSync(a.keyPath, 'utf8'), keyId: a.keyId, teamId: a.teamId, topic: a.bundleId };
+      this.#apns = { pem: readFileSync(a.keyPath, 'utf8'), keyId: a.keyId, teamId: a.teamId, topic: a.bundleId, environment: a.environment ?? 'production' };
     }
     if (cfg.fcm?.serviceAccountPath) {
       const sa = JSON.parse(readFileSync(cfg.fcm.serviceAccountPath, 'utf8')) as ServiceAccount;
@@ -142,7 +144,7 @@ export class ApnsFcmPushSender implements PushSender {
       if (!this.#apns) return;
       const jwt = this.#apnsToken();
       const status = await this.#transport.apns({
-        url: `${APNS_HOST}/3/device/${encodeURIComponent(m.to)}`, jwt, topic: this.#apns.topic,
+        url: `${APNS_HOST(this.#apns.environment)}/3/device/${encodeURIComponent(m.to)}`, jwt, topic: this.#apns.topic,
         body: JSON.stringify({ aps: { alert: { title: m.title, ...(m.body ? { body: m.body } : {}) }, sound: 'default' }, data: m.data }),
       });
       if (status !== 200) console.error(`[push] apns status ${status}`);
