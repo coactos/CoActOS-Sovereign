@@ -142,12 +142,12 @@ export default function ConnectInPerson() {
 
       {!step.startsWith('show-') && step !== 'done' && step !== 'failed' ? (
         scanning ? (
-          <>
-            {progress
-              ? <Text style={{ color: t.accent, fontWeight: '700', marginBottom: 8 }}>✓ Captured {progress.received} of {progress.count} — keep holding still…</Text>
-              : <Body muted style={{ marginBottom: 8 }}>Point the camera at their code and hold still.</Body>}
-            <QrScanner continuous onData={(text) => void onScan(text)} onClose={() => setScanning(false)} />
-          </>
+          <QrScanner
+            continuous
+            message={progress ? `✓ Captured ${progress.received} of ${progress.count} — keep holding still…` : 'Point the camera at their code and hold still.'}
+            onData={(text) => void onScan(text)}
+            onClose={() => setScanning(false)}
+          />
         ) : (
           <Button label="Scan their code" onPress={() => { setScanning(true); setError(null); }} />
         )

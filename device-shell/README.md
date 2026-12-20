@@ -86,11 +86,16 @@ Capacitor only ever *asks* for a permission the app has **declared**. An undecla
 denied instantly, with no dialog, which reads as "this app has no camera and no way to give it
 one" — exactly how the QR scanner failed once:
 
-- `android/app/src/main/AndroidManifest.xml` declares **`CAMERA`** for the scanner's
-  `getUserMedia`. Capacitor's `onPermissionRequest` maps WebRTC video capture to it and shows
-  the real Android dialog — but only for a permission that is declared.
-- `ios/App/App/Info.plist` declares **`NSCameraUsageDescription`** for the same reason (iOS
-  shows that text in its prompt).
+- `android/app/src/main/AndroidManifest.xml` declares **`CAMERA`**, and
+  `ios/App/App/Info.plist` declares **`NSCameraUsageDescription`** — both for the scanner.
+
+Scanning runs on the **native** camera via `@capacitor-mlkit/barcode-scanning`
+(ML Kit on Android, AVFoundation on iOS), pinned in **both** `device-shell/package.json`
+(native) and `mobile/package.json` (the WebView's JS half). This replaced the WebView's
+raw `getUserMedia` + jsQR camera, whose iOS feed froze after its first frame — so a
+continuous multi-code exchange stopped at "1 of N" and went no further. Native scanning
+autofocuses and does not freeze; `mobile/src/qr-scanner.tsx` keeps the `getUserMedia` path
+only as a plain-browser fallback.
 
 Add any later capability that needs the OS (microphone, photos, location) in **both** places, or
 the feature will look missing rather than asked-for. `mobile/src/qr-scanner.tsx` is the pattern

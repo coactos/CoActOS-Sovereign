@@ -5,8 +5,10 @@
  *   link    → approve a computer's browser to sign in as you
  *   connect → someone's in-person code: confirm you know each other
  *
- * Uses the shell's web camera scanner (getUserMedia + jsQR), which is what works
- * inside the Capacitor WebView the device app actually runs in.
+ * Uses the shell's native camera scanner (@capacitor-mlkit/barcode-scanning:
+ * ML Kit on Android, AVFoundation on iOS), which is what scans reliably inside the
+ * Capacitor WebView the device app actually runs in. The WebView's raw getUserMedia
+ * camera freezes after its first frame on iOS, so it is only a browser fallback now.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocalSearchParams, useRouter } from 'expo-router';
