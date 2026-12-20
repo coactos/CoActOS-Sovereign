@@ -22,6 +22,7 @@ import { jdkAdvice, resolveJdk } from './java-home.mjs';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const NODE_APP = path.join(ROOT, 'www', 'nodejs');
 const SHIM = path.join(ROOT, 'patches', 'argon2-shim');
+const NOISE_CRYPTO_PATCH = path.join(ROOT, 'patches', 'libp2p-noise-crypto');
 const PLUGIN = path.join(ROOT, 'node_modules', '@capawesome', 'capacitor-nodejs');
 
 /** Force the iOS steps even before `ios/` exists (used by `npm run ios:init`). */
@@ -66,7 +67,7 @@ function installedNodeMajor(versionHeader) {
   } catch { return null; }
 }
 
-// ── [1] embedded app deps + the pure-JS argon2 shim ──
+// ── [1] embedded app deps + the pure-JS argon2 + noise-crypto shims ──
 function installNodeApp() {
   run('npm', ['install', '--no-audit', '--no-fund'], NODE_APP);
   const scope = path.join(NODE_APP, 'node_modules', '@node-rs');
@@ -77,7 +78,12 @@ function installNodeApp() {
   }
   fs.mkdirSync(scope, { recursive: true });
   fs.cpSync(SHIM, path.join(scope, 'argon2'), { recursive: true });
-  console.log('  installed www/nodejs deps; replaced @node-rs/argon2 with the pure-JS shim');
+  // WASM-free noise crypto: the nodejs-mobile iOS runtime has no `WebAssembly`,
+  // and `@chainsafe/libp2p-noise`'s Node entry instantiates its WASM `@chainsafe/as-*`
+  // crypto at import. Use the package's own browser entry (pure `@noble/*`) instead.
+  const noiseCrypto = path.join(NODE_APP, 'node_modules', '@chainsafe', 'libp2p-noise', 'dist', 'src', 'crypto', 'index.js');
+  fs.cpSync(path.join(NOISE_CRYPTO_PATCH, 'index.js'), noiseCrypto);
+  console.log('  installed www/nodejs deps; argon2 shim + WASM-free noise crypto applied');
 }
 
 // ── [2] Android: pin the Node 24 runtime ──
