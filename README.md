@@ -30,7 +30,7 @@ own app-neutral identity (VTA) on their phone; CoActOS is one app context on it.
 | `server/` | The instance server (Fastify; **SQLite** app DB; SQLite instance trust DB) |
 | `mobile/` | The UI source for iOS, Android and web (Expo) — built to a web export for the device shell and the browser |
 | `deploy/` | Docker Compose stack, backups and the operator guide ([deploy/README.md](deploy/README.md); [fresh-machine quickstart](deploy/QUICKSTART.md)) |
-| `docs/` | [Plan](docs/plan.md), [decisions](docs/decisions.md), [utility-server integration](docs/utility-server-integration.md), [security review](docs/security-review.md) |
+| `docs/` | [Plan](docs/plan.md), [decisions](docs/decisions.md), [utility-server integration](docs/utility-server-integration.md), [security review](docs/security-review.md), [releasing & updates](docs/releases-and-updates.md) |
 
 The P2P Trust Stack is consumed as the published **[`@p2p-trust-stack/core`](https://www.npmjs.com/package/@p2p-trust-stack/core)** / **`app-api`** (0.2.0), not a vendored copy.
 
