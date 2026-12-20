@@ -1,7 +1,8 @@
 /** The current organization's session and signed-in member, shared by all org pages. */
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Me } from '@coactos/client-core';
 import { openOrg, type OrgSession } from './session';
+import { devicePushRegistration } from './push';
 
 interface OrgState {
   session: OrgSession | null;
@@ -25,6 +26,7 @@ export function OrgProvider({ instance, children }: { instance: string; children
   const [error, setError] = useState<string | null>(null);
   const [signedOut, setSignedOut] = useState(false);
   const [unreadNotifications, setUnreadNotifications] = useState(0);
+  const registeredPush = useRef(false);
   const signOut = useCallback(() => setSignedOut(true), []);
 
   const reload = useCallback(async () => {
@@ -34,6 +36,15 @@ export function OrgProvider({ instance, children }: { instance: string; children
       setSession(s);
       setMe(await s.api.me(await s.token()));
       setSignedOut(false);
+      // Register this device for native push with this instance (once per mount).
+      if (!registeredPush.current) {
+        registeredPush.current = true;
+        void (async () => {
+          const reg = await devicePushRegistration();
+          if (!reg) return;
+          try { await s.api.registerPushToken(await s.token(), reg.token, reg.platform); } catch { /* best effort */ }
+        })();
+      }
     } catch (e) {
       setError((e as Error).message);
       if ((e as { status?: number }).status === 401 || /not linked/i.test((e as Error).message)) setSignedOut(true);

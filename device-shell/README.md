@@ -97,6 +97,30 @@ the feature will look missing rather than asked-for. `mobile/src/qr-scanner.tsx`
 to copy: name the failure, and leave a way through that does not need the permission (the paste
 field under the scanner).
 
+## Push notifications (APNs + FCM)
+
+The device app receives native push; the instance server sends content-free
+wake-ups (see `mobile/src/push.ts` — the only file that names the plugin — and
+`server/src/push`). The plugins are pinned in **both** `device-shell/package.json`
+(native) and `mobile/package.json` (the WebView's JS half): `@capacitor/push-notifications`
+(^8.1.3, matching Capacitor 8). `npx cap sync` wires its native code; `npm run sync` does.
+
+- **Android** — nothing else to hand-edit: `google-services.json` lives in
+  `android/app/` (gitignored), the `com.google.gms.google-services` plugin applies in
+  `app/build.gradle` when that file is present, and `AndroidManifest.xml` declares
+  `POST_NOTIFICATIONS` (Android 13+). Build with `npm run android:build`.
+- **iOS** — additionally needs the **capability**, which only Xcode can write: open
+  `ios/App/App.xcodeproj`, select the App target → **Signing & Capabilities** →
+  **+ Capability** → add **Push Notifications** *and* **Background Modes → Remote
+  notifications** (this creates the `aps-environment` entitlement). Then
+  `npm run ios:build`.
+- iOS push needs a **physical device**, not the simulator. The token's environment
+  (sandbox = Xcode dev build, production = TestFlight/App Store) is set by how the app
+  is signed, and the instance picks the matching APNs key via `COACTOS_APNS_ENVIRONMENT`.
+
+On sign-in the app asks for permission and registers the device token with the instance
+(`registerPushToken`); a browser/plain-web app never touches any of this.
+
 ## Two hard gotchas (handled here; see `www/nodejs/index.js`)
 
 
