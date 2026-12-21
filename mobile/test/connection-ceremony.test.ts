@@ -75,3 +75,39 @@ test('in-person ceremony: both sides reach done and hold each other’s VRC', as
   assert.equal(initiator.theirs?.did, 'did:scid:vh:1:bbb');
   assert.equal(responder.theirs?.did, 'did:scid:vh:1:aaa');
 });
+
+test('cycling codes: repeats, back-to-back and out-of-order reads still complete the exchange', async () => {
+  // What the live scanner actually sees: the presenter's frames cycle on screen while the
+  // other phone keeps reading, so every code is seen again (sometimes twice in a row, and
+  // in a different order) before the set is complete. The transport must ignore the
+  // repeats and finish the exchange exactly as it does with one clean read per code.
+  const a = makeActions('did:scid:vh:1:aaa');
+  const b = makeActions('did:scid:vh:1:bbb');
+  const initiator = new ConnectionCeremony('initiator', a.actions);
+  const responder = new ConnectionCeremony('responder', b.actions);
+  await Promise.all([initiator.start(), responder.start()]);
+
+  let guard = 0;
+  while (initiator.step !== 'done' || responder.step !== 'done') {
+    if (initiator.step === 'failed' || responder.step === 'failed') {
+      throw new Error(`failed: ${initiator.error ?? responder.error} (${initiator.step} / ${responder.step})`);
+    }
+    if (++guard > 500) throw new Error(`stuck at ${initiator.step} / ${responder.step}`);
+    for (const [shower, scanner] of [[initiator, responder], [responder, initiator]] as const) {
+      if (!shower.showing) continue;
+      const frames = shower.framesToShow();
+      const reads = [...frames].reverse().concat(frames, frames, frames.slice(0, 1));
+      for (const f of reads) await scanner.scan(f);
+      await shower.advance();
+    }
+    await new Promise((r) => setTimeout(r, 0));
+  }
+
+  assert.equal(initiator.step, 'done');
+  assert.equal(responder.step, 'done');
+  assert.equal(initiator.error, null);
+  assert.equal(responder.error, null);
+  // Each side still holds exactly one VRC — the repeats were not taken as new payloads.
+  assert.equal(a.kept.length, 1);
+  assert.equal(b.kept.length, 1);
+});

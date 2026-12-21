@@ -88,28 +88,33 @@ one" — exactly how the QR scanner failed once:
 
 - `android/app/src/main/AndroidManifest.xml` declares **`CAMERA`**, and
   `ios/App/App/Info.plist` declares **`NSCameraUsageDescription`** — both for the scanner.
-  `Info.plist` also declares **`NSPhotoLibraryUsageDescription`** and
-  **`NSPhotoLibraryAddUsageDescription`**: the camera plugin refuses to open at all
-  ("You are missing … in your Info.plist file") unless *all three* keys are present.
+  With the declaration in place the WebView's own `getUserMedia` prompts properly on both
+  platforms: on Android Capacitor's `BridgeWebChromeClient.onPermissionRequest` turns the
+  page's video-capture request into the runtime `CAMERA` dialog (and `Bridge` sets
+  `mediaPlaybackRequiresUserGesture=false`), and on iOS `CAPBridgeViewController` builds the
+  WKWebView with `allowsInlineMediaPlayback = true` and
+  `mediaTypesRequiringUserActionForPlayback = []`.
 
-Scanning uses `mobile/src/qr-scanner.tsx`. Inside the device shell it takes a **photo** of
-the code with the native camera (`@capacitor/camera` — AVFoundation on iOS, the system
-camera on Android) and decodes that photo with jsQR. The WebView's own getUserMedia stream
-freezes on iOS after its first frame, so it could never read a chunked, multi-code
-exchange; one photo is one code, and the in-person ceremony asks for one photo per frame. A
-plain browser has no native plugin, so there the scanner keeps the single-shot getUserMedia
-path (a fresh stream per scan, as before).
+Scanning uses `mobile/src/qr-scanner.tsx`: an **in-app live preview** (`getUserMedia`) that
+jsQR reads as it updates. That is the only shape that fits an in-person exchange — one
+person holds a screen up while the other phone keeps its camera on it and the codes cycle
+past. (`@capacitor/camera`'s `getPhoto` looks tempting but is wrong here: the system camera
+opens full screen and returns one still per shot, so a single photo of a dense, chunked QR
+code is all there is to decode and nothing can be retried.) `Info.plist` also still carries
+**`NSPhotoLibraryUsageDescription`** / **`NSPhotoLibraryAddUsageDescription`**, and
+`@capacitor/camera` stays pinned in both `device-shell/package.json` and
+`mobile/package.json` for photo sharing; the scanner does not call it.
 
-Do **not** put a `Camera.requestPermissions()` pre-check in front of `getPhoto`: the plugin
-already asks for the camera itself when the picker opens (iOS `showCamera` →
-`AVCaptureDevice.requestAccess`, Android `openCamera` → `checkCameraPermissions`) and
-reports a refusal as "User denied access to camera", which the scanner turns into the
-Settings message. An up-front `requestPermissions()` with no argument list also prompts for
-Photos, which this flow never uses.
-
-`@capacitor/camera` is pinned in **both** `device-shell/package.json` (native) and
-`mobile/package.json` (the WebView's JS half: `8.2.8`), like
-`@capacitor/push-notifications`. `npx cap sync` wires its native code; `npm run sync` does.
+**iOS WKWebView can stop delivering camera frames** while Safari does not — WebKit bug
+[275527](https://bugs.webkit.org/show_bug.cgi?id=275527): the capture fails, the video track
+goes muted, and the preview freezes on its last frame (still NEW through iOS 18). A frozen
+preview is what left the multi-code exchange stuck at "1 of N". The scanner therefore
+watches the picture: a frame fingerprint (a live camera changes it on every read, a frozen
+one repeats it byte for byte) plus the track's `mute`/`ended` events. After a stall it stops
+the stream and opens a fresh one — the fresh stream's first frame is decoded — and it also
+reopens on returning to the foreground. Reports are deduplicated (each text once per scan
+session) and cooled down (`COOLDOWN_MS`), so a code still on screen is never handled twice.
+Do not "fix" this by switching the scanner to `@capacitor/camera` photos.
 
 Add any later capability that needs the OS (microphone, photos, location) in **both** places, or
 the feature will look missing rather than asked-for. `mobile/src/qr-scanner.tsx` is the pattern

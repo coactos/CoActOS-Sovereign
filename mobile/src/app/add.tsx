@@ -5,10 +5,10 @@
  *   link    → approve a computer's browser to sign in as you
  *   connect → someone's in-person code: confirm you know each other
  *
- * Scanning is one photo per code: `mobile/src/qr-scanner.tsx` photographs the code
- * with the native camera (`@capacitor/camera`) inside the device shell, because iOS
- * freezes the WebView's raw getUserMedia stream after its first frame. A plain
- * browser has no native plugin, so there it keeps the single-shot getUserMedia path.
+ * Uses the shell's in-app camera scanner (getUserMedia + jsQR in
+ * `mobile/src/qr-scanner.tsx`), which works inside the Capacitor WebView on both
+ * platforms; on iOS the scanner reopens the stream when WKWebView stops delivering
+ * frames (WebKit bug 275527).
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocalSearchParams, useRouter } from 'expo-router';
