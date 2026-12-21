@@ -88,16 +88,33 @@ one" — exactly how the QR scanner failed once:
 
 - `android/app/src/main/AndroidManifest.xml` declares **`CAMERA`**, and
   `ios/App/App/Info.plist` declares **`NSCameraUsageDescription`** — both for the scanner.
+  `Info.plist` also declares **`NSPhotoLibraryUsageDescription`** and
+  **`NSPhotoLibraryAddUsageDescription`**: the camera plugin refuses to open at all
+  ("You are missing … in your Info.plist file") unless *all three* keys are present.
 
-Scanning uses `mobile/src/qr-scanner.tsx` (getUserMedia + jsQR) — the WebView reads the
-raw camera, no native plugin. iOS freezes a camera stream that stays running (a continuous
-multi-code scan would stop at "1 of N"), so the scanner does one discrete scan per code and
-the in-person ceremony re-mounts it for each frame of a chunked exchange.
+Scanning uses `mobile/src/qr-scanner.tsx`. Inside the device shell it takes a **photo** of
+the code with the native camera (`@capacitor/camera` — AVFoundation on iOS, the system
+camera on Android) and decodes that photo with jsQR. The WebView's own getUserMedia stream
+freezes on iOS after its first frame, so it could never read a chunked, multi-code
+exchange; one photo is one code, and the in-person ceremony asks for one photo per frame. A
+plain browser has no native plugin, so there the scanner keeps the single-shot getUserMedia
+path (a fresh stream per scan, as before).
+
+Do **not** put a `Camera.requestPermissions()` pre-check in front of `getPhoto`: the plugin
+already asks for the camera itself when the picker opens (iOS `showCamera` →
+`AVCaptureDevice.requestAccess`, Android `openCamera` → `checkCameraPermissions`) and
+reports a refusal as "User denied access to camera", which the scanner turns into the
+Settings message. An up-front `requestPermissions()` with no argument list also prompts for
+Photos, which this flow never uses.
+
+`@capacitor/camera` is pinned in **both** `device-shell/package.json` (native) and
+`mobile/package.json` (the WebView's JS half: `8.2.8`), like
+`@capacitor/push-notifications`. `npx cap sync` wires its native code; `npm run sync` does.
 
 Add any later capability that needs the OS (microphone, photos, location) in **both** places, or
 the feature will look missing rather than asked-for. `mobile/src/qr-scanner.tsx` is the pattern
 to copy: name the failure, and leave a way through that does not need the permission (the paste
-field under the scanner).
+field under the scanner on the add screen).
 
 ## Push notifications (APNs + FCM)
 

@@ -2,6 +2,11 @@
  * Connect in person: the offline, in-person VRC ceremony, driven step-by-step.
  * One person goes first (generates the request), the other second (the accept).
  * Identity codes and the signed handshake are exchanged as chunked QR frames.
+ *
+ * One code is one QR frame and one photo. The presenter holds a code on screen
+ * until the other person has photographed it, then taps "Next code": a photo
+ * takes longer than a few seconds, so auto-advancing the frames would leave the
+ * scanner re-photographing whichever code happened to be up.
  */
 import { useEffect, useRef, useState } from 'react';
 import { ScrollView, Text, View } from 'react-native';
@@ -26,6 +31,16 @@ const STEP_TEXT: Record<string, string> = {
   failed: 'Something went wrong',
 };
 
+/** "code 2 of 3" for a chunked-exchange frame, or null for any other QR text. */
+function frameOf(text: string): string | null {
+  const p = text.trim().split('|');
+  if (p.length !== 5 || p[0] !== 'coactos-rex') return null;
+  const index = Number(p[2]);
+  const count = Number(p[3]);
+  if (!Number.isInteger(index) || !Number.isInteger(count) || index < 0 || count < 1) return null;
+  return `code ${index + 1} of ${count}`;
+}
+
 export default function ConnectInPerson() {
   const t = useTheme();
   const router = useRouter();
@@ -37,10 +52,7 @@ export default function ConnectInPerson() {
   const [error, setError] = useState<string | null>(null);
   const [scanning, setScanning] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [progress, setProgress] = useState<{ received: number; count: number } | null>(null);
-  const [paused, setPaused] = useState(false);
-  const [scanNonce, setScanNonce] = useState(0);
-  const [debugDecoded, setDebugDecoded] = useState<string | null>(null);
+  const [scanStatus, setScanStatus] = useState<string | null>(null);
   const c = useRef<ConnectionCeremony | null>(null);
 
   useEffect(() => {
@@ -57,14 +69,6 @@ export default function ConnectInPerson() {
     })();
     return () => { live = false; };
   }, [frames]);
-
-  // Auto-advance the presenter's frames: with the scanner holding still, each frame
-  // cycles into view on its own, so a hand-off needs no choreographed taps.
-  useEffect(() => {
-    if (!step.startsWith('show-') || frames.length <= 1 || paused) return;
-    const id = setInterval(() => setFrameIndex((i) => (i + 1) % frames.length), 4000);
-    return () => clearInterval(id);
-  }, [step, frames, paused]);
 
   const begin = async (r: Role) => {
     setBusy(true); setError(null);
@@ -85,8 +89,6 @@ export default function ConnectInPerson() {
     if (!ceremony) return;
     setStep(ceremony.step);
     setFrames(ceremony.framesToShow());
-    setProgress(ceremony.scanProgress);
-    setPaused(false);
     if (ceremony.step === 'failed') setError(ceremony.error);
   };
 
@@ -97,20 +99,38 @@ export default function ConnectInPerson() {
     try { await ceremony.advance(); refresh(); } finally { setBusy(false); }
   };
 
+  const startScan = () => {
+    setError(null);
+    setScanStatus(null);
+    setScanning(true);
+  };
+
   const onScan = async (text: string) => {
     const ceremony = c.current;
-    if (!ceremony || busy) return;
-    setDebugDecoded(text);
+    if (!ceremony) return;
+    const which = frameOf(text);
+    const before = ceremony.scanProgress?.received ?? 0;
     try {
       await ceremony.scan(text);
       refresh();
       if (ceremony.step === 'done') { router.back(); return; }
-      // More frames to collect: hold the progress up for a beat, then re-open the
-      // camera for the next photo.
-      if (ceremony.step.startsWith('scan-')) {
-        await new Promise((r) => setTimeout(r, 1200));
-        setScanNonce((n) => n + 1);
+      if (!ceremony.step.startsWith('scan-')) {
+        // The payload is complete — the next step is ours to show.
+        setScanning(false);
+        setScanStatus(null);
+        return;
       }
+      // Still collecting frames: say what this photo was, then let them line up
+      // the next one (the camera re-opens only when they tap).
+      const after = ceremony.scanProgress?.received ?? 0;
+      if (!which) {
+        setScanStatus('That QR code is not part of this exchange. Point the camera at their screen and try again.');
+      } else if (after > before) {
+        setScanStatus(`✓ Captured ${which}. Ask them to tap “Next code”, then take the next photo.`);
+      } else {
+        setScanStatus(`You already captured ${which}. Ask them to tap “Next code”, then take a new photo.`);
+      }
+      setScanning(false);
     } catch (e) { setError((e as Error).message); }
   };
 
@@ -137,13 +157,15 @@ export default function ConnectInPerson() {
       {step.startsWith('show-') && svgs[frameIndex] ? (
         <Card>
           <Body muted style={{ fontSize: 13 }}>
-            Showing code {frameIndex + 1} of {frames.length}{frames.length > 1 ? ' — it advances on its own, so hold still and let them scan.' : '.'}
+            {frames.length > 1
+              ? `Code ${frameIndex + 1} of ${frames.length} — hold it on screen for their photo, then tap “Next code”.`
+              : 'Hold this code on screen for their photo.'}
           </Body>
           <View style={{ backgroundColor: '#fff', padding: 12, borderRadius: 12, alignSelf: 'center', marginTop: 12 }}>
             <SvgXml xml={svgs[frameIndex]} width={260} height={260} />
           </View>
           {frames.length > 1 ? (
-            <Button label={paused ? 'Resume auto-advance' : 'Pause auto-advance'} kind="link" onPress={() => setPaused((v) => !v)} />
+            <Button label="Next code" onPress={() => setFrameIndex((i) => (i + 1) % frames.length)} />
           ) : null}
           <Button label="They're done scanning — continue" kind="secondary" onPress={() => void advance()} busy={busy} />
         </Card>
@@ -151,21 +173,16 @@ export default function ConnectInPerson() {
 
       {!step.startsWith('show-') && step !== 'done' && step !== 'failed' ? (
         scanning ? (
-          <>
-            {debugDecoded ? (
-              <Body muted style={{ fontSize: 11, marginBottom: 4 }}>
-                [debug] {(() => { const p = debugDecoded.split('|'); return p.length === 5 && p[0] === 'coactos-rex' ? `decoded frame ${Number(p[2]) + 1} of ${p[3]}` : `decoded "${debugDecoded.slice(0, 40)}"`; })()}
-              </Body>
-            ) : null}
-            <QrScanner
-              key={scanNonce}
-              message={progress ? `✓ Captured ${progress.received} of ${progress.count} — take the next photo` : 'Point the camera at their code and take a photo.'}
-              onData={(text) => void onScan(text)}
-              onClose={() => setScanning(false)}
-            />
-          </>
+          <QrScanner
+            message={scanStatus ?? 'Point the camera at their code and take a photo.'}
+            onData={(text) => void onScan(text)}
+            onClose={() => { setScanning(false); setScanStatus(null); }}
+          />
         ) : (
-          <Button label="Scan their code" onPress={() => { setScanning(true); setScanNonce(0); setDebugDecoded(null); setError(null); }} />
+          <>
+            {scanStatus ? <Body muted>{scanStatus}</Body> : null}
+            <Button label={scanStatus ? 'Take the next photo' : 'Scan their code'} onPress={startScan} />
+          </>
         )
       ) : null}
 
