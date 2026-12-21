@@ -39,6 +39,7 @@ export default function ConnectInPerson() {
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState<{ received: number; count: number } | null>(null);
   const [paused, setPaused] = useState(false);
+  const [scanNonce, setScanNonce] = useState(0);
   const c = useRef<ConnectionCeremony | null>(null);
 
   useEffect(() => {
@@ -60,7 +61,7 @@ export default function ConnectInPerson() {
   // cycles into view on its own, so a hand-off needs no choreographed taps.
   useEffect(() => {
     if (!step.startsWith('show-') || frames.length <= 1 || paused) return;
-    const id = setInterval(() => setFrameIndex((i) => (i + 1) % frames.length), 3000);
+    const id = setInterval(() => setFrameIndex((i) => (i + 1) % frames.length), 4000);
     return () => clearInterval(id);
   }, [step, frames, paused]);
 
@@ -101,7 +102,10 @@ export default function ConnectInPerson() {
     try {
       await ceremony.scan(text);
       refresh();
-      if (ceremony.step === 'done') router.back();
+      if (ceremony.step === 'done') { router.back(); return; }
+      // More frames to collect for this payload: re-mount the scanner for a fresh
+      // (single) stream — iOS freezes a stream it has to keep running.
+      if (ceremony.step.startsWith('scan-')) setScanNonce((n) => n + 1);
     } catch (e) { setError((e as Error).message); }
   };
 
@@ -143,13 +147,13 @@ export default function ConnectInPerson() {
       {!step.startsWith('show-') && step !== 'done' && step !== 'failed' ? (
         scanning ? (
           <QrScanner
-            continuous
+            key={scanNonce}
             message={progress ? `✓ Captured ${progress.received} of ${progress.count} — keep holding still…` : 'Point the camera at their code and hold still.'}
             onData={(text) => void onScan(text)}
             onClose={() => setScanning(false)}
           />
         ) : (
-          <Button label="Scan their code" onPress={() => { setScanning(true); setError(null); }} />
+          <Button label="Scan their code" onPress={() => { setScanning(true); setScanNonce(0); setError(null); }} />
         )
       ) : null}
 

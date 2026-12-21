@@ -89,13 +89,10 @@ one" — exactly how the QR scanner failed once:
 - `android/app/src/main/AndroidManifest.xml` declares **`CAMERA`**, and
   `ios/App/App/Info.plist` declares **`NSCameraUsageDescription`** — both for the scanner.
 
-Scanning runs on the **native** camera via `@capacitor-mlkit/barcode-scanning`
-(ML Kit on Android, AVFoundation on iOS), pinned in **both** `device-shell/package.json`
-(native) and `mobile/package.json` (the WebView's JS half). This replaced the WebView's
-raw `getUserMedia` + jsQR camera, whose iOS feed froze after its first frame — so a
-continuous multi-code exchange stopped at "1 of N" and went no further. Native scanning
-autofocuses and does not freeze; `mobile/src/qr-scanner.tsx` keeps the `getUserMedia` path
-only as a plain-browser fallback.
+Scanning uses `mobile/src/qr-scanner.tsx` (getUserMedia + jsQR) — the WebView reads the
+raw camera, no native plugin. iOS freezes a camera stream that stays running (a continuous
+multi-code scan would stop at "1 of N"), so the scanner does one discrete scan per code and
+the in-person ceremony re-mounts it for each frame of a chunked exchange.
 
 Add any later capability that needs the OS (microphone, photos, location) in **both** places, or
 the feature will look missing rather than asked-for. `mobile/src/qr-scanner.tsx` is the pattern
