@@ -95,6 +95,11 @@ export function QrScanner({ onData, onClose, message }: {
         const host = hostRef.current;
         if (!cancelled && host && video.parentNode !== host) host.appendChild(video);
         await video.play();
+        // Let a freshly (re)acquired stream push a live frame before decoding: on
+        // iOS a new stream can briefly surface a stale frame and re-decode the
+        // previous code. A short settle avoids the "same code over and over" case.
+        await new Promise((r) => setTimeout(r, 700));
+        if (cancelled) return;
         tick();
         timer = setInterval(tick, 120);
       } catch (e) {

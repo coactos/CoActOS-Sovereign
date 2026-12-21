@@ -40,6 +40,7 @@ export default function ConnectInPerson() {
   const [progress, setProgress] = useState<{ received: number; count: number } | null>(null);
   const [paused, setPaused] = useState(false);
   const [scanNonce, setScanNonce] = useState(0);
+  const [debugDecoded, setDebugDecoded] = useState<string | null>(null);
   const c = useRef<ConnectionCeremony | null>(null);
 
   useEffect(() => {
@@ -99,6 +100,7 @@ export default function ConnectInPerson() {
   const onScan = async (text: string) => {
     const ceremony = c.current;
     if (!ceremony || busy) return;
+    setDebugDecoded(text);
     try {
       await ceremony.scan(text);
       refresh();
@@ -146,14 +148,21 @@ export default function ConnectInPerson() {
 
       {!step.startsWith('show-') && step !== 'done' && step !== 'failed' ? (
         scanning ? (
-          <QrScanner
-            key={scanNonce}
-            message={progress ? `✓ Captured ${progress.received} of ${progress.count} — keep holding still…` : 'Point the camera at their code and hold still.'}
-            onData={(text) => void onScan(text)}
-            onClose={() => setScanning(false)}
-          />
+          <>
+            {debugDecoded ? (
+              <Body muted style={{ fontSize: 11, marginBottom: 4 }}>
+                [debug] {(() => { const p = debugDecoded.split('|'); return p.length === 5 && p[0] === 'coactos-rex' ? `decoded frame ${Number(p[2]) + 1} of ${p[3]}` : `decoded "${debugDecoded.slice(0, 40)}"`; })()}
+              </Body>
+            ) : null}
+            <QrScanner
+              key={scanNonce}
+              message={progress ? `✓ Captured ${progress.received} of ${progress.count} — keep holding still…` : 'Point the camera at their code and hold still.'}
+              onData={(text) => void onScan(text)}
+              onClose={() => setScanning(false)}
+            />
+          </>
         ) : (
-          <Button label="Scan their code" onPress={() => { setScanning(true); setScanNonce(0); setError(null); }} />
+          <Button label="Scan their code" onPress={() => { setScanning(true); setScanNonce(0); setDebugDecoded(null); setError(null); }} />
         )
       ) : null}
 
