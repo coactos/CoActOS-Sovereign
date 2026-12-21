@@ -1,36 +1,49 @@
 /**
- * A single, discrete QR scan for the device shell (Capacitor WebView) and plain
- * browsers.
+ * QR scanner for the device shell (Capacitor WebView) and plain browsers.
  *
- * iOS delivers the first frame of a *fresh* getUserMedia stream reliably, but it
- * freezes a stream that is kept running — which is why the join/org scan works
- * while a long-lived, continuous multi-frame scan stops at "1 of N". So this
- * component always does exactly one scan: acquire the camera, decode one code,
- * stop. The in-person ceremony re-mounts it for each frame of a chunked exchange.
+ * The WebView's raw getUserMedia camera delivers one frame and then freezes on iOS,
+ * so a continuous multi-frame exchange can only ever read a single code. Instead we
+ * capture a real photo with the native camera (`@capacitor/camera`, the official
+ * plugin — AVFoundation on iOS, the same mechanism as the already-working push
+ * plugin) and decode it with jsQR. One call is one photo; the in-person ceremony
+ * re-mounts this component for each frame of a chunked exchange.
  */
 import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
+import { Camera, CameraResultType, CameraSource } from '@capacitor/camera';
 import jsQR from 'jsqr';
 import { Body, Button } from './ui';
 
-/**
- * Why the camera did not open, in words someone can act on. A refusal is the one
- * case they can fix, so it says where — and every case points at the paste field,
- * which is the way through when a camera is not available at all.
- */
 function cameraProblem(err: unknown): string {
   const name = (err as { name?: string })?.name ?? '';
   const msg = (err as { message?: string })?.message ?? '';
-  if (name === 'NotAllowedError' || name === 'SecurityError' || /denied|permission|camera access/i.test(msg)) {
-    return 'CoActOS is not allowed to use the camera. Allow Camera for CoActOS in the phone’s Settings and tap Scan again — or paste the link below instead.';
+  if (/denied|permission|not allowed|camera access/i.test(name + ' ' + msg)) {
+    return 'CoActOS is not allowed to use the camera. Allow Camera for CoActOS in the phone’s Settings and tap Scan again.';
   }
-  if (name === 'NotFoundError' || name === 'OverconstrainedError' || /no camera|unsupported/i.test(msg)) {
-    return 'This device has no camera CoActOS can use. Paste the link below instead.';
+  if (/no camera|unsupported|cannot/i.test(msg)) {
+    return 'This camera is not available right now. Tap "Try again" and hold still.';
   }
-  if (name === 'NotReadableError' || /another app|in use/i.test(msg)) {
-    return 'Another app is using the camera. Close it and tap Scan again — or paste the link below instead.';
-  }
-  return `The camera could not be opened${name || msg ? ` (${name || msg})` : ''}. Paste the link below instead.`;
+  return `Could not take a photo${name || msg ? ` (${name || msg})` : ''}. Tap "Try again".`;
+}
+
+async function decodePhoto(base64?: string): Promise<string | null> {
+  if (!base64) return null;
+  const img = new Image();
+  img.src = `data:image/jpeg;base64,${base64}`;
+  await new Promise<void>((resolve, reject) => {
+    img.onload = () => resolve();
+    img.onerror = () => reject(new Error('failed to load photo'));
+  });
+  const scale = Math.min(1, 1280 / img.width);
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(img.width * scale));
+  canvas.height = Math.max(1, Math.round(img.height * scale));
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx) return null;
+  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+  const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  const code = jsQR(imageData.data, imageData.width, imageData.height);
+  return code?.data ?? null;
 }
 
 export function QrScanner({ onData, onClose, message }: {
@@ -38,82 +51,55 @@ export function QrScanner({ onData, onClose, message }: {
   onClose: () => void;
   message?: string;
 }) {
-  const hostRef = useRef<HTMLDivElement | null>(null);
   const onDataRef = useRef(onData);
   onDataRef.current = onData;
   const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
-    let timer: ReturnType<typeof setInterval> | null = null;
-    let stream: MediaStream | null = null;
-    const video = document.createElement('video');
-    const canvas = document.createElement('canvas');
-    const ctx = canvas.getContext('2d', { willReadFrequently: true });
-
-    const cleanup = () => {
-      if (timer) clearInterval(timer);
-      stream?.getTracks().forEach((t) => t.stop());
-      if (hostRef.current && video.parentNode === hostRef.current) hostRef.current.removeChild(video);
-    };
-
-    const tick = () => {
-      if (cancelled || video.videoWidth <= 0 || video.videoHeight <= 0) return;
-      const scale = Math.min(1, 960 / video.videoWidth);
-      canvas.width = Math.round(video.videoWidth * scale);
-      canvas.height = Math.round(video.videoHeight * scale);
-      ctx?.drawImage(video, 0, 0, canvas.width, canvas.height);
-      const imageData = ctx?.getImageData(0, 0, canvas.width, canvas.height);
-      if (!imageData) return;
-      const code = jsQR(imageData.data, imageData.width, imageData.height);
-      if (code?.data) {
-        cancelled = true;
-        cleanup();
-        onDataRef.current(code.data);
-      }
-    };
-
     void (async () => {
       try {
-        const attempts: MediaStreamConstraints[] = [
-          { video: { facingMode: { ideal: 'environment' } } },
-          { video: true },
-        ];
-        let refused: unknown = null;
-        for (const constraints of attempts) {
-          try { stream = await navigator.mediaDevices.getUserMedia(constraints); break; } catch (e) { refused = e; }
+        const perm = await Camera.requestPermissions();
+        if (perm.camera !== 'granted' && (perm.camera as string) !== 'limited') {
+          setError('CoActOS is not allowed to use the camera. Allow Camera for CoActOS in Settings and tap Scan again.');
+          return;
         }
-        if (!stream) { setError(cameraProblem(refused)); return; }
-        if (cancelled) { cleanup(); return; }
-        video.srcObject = stream;
-        video.setAttribute('playsinline', '');
-        video.setAttribute('muted', '');
-        video.style.width = '100%';
-        video.style.height = '100%';
-        video.style.objectFit = 'cover';
-        video.style.borderRadius = '12px';
-        const host = hostRef.current;
-        if (!cancelled && host && video.parentNode !== host) host.appendChild(video);
-        await video.play();
-        // Let a freshly (re)acquired stream push a live frame before decoding: on
-        // iOS a new stream can briefly surface a stale frame and re-decode the
-        // previous code. A short settle avoids the "same code over and over" case.
-        await new Promise((r) => setTimeout(r, 700));
         if (cancelled) return;
-        tick();
-        timer = setInterval(tick, 120);
+        const photo = await Camera.getPhoto({
+          resultType: CameraResultType.Base64,
+          source: CameraSource.Camera,
+          quality: 100,
+          width: 1280,
+          correctOrientation: true,
+        });
+        if (cancelled) return;
+        const text = await decodePhoto(photo.base64String);
+        if (cancelled) return;
+        if (text) {
+          onDataRef.current(text);
+        } else {
+          setError('No QR code found in that photo. Hold the phone still and tap "Try again".');
+        }
       } catch (e) {
-        setError(cameraProblem(e));
+        if (cancelled) return;
+        const msg = (e as { message?: string })?.message ?? '';
+        setError(/cancel/i.test(msg) ? 'Capture cancelled.' : cameraProblem(e));
       }
     })();
-
-    return () => { cancelled = true; cleanup(); };
-  }, []);
+    return () => { cancelled = true; };
+  }, [attempt]);
 
   return (
     <View style={styles.wrap}>
-      <View ref={hostRef as never} style={styles.preview} />
-      {error ? <Body muted>{error}</Body> : <Body muted>{message ?? 'Point the camera at the QR code…'}</Body>}
+      {error ? (
+        <>
+          <Body muted>{error}</Body>
+          <Button label="Try again" onPress={() => { setError(null); setAttempt((a) => a + 1); }} />
+        </>
+      ) : (
+        <Body muted>{message ?? 'The camera will open — point it at the QR code and take a photo.'}</Body>
+      )}
       <Button label="Cancel" kind="secondary" onPress={onClose} />
     </View>
   );
@@ -121,5 +107,4 @@ export function QrScanner({ onData, onClose, message }: {
 
 const styles = StyleSheet.create({
   wrap: { marginBottom: 12 },
-  preview: { height: 300, backgroundColor: '#000', borderRadius: 12, overflow: 'hidden', marginBottom: 12 },
 });

@@ -105,9 +105,12 @@ export default function ConnectInPerson() {
       await ceremony.scan(text);
       refresh();
       if (ceremony.step === 'done') { router.back(); return; }
-      // More frames to collect for this payload: re-mount the scanner for a fresh
-      // (single) stream — iOS freezes a stream it has to keep running.
-      if (ceremony.step.startsWith('scan-')) setScanNonce((n) => n + 1);
+      // More frames to collect: hold the progress up for a beat, then re-open the
+      // camera for the next photo.
+      if (ceremony.step.startsWith('scan-')) {
+        await new Promise((r) => setTimeout(r, 1200));
+        setScanNonce((n) => n + 1);
+      }
     } catch (e) { setError((e as Error).message); }
   };
 
@@ -156,7 +159,7 @@ export default function ConnectInPerson() {
             ) : null}
             <QrScanner
               key={scanNonce}
-              message={progress ? `✓ Captured ${progress.received} of ${progress.count} — keep holding still…` : 'Point the camera at their code and hold still.'}
+              message={progress ? `✓ Captured ${progress.received} of ${progress.count} — take the next photo` : 'Point the camera at their code and take a photo.'}
               onData={(text) => void onScan(text)}
               onClose={() => setScanning(false)}
             />
