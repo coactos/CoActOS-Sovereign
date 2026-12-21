@@ -95,26 +95,56 @@ one" — exactly how the QR scanner failed once:
   WKWebView with `allowsInlineMediaPlayback = true` and
   `mediaTypesRequiringUserActionForPlayback = []`.
 
-Scanning uses `mobile/src/qr-scanner.tsx`: an **in-app live preview** (`getUserMedia`) that
-jsQR reads as it updates. That is the only shape that fits an in-person exchange — one
-person holds a screen up while the other phone keeps its camera on it and the codes cycle
-past. (`@capacitor/camera`'s `getPhoto` looks tempting but is wrong here: the system camera
-opens full screen and returns one still per shot, so a single photo of a dense, chunked QR
-code is all there is to decode and nothing can be retried.) `Info.plist` also still carries
-**`NSPhotoLibraryUsageDescription`** / **`NSPhotoLibraryAddUsageDescription`**, and
-`@capacitor/camera` stays pinned in both `device-shell/package.json` and
-`mobile/package.json` for photo sharing; the scanner does not call it.
+### The scanner: WebView camera on Android, native AVFoundation on iOS
 
-**iOS WKWebView can stop delivering camera frames** while Safari does not — WebKit bug
-[275527](https://bugs.webkit.org/show_bug.cgi?id=275527): the capture fails, the video track
-goes muted, and the preview freezes on its last frame (still NEW through iOS 18). A frozen
-preview is what left the multi-code exchange stuck at "1 of N". The scanner therefore
-watches the picture: a frame fingerprint (a live camera changes it on every read, a frozen
-one repeats it byte for byte) plus the track's `mute`/`ended` events. After a stall it stops
-the stream and opens a fresh one — the fresh stream's first frame is decoded — and it also
-reopens on returning to the foreground. Reports are deduplicated (each text once per scan
-session) and cooled down (`COOLDOWN_MS`), so a code still on screen is never handled twice.
-Do not "fix" this by switching the scanner to `@capacitor/camera` photos.
+`mobile/src/qr-scanner.tsx` picks the camera by platform.
+
+- **Android and every browser** use the WebView's own live preview (`getUserMedia`) that jsQR
+  reads as it updates. That works and is left alone.
+- **iOS** uses the `QrScan` plugin in `patches/ios-qr-scanner/QrScanPlugin.swift`: a full-screen
+  `AVCaptureSession` preview with `AVCaptureMetadataOutput` reading QR codes, reporting each
+  read to JS (`scan`) and carrying JS's one line of text (`setMessage`, `stop`).
+  `mobile/src/native-qr.ts` is the port; JS still deduplicates, as it does for the WebView
+  feed.
+
+**Why iOS cannot use the WebView camera for this** — and why stream handling cannot fix it:
+
+- WebKit bug [275527](https://bugs.webkit.org/show_bug.cgi?id=275527) reproduces **only in
+  WKWebView**, not Safari ("We only reproduced in iOS WKWebview"): the capture fails, the
+  video track goes **muted** and the preview freezes on its last frame.
+- WebKit bug [252465](https://bugs.webkit.org/show_bug.cgi?id=252465) is the same failure on
+  iOS 18.0.x (`A MediaStreamTrack ended due to a capture failure`), and it is **sticky**:
+  reopening streams, reloading the page, reinstalling the app and even restarting the phone
+  did not clear it for its reporters — a fresh launch, a device restart or an iOS update did.
+  WebKit 284232 (Dec 2024, in the GPU process) fixed the bundle-id lookup behind part of it,
+  which is why it comes and goes by iOS version. `gruhn/vue-qrcode-reader#298`, a QR library
+  that hit the same wall, closed with "no known fix available".
+- That is what the multi-code exchange hit on the iPhone: the first fresh stream delivered a
+  frame, then the capture died and stayed dead, leaving every attempt at "Captured 1 of 3".
+  A watchdog or a reopened stream cannot recover a failure that is not per-stream.
+
+Do not point iOS back at `getUserMedia`, and do not switch the scanner to
+`@capacitor/camera` photos: `getPhoto` opens the system camera full screen and returns one
+still per shot, so a single photo of a dense, chunked QR code is all there is to decode and
+nothing can be retried. The native scanner reads continuously while the other phone's codes
+cycle past.
+
+**Registering the plugin.** `cap sync ios` builds `packageClassList` in
+`ios/App/App/capacitor.config.json` from the plugin sources it finds in `node_modules`, and
+`ios/` itself is generated (`cap add ios`) and gitignored — so the plugin's source lives in
+`patches/ios-qr-scanner/QrScanPlugin.swift` and `scripts/patch-ios-scanner.mjs` installs it
+after every `cap add ios` / `cap sync ios` (`npm run ios:init` and `npm run ios:sync` run
+it): it copies the file into `ios/App/App/`, adds it to the App target in
+`ios/App/App.xcodeproj/project.pbxproj`, and points `SceneDelegate.swift` at
+`BridgeViewController` — a `CAPBridgeViewController` subclass whose `capacitorDidLoad()`
+calls `bridge?.registerPluginInstance(QrScanPlugin())`. Lose that step and the JS port has
+nothing behind it (the scanner reports that the camera could not be opened); `npm run
+ios:build` re-installs it and rebuilds.
+
+`Info.plist` also still carries **`NSPhotoLibraryUsageDescription`** /
+**`NSPhotoLibraryAddUsageDescription`**, and `@capacitor/camera` stays pinned in both
+`device-shell/package.json` and `mobile/package.json` for photo sharing; the scanner does not
+call it.
 
 Add any later capability that needs the OS (microphone, photos, location) in **both** places, or
 the feature will look missing rather than asked-for. `mobile/src/qr-scanner.tsx` is the pattern

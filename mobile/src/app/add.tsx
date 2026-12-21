@@ -5,10 +5,9 @@
  *   link    → approve a computer's browser to sign in as you
  *   connect → someone's in-person code: confirm you know each other
  *
- * Uses the shell's in-app camera scanner (getUserMedia + jsQR in
- * `mobile/src/qr-scanner.tsx`), which works inside the Capacitor WebView on both
- * platforms; on iOS the scanner reopens the stream when WKWebView stops delivering
- * frames (WebKit bug 275527).
+ * Uses the shell's in-app camera scanner (`mobile/src/qr-scanner.tsx`): the WebView's
+ * `getUserMedia` + jsQR on Android and in a browser, and the native `QrScan` scanner on
+ * iOS, where the WKWebView camera fails and stays failed (WebKit bugs 275527 and 252465).
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocalSearchParams, useRouter } from 'expo-router';

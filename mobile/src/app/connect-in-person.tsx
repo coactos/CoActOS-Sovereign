@@ -7,7 +7,9 @@
  * camera stays open (QrScanner, continuous), so the scanner meets each code as it comes
  * around; "Next code" moves on at once when both are ready. A code still in view is
  * deduplicated by the scanner and ignored by the frame decoder, so it is never counted
- * twice.
+ * twice. On iOS the scanner is a full-screen native overlay (the WebView's camera cannot
+ * carry the exchange there — see `qr-scanner.tsx`), and it shows the captured count
+ * itself; on Android and in a browser the preview sits inside this screen.
  */
 import { useEffect, useRef, useState } from 'react';
 import { ScrollView, Text, View } from 'react-native';
@@ -18,6 +20,7 @@ import { ConnectionCeremony, type Role } from '../connection-ceremony';
 import { realCeremonyActions } from '../relationship-ceremony';
 import { Body, Button, Card, ErrorText, SectionTitle, useTheme } from '../ui';
 import { QrScanner } from '../qr-scanner';
+import { usingNativeScanner } from '../native-qr';
 
 const STEP_TEXT: Record<string, string> = {
   'show-identity': 'Show your code',
@@ -112,6 +115,14 @@ export default function ConnectInPerson() {
     } catch (e) { setError((e as Error).message); }
   };
 
+  // The scanner's own line. On iOS the scanner is a full-screen native overlay that covers
+  // this card, so its line carries the count; the WebView preview leaves room for the
+  // accent line above it and only says what is happening.
+  const nativeScanner = usingNativeScanner();
+  const scanMessage = progress
+    ? (nativeScanner ? `✓ Captured ${progress.received} of ${progress.count} — keep holding still…` : 'Reading the next code…')
+    : 'Point the camera at their code and hold still.';
+
   if (!role) {
     return (
       <ScrollView style={{ backgroundColor: t.bg }} contentContainerStyle={{ padding: 20, paddingTop: 72 }}>
@@ -153,13 +164,15 @@ export default function ConnectInPerson() {
       {!step.startsWith('show-') && step !== 'done' && step !== 'failed' ? (
         scanning ? (
           <>
-            {progress ? (
+            {/* The native iOS scanner is a full-screen overlay and shows the count itself
+                (it is the `message` below); the WebView preview leaves room for this line. */}
+            {progress && !nativeScanner ? (
               <Text style={{ color: t.accent, fontWeight: '700', marginBottom: 8 }}>✓ Captured {progress.received} of {progress.count} — keep holding still…</Text>
             ) : null}
             <QrScanner
               continuous
-              message={progress ? 'Reading the next code…' : 'Point the camera at their code and hold still.'}
-              onData={(text) => void onScan(text)}
+              message={scanMessage}
+              onData={(text) => onScan(text)}
               onClose={() => setScanning(false)}
             />
           </>
