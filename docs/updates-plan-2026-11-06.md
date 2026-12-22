@@ -385,15 +385,17 @@ the embedded Node app (`www/nodejs/{index.js,bootstrap.env,package.json}`), the 
   `channel.on('<op>')` and every Node terminal event is rendered.
 - Not a workspace (keeps the Docker build untouched). Build steps in `device-shell/README.md`.
 
-**To port from `agent-app-mobile`:** `init-bootstrap.mjs` + a real relay; the iOS path + the C++20
-plugin patch; confirm the exact `Nodejs.channel` API + Gradle runtime variable names; drop the Expo
-web export into `www/`.
+**To port from `agent-app-mobile`:** the iOS path + the C++20 plugin patch; confirm the exact
+`Nodejs.channel` API + Gradle runtime variable names; drop the Expo web export into `www/`.
+(The `init-bootstrap.mjs` + relay item from the original list was **dropped**: the app has no
+relay. Instances are reached over HTTPS from a scanned `coactos://` link, in-person connections
+exchange QR payloads verified locally, and `www/nodejs/index.js` never read `bootstrap.env`.)
 
 ## 29. S3 build-readiness: bootstrap, plugin patch, Expo web (a/b/c)
 
 Pulled the three remaining `agent-app-mobile` pieces so the shell is build-ready.
 
-**(a) bootstrap + plugin patch.** `device-shell/scripts/init-bootstrap.mjs` (copied verbatim;
+**(a) bootstrap + plugin patch.** *(The bootstrap half was later removed — nothing in the app reads `bootstrap.env`; see the note above.)* `device-shell/scripts/init-bootstrap.mjs` (copied verbatim;
 GPL-3.0-only OR commercial, Trust Stackers) writes `www/nodejs/bootstrap.env` from a relay host plus
 `--peer-id` (or `--seed-hex`/`--words-file` to *derive* it — the seed is never written: a client holds
 no key material). `npm run init:bootstrap`. `patches/capacitor-nodejs-cxx20.patch` sets

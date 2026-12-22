@@ -13,7 +13,6 @@
     "check-bridge": "node scripts/check-bridge.mjs",
     "build:web": "node scripts/build-web.mjs",
     "bundle:vta": "node scripts/bundle-vta.mjs",
-    "init:bootstrap": "node scripts/init-bootstrap.mjs",
     "android:init": "cap add android",
     "sync": "npm run bundle:vta && npm run setup && npm run check-bridge && cap sync android && node scripts/patch-android-backup.mjs && node ../scripts/sync-device-version.mjs",
     "android:build": "npm run sync && node scripts/gradle.mjs assembleDebug",

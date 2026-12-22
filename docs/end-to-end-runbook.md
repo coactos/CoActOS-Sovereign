@@ -219,8 +219,7 @@ export ANDROID_HOME="$HOME/Library/Android/sdk"
 export JAVA_HOME="$(brew --prefix openjdk@21)/libexec/openjdk.jdk/Contents/Home"   # NOT JDK 25
 export PATH="$JAVA_HOME/bin:$PATH"
 
-# point the agent at a relay the org/hub uses (skip → LAN-only):
-npm run init:bootstrap -- --host <relay-dns-or-ip> --peer-id <12D3Koo…>   # writes www/nodejs/bootstrap.env
+# no relay to configure: the app reaches instances over HTTPS from a scanned coactos:// link
 
 # (re)build if you changed anything (fully offline now: runtime + lint deps are pinned/preseeded)
 npm run setup            # pins Node 24 runtime, NDK 27, C++20, preseeded lint jars

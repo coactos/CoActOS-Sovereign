@@ -337,14 +337,6 @@ function verify() {
   if (shimPkg.version !== '0.0.0-shim') throw new Error(`@node-rs/argon2 is not the shim (version ${shimPkg.version})`);
   console.log('  ok: @node-rs/argon2 is the shim');
 
-  const bootstrap = path.join(NODE_APP, 'bootstrap.env');
-  const relay = fs.existsSync(bootstrap) ? fs.readFileSync(bootstrap, 'utf8') : '';
-  if (/^\s*BOOTSTRAP_SEED_HEX\s*=\s*\S/m.test(relay)) {
-    throw new Error('bootstrap.env carries BOOTSTRAP_SEED_HEX — a client must hold no key material');
-  }
-  const relayHost = /^BOOTSTRAP_HOST=(.+)$/m.exec(relay)?.[1]?.trim();
-  console.log(relayHost ? `  ok: bootstrap.env -> relay ${relayHost}` : '  ok: bootstrap.env empty (LAN-only, no relay)');
-
   const smoke = `
     const { createAgentStack, createNodeHost, API_VERSION } = await import('@p2p-trust-stack/app-api');
     const { mkdtempSync } = await import('node:fs');

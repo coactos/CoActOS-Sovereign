@@ -9,7 +9,7 @@ the Capacitor Node.js bridge. This mirrors [`TrustStackers/agent-app-mobile`](ht
   `mobile/`). Generated files (`index.html`, `_expo/`, `assets/`, …) are gitignored; only
   `www/nodejs/` (the embedded agent) is committed here.
 - **`www/nodejs/`** — the embedded Node app (the stack agent): `index.js` (composition
-  root), `bootstrap.env` (relay config).
+  root), `app.js` / `vta.js` (the app-data and VTA layers), `vta.bundle.mjs` (built).
 - **`patches/argon2-shim/`** — a pure-JS `@node-rs/argon2` stand-in (copied from
   `agent-app-mobile`; native N-API addons don't load in the embedded runtime on Android).
 
@@ -228,12 +228,6 @@ npm run ios:build    # xcodebuild
 `setup --ios` downloads `NodeMobile.xcframework` + Node headers into the plugin's `ios/libnode/`
 and patches `Package.swift` `.gnucxx17` → `.gnucxx20` (the iOS twin of the Android CMake patch);
 both are needed for any Node ≥ 22 runtime. `cap sync ios` needs a working CocoaPods.
-
-## Relay / bootstrap
-
-`npm run init:bootstrap -- --host <dns-or-ip> --peer-id <12D3Koo…>` writes
-`www/nodejs/bootstrap.env` (the relay this app registers with). A client holds **no seed** — pass
-`--seed-hex`/`--words-file` only to *derive* the peer ID. An empty `bootstrap.env` = LAN-only.
 
 ## UI
 

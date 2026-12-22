@@ -35,6 +35,13 @@ Identity survives an app update **iff**: same bundle id, installed as an *update
 phrase is the backstop: it deterministically regenerates the VTA, so a member can
 restore on any device and re-link.
 
+## No bootstrap relay
+
+The device app has **no** relay or bootstrap config. A `coactos://` link from a QR code
+carries the instance URL and the app talks to it over HTTPS; in-person connections are QR
+payloads verified locally; pushes go instance → APNs/FCM. The embedded agent's stack runs
+in its LAN-only mode, so nothing in the release path needs a reachable relay.
+
 ---
 
 ## One-time store setup
