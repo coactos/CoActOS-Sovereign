@@ -217,6 +217,31 @@ For the same reason, `setup` pre-seeds three sizeable Google-Maven lint jars (`i
 and lists that directory **first** in `allprojects`; AGP's `extractDebugAnnotations` otherwise
 resolves them from `dl.google.com` mid-build and "Read timed out"s on the same throttled link.
 
+## Brand assets (icon + splash)
+
+The logo lives in `../mobile/assets/` — three tracked PNGs, everything else is generated:
+
+| file | size | what |
+| --- | --- | --- |
+| `icon.png` | 1024², **opaque** | the app icon (gradient border + mark); `mobile/app.json`'s `expo.icon` |
+| `icon-mark.png` | 1024², transparent | the mark alone — Android adaptive foreground, splash screens |
+| `icon-512.png` | 512², opaque | the store-listing icon (Play Console wants 512×512) |
+
+`scripts/patch-icons.mjs` cuts every platform size out of those three (pure Node + zlib, so it
+also runs on the Linux CI runner — no `sips`, no `sharp`). It writes into the generated trees,
+so `npm run android:init` / `npm run ios:init` and every `sync` / `ios:sync` re-apply it:
+
+- `mipmap-{mdpi..xxxhdpi}/ic_launcher.png` (48–192) and `…_round.png` — legacy launcher icon
+  (API 24–25); `…_foreground.png` (108–432) — the 108dp **adaptive** layer, mark inside the
+  66dp safe zone, white plate from `values/ic_launcher_background.xml`.
+- `drawable{,-port-*,-land-*}/splash.png` — white launch background with the mark.
+- `AppIcon.appiconset/AppIcon-512@2x.png` — the single-size 1024 AppIcon (no alpha; the App
+  Store rejects an alpha icon) and `Splash.imageset/splash-2732x2732*.png`.
+
+Changed the logo? Drop the new files in and run `npm run icons` — that also refreshes the
+tracked derivatives (`mobile/assets/favicon.png`, the Expo `android-icon-*`/`splash-icon.png`
+names, `../landing/` icons and the `../store/` Play graphics), then commit them.
+
 ## iOS
 
 ```bash
