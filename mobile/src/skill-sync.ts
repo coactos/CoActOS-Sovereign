@@ -5,7 +5,8 @@
  * next time it or the Personal Space is opened.
  */
 import { SkillSync } from '@coactos/client-core';
-import { skillStore, type SkillOffer, type SkillSyncState } from './personal-space';
+import { sameOrg, skillsPending } from './org-skills';
+import { skillStore, type SkillOffer } from './personal-space';
 import { IS_WEB, knownOrgs, openOrg } from './session';
 
 const RETRY_MS = 60_000;
@@ -18,19 +19,6 @@ const engine = new SkillSync({
   },
   record: (org, outcome) => skillStore.recordSync(org, outcome),
 });
-
-/** Whether two addresses are one organization; the same rule as the app DB's `orgKey`. */
-export function sameOrg(a: string, b: string): boolean {
-  const key = (s: string) => { const u = new URL(s); return (u.origin + u.pathname).replace(/\/+$/, ''); };
-  return key(a) === key(b);
-}
-
-/** Whether an organization still has to receive the latest change, and why the last try failed. */
-export function skillsPending(state: SkillSyncState, org: string): { pending: boolean; error: string | null } {
-  const at = state.orgs.find((o) => sameOrg(o.org, org));
-  const pending = state.revision > (at?.revision ?? 0);
-  return { pending, error: pending ? at?.error ?? null : null };
-}
 
 let retry: ReturnType<typeof setTimeout> | null = null;
 

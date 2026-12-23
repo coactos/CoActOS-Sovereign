@@ -2,9 +2,10 @@
 import { useEffect, useState } from 'react';
 import { Text } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import type { MemberSummary } from '@coactos/client-core';
+import { SKILL_LEVEL_LABELS, type MemberSummary } from '@coactos/client-core';
 import { useOrg } from '../../../../org-context';
-import { Body, Button, Card, ErrorText, Screen, useTheme } from '../../../../ui';
+import { SharedProfileView } from '../../../../profile-choice';
+import { Body, Button, Card, ErrorText, Screen, SectionTitle, useTheme } from '../../../../ui';
 import { IS_WEB, orgParam } from '../../../../session';
 import { getDevice } from '../../../../device';
 
@@ -38,6 +39,21 @@ export default function MemberProfile() {
           <Text style={{ color: t.fg, fontSize: 12 }} selectable>{member.did}</Text>
         </Card>
       ) : null}
+      {member ? (
+        <>
+          <SectionTitle>Profile</SectionTitle>
+          {member.profile ? <Card><SharedProfileView profile={member.profile} /></Card> : <Body muted>No profile shown here yet.</Body>}
+          <SectionTitle>Skills</SectionTitle>
+          {member.skills?.length ? null : <Body muted>No skills shown here yet.</Body>}
+          {member.skills?.map((s) => (
+            <Card key={s.uuid}>
+              <Text style={{ color: t.fg, fontSize: 16, fontWeight: '600' }}>{s.name} · {SKILL_LEVEL_LABELS[s.mastery]}</Text>
+              {s.category ? <Text style={{ color: t.muted, fontSize: 13 }}>{s.category}</Text> : null}
+              {s.description ? <Text style={{ color: t.muted, fontSize: 13 }}>{s.description}</Text> : null}
+            </Card>
+          ))}
+        </>
+      ) : null}
       {member && member.did !== me?.did ? (
         <Card>
           <Body muted>
@@ -47,7 +63,7 @@ export default function MemberProfile() {
           <Button label="Open Connections" kind="secondary" onPress={() => router.push('/connections')} />
         </Card>
       ) : null}
-      <Body muted>Teams, projects and roles for each person will appear on their profile in a later update.</Body>
+      <Body muted>Someone’s teams, projects and roles are not shown here yet.</Body>
     </Screen>
   );
 }

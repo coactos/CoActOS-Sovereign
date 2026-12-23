@@ -3,6 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import type { Me } from '@coactos/client-core';
 import { openOrg, type OrgSession } from './session';
 import { devicePushRegistration } from './push';
+import { syncProfiles } from './profile-sync';
 import { syncSkills } from './skill-sync';
 
 interface OrgState {
@@ -37,8 +38,9 @@ export function OrgProvider({ instance, children }: { instance: string; children
       setSession(s);
       setMe(await s.api.me(await s.token()));
       setSignedOut(false);
-      // Opening an organization (which joining one ends with) brings its copy of your skills up to date.
+      // Opening an organization (which joining one ends with) brings its copy of your skills and profile up to date.
       void syncSkills(instance);
+      void syncProfiles(instance);
       // Register this device for native push with this instance (once per mount).
       if (!registeredPush.current) {
         registeredPush.current = true;

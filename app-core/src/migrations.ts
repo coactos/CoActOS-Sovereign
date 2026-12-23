@@ -8,7 +8,7 @@
  * The SQL is stored inline (not read from disk) because the agent bundles it and
  * the device has no filesystem access to migration files at runtime.
  */
-export const APP_SCHEMA_VERSION = 6;
+export const APP_SCHEMA_VERSION = 8;
 
 export const APP_MIGRATIONS: ReadonlyArray<{ filename: string; sql: string }> = [
   {
@@ -258,6 +258,65 @@ CREATE TABLE skill_offer_decided (
   org       TEXT NOT NULL,
   name_key  TEXT NOT NULL,
   PRIMARY KEY (org, name_key)
+);
+`,
+  },
+  {
+    filename: '0007_profile_choice.sql',
+    sql: `
+-- Which of the person's profiles (they live in the trust DB) each organization gets.
+-- No row: it gets the default one. org is the organization's instance URL.
+CREATE TABLE profile_choice (
+  org           TEXT PRIMARY KEY,
+  profile_uuid  TEXT NOT NULL
+);
+
+-- What each organization was last to be sent. The revision grows whenever that changes
+-- (seconds since 1970, or one more than before); the organization is up to date
+-- when it has accepted this revision.
+CREATE TABLE profile_sync (
+  org        TEXT PRIMARY KEY,
+  content    TEXT NOT NULL DEFAULT '',
+  revision   INTEGER NOT NULL DEFAULT 0,
+  accepted   INTEGER NOT NULL DEFAULT 0,
+  synced_at  INTEGER,
+  error      TEXT
+);
+`,
+  },
+  {
+    filename: '0008_documents.sql',
+    sql: `
+-- The person's own documents. They exist only here. Times are in milliseconds since 1970.
+CREATE TABLE document (
+  uuid         TEXT PRIMARY KEY,
+  title        TEXT NOT NULL,
+  description  TEXT NOT NULL DEFAULT '',
+  content      TEXT NOT NULL DEFAULT '',
+  doc_type     TEXT NOT NULL DEFAULT 'note',
+  tags         TEXT NOT NULL DEFAULT '[]',
+  version      INTEGER NOT NULL DEFAULT 1,
+  created_at   INTEGER NOT NULL,
+  updated_at   INTEGER NOT NULL
+);
+
+CREATE TABLE document_event (
+  id             INTEGER PRIMARY KEY AUTOINCREMENT,
+  document_uuid  TEXT NOT NULL REFERENCES document(uuid) ON DELETE CASCADE,
+  kind           TEXT NOT NULL CHECK (kind IN ('created','updated','imported')),
+  at             INTEGER NOT NULL,
+  note           TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX idx_document_event_document ON document_event(document_uuid);
+
+-- Which documents an organization's server holds have been copied here. The row goes
+-- with the copy, so a document deleted here can be copied again.
+CREATE TABLE document_import (
+  org            TEXT NOT NULL,
+  source_id      TEXT NOT NULL,
+  document_uuid  TEXT NOT NULL REFERENCES document(uuid) ON DELETE CASCADE,
+  imported_at    INTEGER NOT NULL,
+  PRIMARY KEY (org, source_id)
 );
 `,
   },

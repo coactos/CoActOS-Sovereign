@@ -1,119 +1,87 @@
-/** Create or edit a document: title, type, rich markdown body with a formatting bar, activity log. */
-import { useEffect, useState } from 'react';
-import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+/**
+ * With `?circleId=`, create or edit a Space's document. Without it, read one of your own
+ * that an earlier app kept on this organization's server.
+ */
+import { useState } from 'react';
+import { ScrollView, Text } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import type { DocumentDetail, DocumentEvent } from '@coactos/client-core';
+import type { DocumentEvent } from '@coactos/client-core';
+import { DocumentEditor, DocumentHistory } from '../../../../document-editor';
+import { documentStore } from '../../../../personal-space';
+import { IS_WEB } from '../../../../session';
 import { useLoad } from '../../../../use-load';
-import { Body, Button, ErrorText, Field, Markdown, Screen, SectionTitle, useTheme } from '../../../../ui';
+import { Body, Button, ErrorText, Markdown, Screen, useTheme } from '../../../../ui';
 
-type Sel = { start: number; end: number };
+const lines = (events: DocumentEvent[]) => events.map((e) => ({
+  id: e.id, at: e.at, text: `${e.actorDisplayName ?? 'Someone'} ${e.kind === 'created' ? 'created' : 'edited'} ${e.note}`,
+}));
 
 export default function DocumentScreen() {
-  const t = useTheme();
-  const router = useRouter();
   const { id, circleId } = useLocalSearchParams<{ id: string; circleId?: string }>();
-  const isNew = id === 'new';
-  const scope = circleId as string | undefined;
+  return circleId ? <SpaceDocument id={id} circleId={circleId} /> : <KeptDocument id={id} />;
+}
 
+function SpaceDocument({ id, circleId }: { id: string; circleId: string }) {
+  const router = useRouter();
+  const isNew = id === 'new';
   const { data, error, act } = useLoad(async (s, tok) => {
-    const existing = isNew ? null : (await s.api.document(tok, id, scope)).document;
-    const events = isNew ? [] : (await s.api.documentEvents(tok, id, scope)).events;
+    const existing = isNew ? null : (await s.api.document(tok, id, circleId)).document;
+    const events = isNew ? [] : (await s.api.documentEvents(tok, id, circleId)).events;
     return { existing, events };
   }, [id, circleId]);
-
-  const [title, setTitle] = useState('');
-  const [description, setDescription] = useState('');
-  const [tags, setTags] = useState('');
-  const [content, setContent] = useState('');
-  const [sel, setSel] = useState<Sel>({ start: 0, end: 0 });
-  const [preview, setPreview] = useState(false);
-
-  useEffect(() => {
-    const e = data?.existing as DocumentDetail | undefined;
-    if (!e) return;
-    setTitle(e.title); setDescription(e.description); setTags(e.tags.join(', ')); setContent(e.content);
-  }, [data?.existing]);
-
-  // ── markdown formatting bar ──────────────────────────────────────────────
-  const wrap = (before: string, after: string) => {
-    const s = sel.start, e = sel.end;
-    const picked = content.slice(s, e) || 'text';
-    setContent(content.slice(0, s) + before + picked + after + content.slice(e));
-    setSel({ start: s + before.length, end: s + before.length + picked.length });
-  };
-  const prefix = (mark: string) => {
-    const lineStart = content.lastIndexOf('\n', sel.start - 1) + 1;
-    setContent(content.slice(0, lineStart) + mark + content.slice(lineStart));
-    setSel({ start: sel.start + mark.length, end: sel.end + mark.length });
-  };
-
-  const build = () => {
-    const t2 = title.trim();
-    if (!t2) return null;
-    return { title: t2, description: description.trim(), content, tags: tags.split(',').map((s) => s.trim()).filter(Boolean) };
-  };
-  const save = () => {
-    const body = build();
-    if (!body) return Promise.resolve(false);
-    return act((s, tok) => (isNew ? s.api.createDocument(tok, scope, body) : s.api.updateDocument(tok, id, body, scope))).then((ok) => { if (ok) router.back(); return ok; });
-  };
-  const remove = () => act((s, tok) => s.api.deleteDocument(tok, id, scope)).then((ok) => ok && router.back());
-
-  const fmt = (label: string, on: () => void, strong = false) => (
-    <Pressable key={label} accessibilityRole="button" onPress={on}
-      style={{ paddingHorizontal: 12, paddingVertical: 7, borderRadius: 7, borderWidth: 1, borderColor: t.border, backgroundColor: t.card, marginRight: 6 }}>
-      <Text style={{ color: t.fg, fontSize: 13, fontWeight: strong ? '800' : '400' }}>{label}</Text>
-    </Pressable>
-  );
-
+  const back = (ok: boolean) => { if (ok) router.back(); };
   return (
     <Screen title={isNew ? 'New document' : 'Document'} onBack={() => router.back()}>
+      <ErrorText error={error} />
+      {isNew || data?.existing ? (
+        <DocumentEditor
+          existing={data?.existing ?? null}
+          onSave={(v) => act((s, tok) => (isNew ? s.api.createDocument(tok, circleId, v) : s.api.updateDocument(tok, id, v, circleId))).then(back)}
+          onRemove={() => act((s, tok) => s.api.deleteDocument(tok, id, circleId)).then(back)}
+          removeWarning="Delete this document for everyone in the Space? This cannot be undone."
+          history={lines(data?.events ?? [])}
+        />
+      ) : null}
+    </Screen>
+  );
+}
+
+/** Read only: changes are made to the copy on the phone. */
+function KeptDocument({ id }: { id: string }) {
+  const t = useTheme();
+  const router = useRouter();
+  const [removing, setRemoving] = useState(false);
+  const { data, error, act } = useLoad(async (s, tok) => {
+    const [{ document }, { events }, here] = await Promise.all([
+      s.api.document(tok, id), s.api.documentEvents(tok, id), IS_WEB ? null : documentStore.imported(s.instance),
+    ]);
+    return { document, events, onPhone: here ? here.find((d) => d.sourceId === id)?.uuid ?? null : null };
+  }, [id]);
+  const d = data?.document;
+  return (
+    <Screen title={d?.title ?? 'Document'} onBack={() => router.back()}>
       <ScrollView>
         <ErrorText error={error} />
-        <Field label="Title" value={title} onChangeText={setTitle} placeholder="Document title" />
-        <Field label="Description" value={description} onChangeText={setDescription} placeholder="What this is about" multiline />
-        <Field label="Tags (comma-separated)" value={tags} onChangeText={setTags} placeholder="roadmap, governance" />
-
-        <SectionTitle>Body</SectionTitle>
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginBottom: 10 }}>
-          {fmt('B', () => wrap('**', '**'), true)}
-          {fmt('I', () => wrap('_', '_'))}
-          {fmt('code', () => wrap('`', '`'))}
-          {fmt('link', () => wrap('[', '](https://)'))}
-          {fmt('H1', () => prefix('# '), true)}
-          {fmt('H2', () => prefix('## '), true)}
-          {fmt('•', () => prefix('- '))}
-          {fmt('1.', () => prefix('1. '))}
-          {fmt('“', () => prefix('> '))}
-          <Pressable accessibilityRole="button" onPress={() => setPreview((p) => !p)}
-            style={{ paddingHorizontal: 12, paddingVertical: 7, borderRadius: 7, borderWidth: 1, borderColor: t.accent, marginLeft: 'auto' }}>
-            <Text style={{ color: t.accent, fontSize: 13, fontWeight: '600' }}>{preview ? 'Edit' : 'Preview'}</Text>
-          </Pressable>
-        </View>
-
-        {preview ? (
-          <View style={{ borderWidth: 1, borderColor: t.border, borderRadius: 12, padding: 14, minHeight: 200 }}>
-            <Markdown text={content || '*Nothing written yet.*'} />
-          </View>
-        ) : (
-          <TextInput
-            multiline value={content} onChangeText={setContent} selection={sel} onSelectionChange={(e) => setSel(e.nativeEvent.selection)}
-            placeholder="Write in markdown…" placeholderTextColor={t.muted}
-            style={{ minHeight: 240, textAlignVertical: 'top', color: t.fg, fontSize: 15, lineHeight: 22, borderWidth: 1, borderColor: t.border, borderRadius: 12, padding: 14, backgroundColor: t.card }}
-          />
-        )}
-
-        <Button label={isNew ? 'Create document' : 'Save changes'} onPress={save} disabled={!title.trim() || preview} />
-        {!isNew ? <Button label="Delete document" kind="link" onPress={remove} /> : null}
-
-        {!isNew && data?.events.length ? (
+        {data && d ? (
           <>
-            <SectionTitle>Activity</SectionTitle>
-            {data.events.map((ev: DocumentEvent) => (
-              <Text key={ev.id} style={{ color: t.muted, fontSize: 13, marginBottom: 6 }}>
-                {new Date(ev.at).toLocaleString()} · {ev.actorDisplayName ?? 'Someone'} {ev.kind === 'created' ? 'created' : 'edited'} {ev.note}
-              </Text>
-            ))}
+            <Body muted>
+              This copy is on the organization’s server and can no longer be changed. {IS_WEB ? 'To work on it, copy it to your phone in My Personal Space there.'
+                : data.onPhone ? 'It is also on this phone, where you can change it.' : 'To work on it, copy it to this phone in My Personal Space.'}
+            </Body>
+            {data.onPhone ? <Button label="Open the one on this phone" onPress={() => router.push(`/personal-document/${data.onPhone}` as never)} /> : null}
+            {d.description ? <Text style={{ color: t.muted, fontSize: 14 }}>{d.description}</Text> : null}
+            {d.tags.length ? <Text style={{ color: t.muted, fontSize: 13 }}>{d.tags.join(', ')}</Text> : null}
+            <Markdown text={d.content || '*Nothing written yet.*'} />
+            {removing ? (
+              <>
+                <Body>{data.onPhone
+                  ? 'Delete the server’s copy? The one on your phone stays.'
+                  : IS_WEB ? 'Delete this for good? If it is not on your phone, this is the only copy.' : 'Delete this for good? It is not on this phone, so this may be the only copy.'}</Body>
+                <Button label="Delete it from the server" kind="secondary" onPress={() => void act((s, tok) => s.api.deleteDocument(tok, id)).then((ok) => { if (ok) router.back(); })} />
+                <Button label="Keep it" kind="ghost" onPress={() => setRemoving(false)} />
+              </>
+            ) : <Button label="Delete from the server" kind="link" onPress={() => setRemoving(true)} />}
+            <DocumentHistory history={lines(data.events)} />
           </>
         ) : null}
       </ScrollView>

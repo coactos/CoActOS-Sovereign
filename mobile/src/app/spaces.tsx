@@ -1,14 +1,17 @@
 /**
  * Lobby (P6/P8): the Spaces you belong to, invitations (VICs), petitions, rule
  * changes to co-sign, and founding a Space **through an organization** — the Space
- * is a VTC inside that organization's VTN.
+ * is a VTC inside that organization's VTN. Around them, everything the
+ * selected organization does at its own level (org-functions.ts).
  */
 import { useCallback, useEffect, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
-import { DEFAULT_SPACE_MODULES, SPACE_MODULES, type CircleSummary, type InstanceClient, type Petition } from '@coactos/client-core';
+import { DEFAULT_SPACE_MODULES, SPACE_MODULES, type CircleSummary, type InstanceClient, type Me, type Petition } from '@coactos/client-core';
 import { Body, Button, Card, EmptyState, ErrorText, Field, ModuleRow, SectionTitle, shortDid, useTheme } from '../ui';
 import { TabScreen } from '../tabs';
+import { OrgTiles } from '../org-tiles';
+import { homeOf, placeFor } from '../place';
 import { spaces, petitions, type Invitation, type JoinRequest, type Space } from '../spaces';
 import { ChevronRightIcon, PlusIcon, ScanIcon, SparkIcon } from '../icons';
 import { connections, type Relationship } from '../connections';
@@ -41,16 +44,14 @@ export default function Lobby() {
   const [found, setFound] = useState(false);
   const [inviteTarget, setInviteTarget] = useState<Space | null>(null);
   const [inviteOobi, setInviteOobi] = useState<string | null>(null);
-  const [inviteName, setInviteName] = useState('');
   const [inviteDid, setInviteDid] = useState('');
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const activeUrl = (() => {
-    const cur = currentOrg.get();
-    return cur && orgs.some((o) => o.url === cur) ? cur : (orgs[0]?.url ?? null);
-  })();
-  const [activeMeta, setActiveMeta] = useState<{ admin: boolean; ai: boolean; canInvite: boolean } | null>(null);
+  const place = placeFor(currentOrg.get(), orgs);
+  const activeUrl = place.kind === 'org' ? place.org.url : null;
+  const [activeMeta, setActiveMeta] = useState<{ me: Me; ai: boolean } | null>(null);
+  const [unreachable, setUnreachable] = useState<string | null>(null);
 
   /**
    * The organizations this device is signed into, and the Spaces (formal circles =
@@ -127,11 +128,13 @@ export default function Lobby() {
   const visiblePending = pending.filter((p) => p.instance === activeUrl);
 
   const reload = useCallback(() => {
+    // With the Personal Space selected there is no organization to show a Lobby for.
+    if (!IS_WEB && homeOf(currentOrg.get()) !== '/spaces') { router.replace('/personal'); return; }
     void (async () => {
       try {
         if (IS_WEB) {
           // A linked browser has one organization: the page's instance. Its formal
-          // circles are its Spaces; Connections + Personal Space arrive with P2/P3.
+          // circles are its Spaces. The Personal Space stays on the phone.
           const c = await browserClient();
           if (!(await c.linked())) { router.replace('/link' as never); return; }
           const token = await c.accessToken();
@@ -184,31 +187,30 @@ export default function Lobby() {
         setHosted(onServer);
       } catch (e) { setError((e as Error).message); }
     })();
-  }, [loadOrgs]);
+  }, [loadOrgs, router]);
   useFocusEffect(reload);
 
   useEffect(() => {
-    if (!activeUrl) { setActiveMeta(null); return; }
-    let live = true;
     setActiveMeta(null);
+    setUnreachable(null);
+    if (!activeUrl) return;
+    let live = true;
     void (async () => {
       try {
-        let admin = false; let ai = false; let canInvite = false;
+        let me: Me; let ai: boolean;
         if (IS_WEB) {
           const c = await browserClient();
           const tok = await c.accessToken();
-          const [me, s] = await Promise.all([c.api.me(tok), c.api.aiStatus(tok)]);
-          admin = me.isOrgAdmin; ai = s.enabled; canInvite = me.can['org.invite'];
+          [me, ai] = await Promise.all([c.api.me(tok), c.api.aiStatus(tok).then((s) => s.enabled, () => false)]);
         } else {
           const { shellClient } = await import('../shell-client');
           const c = shellClient();
           const tok = await c.accessToken(activeUrl);
-          const [me, s] = await Promise.all([c.client(activeUrl).me(tok), c.client(activeUrl).aiStatus(tok)]);
-          admin = me.isOrgAdmin; ai = s.enabled; canInvite = me.can['org.invite'];
+          [me, ai] = await Promise.all([c.client(activeUrl).me(tok), c.client(activeUrl).aiStatus(tok).then((s) => s.enabled, () => false)]);
         }
-        if (live) setActiveMeta({ admin, ai, canInvite });
-      } catch {
-        if (live) setActiveMeta(null);
+        if (live) setActiveMeta({ me, ai });
+      } catch (e) {
+        if (live) setUnreachable((e as Error).message);
       }
     })();
     return () => { live = false; };
@@ -232,7 +234,7 @@ export default function Lobby() {
     setBusy(true); setError(null); setMessage(null); setInviteOobi(null);
     try {
       const out = await spaces.invite(s.did, { subjectDid, subjectName });
-      setInviteTarget(null); setInviteName(''); setInviteDid('');
+      setInviteTarget(null); setInviteDid('');
       if (out?.error) setError(out.error);
       else if (out?.oobi) { setInviteOobi(out.oobi); setMessage(note); }
       else setMessage(note);
@@ -241,18 +243,7 @@ export default function Lobby() {
   /** (1) Invite someone you hold a connection (VRC) with — direct. */
   const invitePeer = (s: Space, p: Relationship) =>
     inviteBy(s, p.remoteDid, p.remoteName ?? undefined, `Invitation issued to ${p.remoteName ?? p.remoteDid}.`);
-  /** (2) Invite someone known only by an agent name — the Space's inviter rules apply. */
-  const inviteByName = async (s: Space) => {
-    const nameUri = inviteName.trim();
-    if (!nameUri) return;
-    setBusy(true); setError(null); setMessage(null);
-    try {
-      const found = await profile.resolveName(nameUri);
-      if (!found?.did) { setError(`No identity found for “${nameUri}”.`); return; }
-      await inviteBy(s, found.did, nameUri, `Invitation issued to ${nameUri} — a name-level invite, so the Space's inviter rules apply.`);
-    } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
-  };
-  /** (3) Invite a person by their VTA DID — again subject to the Space's inviter rules. */
+  /** (2) Invite a person by their VTA DID — again subject to the Space's inviter rules. */
   const inviteByDid = (s: Space) => {
     const did = inviteDid.trim();
     if (did) void inviteBy(s, did, undefined, "Invitation issued — a DID-level invite, so the Space's inviter rules apply.");
@@ -393,7 +384,7 @@ export default function Lobby() {
             <Button label="Scan a code" kind="secondary" icon={<ScanIcon color={t.accent} size={18} />} onPress={() => router.push('/add' as never)} />
           </View>
         ) : null}
-        {activeMeta?.ai ? (
+        {activeUrl && activeMeta?.ai ? (
           <Pressable
             onPress={() => router.push(`/org/${orgParam(activeUrl)}/assistant` as never)}
             accessibilityRole="button"
@@ -442,8 +433,13 @@ export default function Lobby() {
         </Card>
       ) : null}
 
+      {activeUrl && activeMeta ? <OrgTiles me={activeMeta.me} instance={activeUrl} groups={['Organization']} /> : null}
+      {activeUrl && unreachable ? (
+        <Body muted>Could not reach {orgs.find((o) => o.url === activeUrl)?.orgName ?? 'this organization'}, so what it offers is not shown: {unreachable}</Body>
+      ) : null}
+
       <SectionTitle>Invitations</SectionTitle>
-      {activeUrl && activeMeta?.canInvite ? (
+      {activeUrl && activeMeta?.me.can['org.invite'] ? (
         <Button label="Invite people" kind="secondary" onPress={() => router.push(`/org/${orgParam(activeUrl)}` as never)} />
       ) : null}
       {invites.length === 0 ? <EmptyState title="No invitations" hint="When someone invites you to a Space, it appears here." /> : null}
@@ -499,23 +495,6 @@ export default function Lobby() {
           ))}
         </Card>
       ) : null}
-      <Card>
-        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-          <View style={{ flexShrink: 1 }}>
-            <Text style={{ color: t.fg, fontSize: 16, fontWeight: '600' }}>My Personal Space</Text>
-            <Text style={{ color: t.muted, fontSize: 12 }}>your own space on this device</Text>
-          </View>
-          <Pressable
-            onPress={() => router.push('/personal')}
-            accessibilityRole="button"
-            accessibilityLabel="Open your Personal Space"
-            hitSlop={12}
-            style={({ pressed }) => ({ marginLeft: 12, padding: 8, borderRadius: 8, borderWidth: 1, borderColor: t.border, opacity: pressed ? 0.6 : 1 })}
-          >
-            <ChevronRightIcon color={t.accent} size={20} />
-          </Pressable>
-        </View>
-      </Card>
       {visibleMine.length === 0 && visibleServerSpaces.length === 0 ? <EmptyState title="No Spaces yet" hint="Found a Space, scan an invitation, or accept one above." /> : null}
       {visibleMine.map((s) => (
         <Card key={s.uuid}>
@@ -553,15 +532,13 @@ export default function Lobby() {
           </View>
           {inviteTarget?.uuid === s.uuid ? (
             <View style={{ marginTop: 8 }}>
-              <Body muted>Inviting someone you already know personally is strongest; a name- or address-level invite follows the Space's inviter rules.</Body>
+              <Body muted>Inviting someone you already know personally is strongest; an invite by address follows the Space's inviter rules.</Body>
               <Body muted>People you are connected to:</Body>
               {peers.length === 0
                 ? <Body muted>None yet — connect with someone first (Connections).</Body>
                 : peers.map((p) => (
                   <Button key={p.remoteDid} label={p.remoteName ?? p.remoteDid.slice(0, 28)} kind="secondary" onPress={() => invitePeer(s, p)} busy={busy} />
                 ))}
-              <Field label="…or by agent name" value={inviteName} onChangeText={setInviteName} autoCapitalize="none" autoCorrect={false} placeholder="ada@riverside" />
-              <Button label="Invite by name" kind="secondary" onPress={() => inviteByName(s)} busy={busy} disabled={!inviteName.trim()} />
               <Field label="…or by identity address" value={inviteDid} onChangeText={setInviteDid} autoCapitalize="none" autoCorrect={false} placeholder="did:…" />
               <Button label="Invite by DID" kind="secondary" onPress={() => inviteByDid(s)} busy={busy} disabled={!inviteDid.trim()} />
             </View>
@@ -616,13 +593,7 @@ export default function Lobby() {
         </Card>
       ) : null}
 
-      {activeUrl && activeMeta?.admin ? (
-        <>
-          <SectionTitle>Admin</SectionTitle>
-          <Button label="Org Rules" kind="secondary" onPress={() => router.push(`/org/${orgParam(activeUrl)}/rules` as never)} />
-          <Button label="Organization Settings" kind="secondary" onPress={() => router.push(`/org/${orgParam(activeUrl)}` as never)} />
-        </>
-      ) : null}
+      {activeUrl && activeMeta ? <OrgTiles me={activeMeta.me} instance={activeUrl} groups={['Governance', 'Admin']} /> : null}
 
       </TabScreen>
   );

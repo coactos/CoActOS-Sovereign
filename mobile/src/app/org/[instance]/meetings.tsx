@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { MEETING_KINDS, RSVP_WORDS } from '@coactos/client-core';
+import { useOrg } from '../../../org-context';
 import { useLoad } from '../../../use-load';
 import { orgParam } from '../../../session';
 import { Badge, Body, Button, Card, ErrorText, Screen, SectionTitle, useTheme } from '../../../ui';
@@ -14,6 +15,7 @@ export default function Meetings() {
   const t = useTheme();
   const router = useRouter();
   const { circleId } = useLocalSearchParams<{ circleId?: string }>();
+  const { me } = useOrg();
   const { data, error, act, session } = useLoad(async (s, tok) => ({
     ...(await s.api.meetings(tok, { circleId: circleId || undefined })),
     circle: circleId ? (await s.api.circle(tok, circleId)).circle : null,
@@ -31,7 +33,7 @@ export default function Meetings() {
   return (
     <Screen title={data?.circle ? `Meetings · ${data.circle.name}` : 'Meetings'} onBack={() => router.back()}>
       <ErrorText error={error} />
-      <Button label="Schedule a meeting" onPress={() => router.push(`${base}/new-meeting${circleId ? `?circleId=${circleId}` : ''}` as never)} />
+      {circleId || me?.can['meeting.schedule'] ? <Button label="Schedule a meeting" onPress={() => router.push(`${base}/new-meeting${circleId ? `?circleId=${circleId}` : ''}` as never)} /> : null}
       {data && !occurrences.length ? <Body muted style={{ marginTop: 12 }}>Nothing scheduled in the next two months.</Body> : null}
       {[...days.entries()].map(([day, list]) => (
         <View key={day}>

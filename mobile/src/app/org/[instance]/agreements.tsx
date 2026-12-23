@@ -2,6 +2,7 @@
 import { Pressable, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { AGREEMENT_KINDS } from '@coactos/client-core';
+import { useOrg } from '../../../org-context';
 import { useLoad } from '../../../use-load';
 import { orgParam } from '../../../session';
 import { Badge, Body, Button, ErrorText, Screen, useTheme } from '../../../ui';
@@ -10,13 +11,14 @@ export default function Agreements() {
   const t = useTheme();
   const router = useRouter();
   const { circleId } = useLocalSearchParams<{ circleId?: string }>();
+  const { me } = useOrg();
   const { data, error, session } = useLoad((s, tok) => s.api.agreements(tok, { circleId: circleId || undefined }), [circleId]);
   const base = session ? `/org/${orgParam(session.instance)}` : '';
   const list = data?.agreements ?? [];
   return (
     <Screen title="Agreements" onBack={() => router.back()}>
       <ErrorText error={error} />
-      <Button label="New agreement" onPress={() => router.push(`${base}/new-agreement${circleId ? `?circleId=${circleId}` : ''}` as never)} />
+      {circleId || me?.can['agreement.manage'] ? <Button label="New agreement" onPress={() => router.push(`${base}/new-agreement${circleId ? `?circleId=${circleId}` : ''}` as never)} /> : null}
       {data && !list.length ? <Body muted style={{ marginTop: 12 }}>No agreements yet.</Body> : null}
       {list.map((a) => (
         <Pressable key={a.id} accessibilityRole="button" onPress={() => router.push(`${base}/agreement/${a.id}` as never)}

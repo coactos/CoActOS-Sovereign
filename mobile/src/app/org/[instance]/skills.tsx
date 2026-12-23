@@ -1,21 +1,31 @@
-/** A Space's skills (D-34): what its members can do, and what it needs. Levels are each person's own. */
+/**
+ * With `?circleId=`, a Space's skills (D-34): what its members can do, and what it needs;
+ * levels are each person's own. Without it, the person's own skills in this organization.
+ */
 import { useState } from 'react';
 import { Text } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { SKILL_LEVEL_LABELS } from '@coactos/client-core';
 import { useLoad } from '../../../use-load';
-import { IS_WEB } from '../../../session';
+import { IS_WEB, orgParam } from '../../../session';
+import { OrgSkills } from '../../../skills-section';
 import { Badge, Body, Button, Card, ErrorText, Field, Screen, SectionTitle, useTheme } from '../../../ui';
 
 export default function Skills() {
-  const t = useTheme();
   const router = useRouter();
   const { circleId } = useLocalSearchParams<{ circleId?: string }>();
-  const { data, error, act } = useLoad(async (s, tok) => (circleId ? s.api.spaceSkills(tok, circleId) : null), [circleId]);
+  if (circleId) return <SpaceSkills circleId={circleId} />;
+  return <Screen title="My skills" onBack={() => router.back()}><OrgSkills /></Screen>;
+}
+
+function SpaceSkills({ circleId }: { circleId: string }) {
+  const t = useTheme();
+  const router = useRouter();
+  const { data, error, act, session } = useLoad((s, tok) => s.api.spaceSkills(tok, circleId), [circleId]);
   const [name, setName] = useState('');
   const [category, setCategory] = useState('');
 
-  const add = () => act((s, tok) => s.api.createSpaceSkill(tok, circleId!, {
+  const add = () => act((s, tok) => s.api.createSpaceSkill(tok, circleId, {
     name: name.trim(), ...(category.trim() ? { category: category.trim() } : {}),
   })).then((ok) => { if (ok) { setName(''); setCategory(''); } });
 
@@ -27,7 +37,7 @@ export default function Skills() {
           ? 'Members’ skills come from their own Personal Space. Record yours there, on your phone.'
           : 'Members’ skills come from their own Personal Space. Record yours there.'}
       </Body>
-      {IS_WEB ? null : <Button label="My skills" kind="secondary" onPress={() => router.push('/personal')} />}
+      <Button label="My skills" kind="secondary" onPress={() => session && router.push(`/org/${orgParam(session.instance)}/skills` as never)} />
       {data && !data.skills.length ? <Body muted>None yet.</Body> : null}
       {data?.skills.map((s) => (
         <Card key={s.key}>

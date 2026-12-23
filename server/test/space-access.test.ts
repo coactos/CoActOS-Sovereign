@@ -271,7 +271,7 @@ test('documents and workboards are for the Space’s members only: not even orga
     // By id, through the Space's address and through the personal one.
     for (const via of [space, undefined]) {
       for (const act of [
-        () => api().document(t, doc, via), () => api().updateDocument(t, doc, { title: 'x' }, via),
+        () => api().document(t, doc, via), () => api().updateDocument(t, doc, { title: 'x' }, via ?? space),
         () => api().deleteDocument(t, doc, via), () => api().documentEvents(t, doc, via),
       ]) await assert.rejects(act(), (e: Error & { status?: number }) => e.status === 403 || e.status === 404, `${who}: document`);
     }

@@ -11,6 +11,8 @@
  */
 import { createHash, randomBytes } from 'node:crypto';
 import { buildCoactosLink, signedStatement } from '@coactos/client-core/protocol';
+import type { SharedProfileDetail } from '@coactos/client-core/profiles';
+import type { SharedSkill } from '@coactos/client-core/skills';
 import { verifyPeerVrc } from '@coactos/vta-core';
 import type { Db, DbClient } from '../db/sqlite.js';
 import type { TrustDb } from '../trust/trust-db.js';
@@ -480,16 +482,33 @@ export class MemberService {
     return { credentials: out };
   }
 
+  /** One member as every other member sees them: with the profile they chose and the skills they do not hide from this organization. */
   async member(did: string) {
-    const r = await this.deps.db.query('SELECT did, display_name, is_org_admin, joined_at FROM app.members WHERE did = $1', [did]);
-    if (!r.rowCount) throw new IdentityError('No such member.', 404);
-    const m = r.rows[0];
-    return { did: m.did, displayName: m.display_name, isOrgAdmin: m.is_org_admin, joinedAt: m.joined_at };
+    const [m] = await this.#directory('WHERE m.did = $1', [did]);
+    if (!m) throw new IdentityError('No such member.', 404);
+    return m;
   }
 
   async members() {
-    const r = await this.deps.db.query('SELECT did, display_name, is_org_admin, joined_at FROM app.members ORDER BY joined_at, rowid');
-    return { members: r.rows.map((m) => ({ did: m.did, displayName: m.display_name, isOrgAdmin: m.is_org_admin, joinedAt: m.joined_at })) };
+    return { members: await this.#directory('', []) };
+  }
+
+  async #directory(where: string, params: unknown[]) {
+    const { rows } = await this.deps.db.query(
+      `SELECT m.identity_uuid, m.did, m.display_name, m.is_org_admin, m.joined_at, p.profile_uuid, p.label, p.purpose, p.details
+         FROM app.members m LEFT JOIN app.member_profiles p ON p.identity_uuid = m.identity_uuid ${where} ORDER BY m.joined_at, m.rowid`, params);
+    const skills = new Map<string, SharedSkill[]>();
+    for (const s of (await this.deps.db.query(
+      `SELECT s.* FROM app.member_skills s JOIN app.members m ON m.identity_uuid = s.identity_uuid ${where} ORDER BY s.name_key`, params)).rows) {
+      const list = skills.get(s.identity_uuid) ?? [];
+      list.push({ uuid: s.skill_uuid, name: s.name, description: s.description, category: s.category, mastery: s.mastery });
+      skills.set(s.identity_uuid, list);
+    }
+    return rows.map((m) => ({
+      did: m.did as string, displayName: m.display_name as string, isOrgAdmin: m.is_org_admin as boolean, joinedAt: m.joined_at as Date,
+      profile: m.profile_uuid ? { uuid: m.profile_uuid as string, label: m.label as string, purpose: m.purpose as string, details: m.details as SharedProfileDetail[] } : null,
+      skills: skills.get(m.identity_uuid) ?? [],
+    }));
   }
 }
 

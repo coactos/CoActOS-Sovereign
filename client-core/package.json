@@ -19,7 +19,8 @@
     "./workboards": "./src/workboards.ts",
     "./documents": "./src/documents.ts",
     "./finances": "./src/finances.ts",
-    "./skills": "./src/skills.ts"
+    "./skills": "./src/skills.ts",
+    "./profiles": "./src/profiles.ts"
   },
   "scripts": {
     "test": "node --no-warnings --loader ../test-loader.mjs --test test/*.test.ts"

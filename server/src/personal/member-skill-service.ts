@@ -1,7 +1,7 @@
 /**
- * A member's skills in this organization: the copy their phone sends. Read here by
- * the member only; other people see them on the Skills page of a Space they share
- * (circles/skill-service.ts).
+ * A member's skills in this organization: the copy their phone sends, without the ones
+ * they hide from it. Every member sees them (identity/member-service.ts). Levels recorded
+ * in Spaces before that stay inside those Spaces (circles/skill-service.ts).
  */
 import { isSkillLevel, skillKey, type SkillLevel } from '@coactos/client-core/skills';
 import { IdentityError } from '../identity/member-identity.js';

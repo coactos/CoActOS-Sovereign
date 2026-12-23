@@ -1,7 +1,7 @@
 /**
  * Documents — rich, co-editable markdown text (ported from the SaaS, D-34, re-keyed
  * to Sovereign). A document is a Space/group document (scoped to a circle and shared
- * with its members) or a personal document (private to its creator). Every change is
+ * with its members) or a personal one (private to its creator, written by an earlier app; new personal documents stay on the phone). Every change is
  * recorded in the document's activity log for verifiability.
  */
 

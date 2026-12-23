@@ -1,10 +1,8 @@
 /**
  * Profile client for the device shell (P4).
  *
- * Wraps the embedded agent's `names.*` and `profiles.*` ops
- * (`device-shell/www/nodejs/index.js`) — the stack's profile and name domains:
- * your identity's profiles, their claims, the default public profile, and the
- * human-readable names registered for you on a utility server. Device only.
+ * Wraps the embedded agent's `profiles.*` ops (`device-shell/www/nodejs/index.js`):
+ * your identity's profiles, their details and which one is the default. Device only.
  */
 import { request } from './agent';
 
@@ -19,9 +17,6 @@ export interface ProfileClaim {
   uuid: string; profileUuid: string; claimKey: string; claimValue: string | null;
   valueType: string; disclosure: string; commitment: string | null; displayOrder: number;
 }
-export interface RegisteredName { name: string; namespace: string; did?: string }
-/** What a resolved agent name points at (the identity behind it). */
-export interface ResolvedName { did?: string; identityUuid?: string }
 export interface ProfileSyncStatus { pending: boolean; lastError: string | null }
 
 export const profile = {
@@ -35,12 +30,8 @@ export const profile = {
   claims: (profileUuid: string) => request<ProfileClaim[]>('profilesClaims', { profileUuid }),
   addClaim: (input: { profileUuid: string; claimKey: string; claimValue?: string | null; disclosure?: string }) =>
     request<ProfileClaim>('profilesAddClaim', input),
+  updateClaim: (claimUuid: string, input: { claimValue?: string | null; disclosure?: string }) =>
+    request<ProfileClaim>('profilesUpdateClaim', { claimUuid, ...input }),
   removeClaim: (claimUuid: string) => request<{ ok: true }>('profilesRemoveClaim', { claimUuid }),
   syncStatus: () => request<ProfileSyncStatus>('profilesSyncStatus', {}),
-  listNames: () => request<RegisteredName[]>('namesList', {}),
-  registerName: (input: { name: string; namespace: string; profileUuid?: string }) =>
-    request<unknown>('namesRegister', input),
-  revokeName: (input: { name: string; namespace: string }) => request<unknown>('namesRevoke', input),
-  /** Resolve an agent name (`name@namespace`) to the identity it belongs to. */
-  resolveName: (nameUri: string) => request<ResolvedName | null>('namesResolve', { nameUri }),
 };

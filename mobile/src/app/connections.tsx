@@ -30,7 +30,7 @@ export default function Connections() {
 
   const reload = useCallback(() => {
     void (async () => {
-      if (IS_WEB) return; // P2: connections mirror to the server
+      if (IS_WEB) return; // connections are on the phone
       try {
         const me = await profile.identity();
         const list = await connections.list();
@@ -55,7 +55,7 @@ export default function Connections() {
   }, []);
   useFocusEffect(reload);
 
-  // P2: a linked browser reads the connections mirrored on its instance.
+  // Connections stay on the phone; a linked browser can only show what an earlier app copied here.
   if (IS_WEB) return <WebConnections />;
 
   const disconnect = async (p: Relationship) => {
@@ -132,7 +132,9 @@ function WebConnections() {
   return (
     <TabScreen active="connections" title="Connections">
       <ErrorText error={error} />
-      {rows === null ? <Body muted>Loading…</Body> : rows.length === 0 ? <Body muted>No connections yet. Meet someone on your phone and they will show here.</Body> : null}
+      <Body>Your connections are kept on your phone, not on this organization’s server.</Body>
+      <Body muted>Open Connections in the CoActOS app on your phone to see them or to connect with someone.</Body>
+      {rows === null ? <Body muted>Loading…</Body> : rows.length === 0 ? null : <SectionTitle>Copied here by an earlier version</SectionTitle>}
       {rows?.map((r) => (
         <Card key={r.peerDid}>
           <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 4 }}>
@@ -143,7 +145,7 @@ function WebConnections() {
           <Text style={{ color: t.muted, fontSize: 11, marginTop: 2 }} selectable>{shortDid(r.peerDid)}</Text>
         </Card>
       ))}
-      <Body muted style={{ marginTop: 12, fontSize: 13 }}>Connections are made in person on your phone; they are mirrored here so you can use them across the app.</Body>
+      {rows?.length ? <Body muted style={{ marginTop: 12, fontSize: 13 }}>This copy is no longer updated. Only you can see it.</Body> : null}
     </TabScreen>
   );
 }

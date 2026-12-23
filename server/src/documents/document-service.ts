@@ -3,8 +3,8 @@
  *
  * A document is rich, co-editable markdown text on the instance. A Space/group
  * document is scoped to a circle (the `documents` Space module) and shared by its
- * members; a personal document (`circle_id` is NULL) is private to its creator and
- * shown in the Personal Space under Assets. Every change appends a document_events
+ * members; a personal document (`circle_id` is NULL) was written by an
+ * earlier app and is private to its creator; new ones stay on the phone. Every change appends a document_events
  * row — the activity log — so a document's history is visible and verifiable.
  */
 import { randomUUID } from 'node:crypto';
@@ -48,9 +48,8 @@ export class DocumentService {
 
   // ── create ────────────────────────────────────────────────────────────────
 
-  /** `circleId` is a string for a group document, `null` for a personal one. */
-  async create(m: AuthedMember, circleId: string | null, body: Record<string, unknown>) {
-    if (circleId) await this.#assertCircleMember(circleId, m);
+  async create(m: AuthedMember, circleId: string, body: Record<string, unknown>) {
+    await this.#assertCircleMember(circleId, m);
     const { title, description, content, docType, tags } = this.#fields(body);
     const id = randomUUID();
     const client = await this.#db.connect();
@@ -61,7 +60,7 @@ export class DocumentService {
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
         [id, circleId, title, description, content, docType, JSON.stringify(tags), m.identityUuid],
       );
-      await this.#event(client, id, m.identityUuid, 'created', `Created${circleId ? '' : ' a personal document'}.`);
+      await this.#event(client, id, m.identityUuid, 'created', 'Created.');
       await client.query('COMMIT');
     } catch (err) {
       await client.query('ROLLBACK').catch(() => {});

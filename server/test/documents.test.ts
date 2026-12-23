@@ -1,4 +1,4 @@
-/** Documents (D-34): group documents co-edited by members, personal ones private, with an activity log. */
+/** Documents (D-34): group documents co-edited by members, earlier personal ones private and read only, with an activity log. */
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { InstanceClient } from '@coactos/client-core';
@@ -53,13 +53,26 @@ test('a group document is co-edited by its members and carries an activity log',
   assert.ok(events[0].actorDisplayName);
 });
 
-test('personal documents are private to their creator and separate from groups', async () => {
-  const { document } = await api().createDocument(await tok(ada), undefined, { title: 'My notes', content: 'private', docType: 'note' });
-  assert.equal(document.circleId, null);
+test('a personal document from an earlier app is private to its creator; the server takes no new ones and no changes', async () => {
+  const me = await api().me(await tok(ada));
+  await inst.env.db.query("INSERT INTO app.documents (id, title, content, created_by) VALUES ('mine', 'My notes', 'private', $1)", [me.identityUuid]);
+  await inst.env.db.query("INSERT INTO app.document_events (document_id, actor, kind, note) VALUES ('mine', $1, 'created', 'Created a personal document.')", [me.identityUuid]);
+  const document = { id: 'mine' };
+  for (const [method, path] of [['POST', ''], ['PATCH', '/mine']]) {
+    const r = await fetch(`${inst.url}/api/v1/me/documents${path}`, {
+      method, headers: { authorization: `Bearer ${await tok(ada)}`, 'content-type': 'application/json' }, body: JSON.stringify({ title: 'Changed', content: 'x' }),
+    });
+    assert.equal(r.status, 410, method);
+  }
+  assert.equal((await api().document(await tok(ada), 'mine')).document.content, 'private');
+  assert.equal((await api().documentEvents(await tok(ada), 'mine')).events.length, 1);
+  await assert.rejects(api().documentEvents(await tok(grace), 'mine'), (e) => status(e) === 403);
+  await assert.rejects(api().deleteDocument(await tok(grace), 'mine'), (e) => status(e) === 403);
 
   // The owner sees it; another member does not.
   const mine = await api().documents(await tok(ada));
   assert.ok(mine.documents.some((d) => d.id === document.id));
   await assert.rejects(api().document(await tok(grace), document.id), (e) => status(e) === 403);
   assert.equal((await api().documents(await tok(grace))).documents.length, 0);
+  assert.equal((await fetch(`${inst.url}/api/v1/me/documents`)).status, 401);
 });

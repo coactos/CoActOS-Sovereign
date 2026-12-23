@@ -1,6 +1,6 @@
 /** Organization home: your membership, your display name here, and (admins) invitations. */
 import { useCallback, useState } from 'react';
-import { Text, View, useWindowDimensions } from 'react-native';
+import { Text, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import * as Clipboard from 'expo-clipboard';
 import { SvgXml } from 'react-native-svg';
@@ -9,9 +9,10 @@ import type { InviteCreated } from '@coactos/client-core';
 import { useOrg } from '../../../org-context';
 import { IS_WEB, browserClient, orgParam } from '../../../session';
 import { getDevice } from '../../../device';
+import { currentOrg } from '../../../shell-client';
 import { useLoad } from '../../../use-load';
 import { Body, Button, Card, ErrorText, Field, Screen, SectionTitle, shortDid, useTheme } from '../../../ui';
-import { AgreementsIcon, BellIcon, FinancesIcon, MeetingsIcon, PencilIcon, RolesIcon } from '../../../icons';
+import { AgreementsIcon, BellIcon, MeetingsIcon, PencilIcon, ProfileIcon, RolesIcon } from '../../../icons';
 
 export default function OrgHome() {
   const t = useTheme();
@@ -31,39 +32,17 @@ export default function OrgHome() {
   const applications = useLoad((s, tok) => s.api.orgJoinRequests(tok).catch(() => ({ requests: [] })), []);
   const unread = (conversations.data?.conversations ?? []).reduce((n, c) => n + c.unread, 0);
   const [credentials, setCredentials] = useState<{ held: number; revoked: number } | null>(null);
-  // Laptop-width browsers already have these sections in the sidebar.
-  const { width } = useWindowDimensions();
-  const hasSidebar = IS_WEB && width >= 900;
 
-  // Phone: keep this organization's membership credentials in the identity's own store,
-  // and mirror this device's relationships + Personal Space to the instance (P2/P3) so a
-  // linked browser can see them. Runs on every focus so it re-syncs after you add assets.
-  const mirror = useCallback(() => {
+  // Phone: keep this organization's membership credentials in the identity's own store. Runs on every focus.
+  const keepCredentials = useCallback(() => {
     if (IS_WEB || !session) return;
     void getDevice().then((d) => d.client.syncCredentials(session.instance)).then(setCredentials).catch(() => {});
-    void (async () => {
-      try {
-        const token = await session.token();
-        const [{ connections }, { personalSpace }, { profile }] = await Promise.all([
-          import('../../../connections'), import('../../../personal-space'), import('../../../profile'),
-        ]);
-        const [profiles, names] = await Promise.all([profile.listProfiles(), profile.listNames()]);
-        const withClaims = await Promise.all(profiles.map(async (p) => ({
-          uuid: p.uuid, label: p.label, purpose: p.purpose, visibility: p.visibility, isDefault: p.isDefault,
-          claims: (await profile.claims(p.uuid)).map((c) => ({ uuid: c.uuid, claimKey: c.claimKey, claimValue: c.claimValue, disclosure: c.disclosure })),
-        })));
-        await Promise.all([
-          session.api.setMyRelationships(token, (await connections.list()).map((r) => ({ peerDid: r.remoteDid, peerName: r.remoteName ?? '', status: r.verified ? 'verified' : 'established' }))),
-          session.api.setMyAssets(token, (await personalSpace.listAssets()).map((a) => ({ id: a.uuid, kind: a.kind, name: a.name, contentRef: a.contentRef, contentDigest: a.contentDigest, mime: a.mime, binding: a.binding, status: a.status, version: a.version }))),
-          session.api.setMyProfile(token, { profiles: withClaims, names: names.map((n) => ({ name: n.name, namespace: n.namespace })) }),
-        ]);
-      } catch (err) {
-        // The mirror is best-effort, but never silent when it fails.
-        console.warn('Personal Space / profile mirror to the instance failed', err);
-      }
-    })();
   }, [session]);
-  useFocusEffect(useCallback(() => { mirror(); }, [mirror]));
+  useFocusEffect(useCallback(() => {
+    // Opening (or having just joined) an organization selects it, so the way back is its Lobby.
+    if (!IS_WEB && session) currentOrg.set(session.instance);
+    keepCredentials();
+  }, [keepCredentials, session]));
 
   const saveName = async () => {
     if (!session) return;
@@ -117,6 +96,7 @@ export default function OrgHome() {
               </Text>
               <Text style={{ color: t.muted, fontSize: 12, marginTop: 6 }} selectable>{shortDid(me.did)}</Text>
               <Button label="Change my name here" icon={<PencilIcon color={t.accent} size={16} />} kind="link" onPress={() => { setName(me.displayName); setEditing(true); }} />
+              <Button label="My profile here" icon={<ProfileIcon color={t.accent} size={16} />} kind="link" onPress={() => router.push(`${base}/my-profile` as never)} />
             </>
           )}
         </Card>
@@ -144,7 +124,6 @@ export default function OrgHome() {
           {credentials.revoked ? ` (${credentials.revoked} revoked)` : ''}.
         </Body>
       ) : null}
-      <Button label="Finances" icon={<FinancesIcon color={t.accent} size={18} />} kind="secondary" onPress={() => router.push(`${base}/finances` as never)} />
       <Button label="Connect to a member" kind="secondary" onPress={() => router.push(`${base}/connect-member` as never)} />
       {unreadNotifications ? (
         <Button label={`${unreadNotifications} new notification${unreadNotifications === 1 ? '' : 's'}`} icon={<BellIcon color={t.onAccent} size={18} />} onPress={() => router.push(`${base}/notifications` as never)} />
@@ -189,23 +168,8 @@ export default function OrgHome() {
         </>
       ) : null}
       <ErrorText error={actionError} />
-      {hasSidebar ? null : (
-        <>
-          <Body muted style={{ fontSize: 13 }}>
-            This organization's functions live inside its Spaces, with only the modules each Space has turned on. Found a
-            Space, then open it to use meetings, decisions, agreements, roles, chat and the rest.
-          </Body>
-          <Button label="Go to your Spaces" kind="secondary" onPress={() => router.replace('/spaces' as never)} />
-          <Button label={IS_WEB ? 'This browser' : 'Signed-in computers'} kind="secondary" onPress={() => router.push(`${base}/devices` as never)} />
-        </>
-      )}
-      {me?.isOrgAdmin ? (
-        <>
-          <SectionTitle>Organization admin</SectionTitle>
-          <Button label="AI assistant settings" kind="secondary" onPress={() => router.push(`${base}/ai-settings` as never)} />
-          <Button label="Landing page" kind="secondary" onPress={() => router.push(`${base}/landing` as never)} />
-        </>
-      ) : null}
+      <Button label={IS_WEB ? 'This browser' : 'Signed-in computers'} kind="secondary" onPress={() => router.push(`${base}/devices` as never)} />
+      <Button label="Go to the Lobby" kind="secondary" onPress={() => router.replace('/spaces' as never)} />
       {me?.can['org.invite'] ? (
         invite ? (
           <Card>

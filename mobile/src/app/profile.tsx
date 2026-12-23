@@ -1,23 +1,25 @@
-/** Profile (P4): your identity, agent names, profiles, claims and default profile. */
+/** Profile (P4): your identity, your profiles, which details each one shares, and the default. */
 import { useCallback, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import * as Clipboard from 'expo-clipboard';
-import { Body, Button, Card, ErrorText, Field, SectionTitle, shortDid, useTheme } from '../ui';
+import { Body, Button, Card, Checkbox, ErrorText, Field, SectionTitle, shortDid, useTheme } from '../ui';
 import { InfoIcon, LinkIcon, LockIcon, ScanIcon } from '../icons';
 import { TabScreen } from '../tabs';
-import { profile, type ProfileClaim, type ProfileRow, type RegisteredName } from '../profile';
+import { profile, type ProfileClaim, type ProfileRow } from '../profile';
+import { EarlierProfiles, SharedProfileView } from '../profile-choice';
+import { profileChoice } from '../personal-space';
+import { syncProfiles } from '../profile-sync';
+import { sameOrg } from '../org-skills';
 import { biometricSupport, enrolledAgent, forgetBiometric, type BiometricSupport } from '../biometric';
-import { instances } from '../shell-client';
-import { browserClient, IS_WEB } from '../session';
-import { VERSION, type ProfileMirror } from '@coactos/client-core';
+import { browserClient, IS_WEB, knownOrgs } from '../session';
+import { isShared, profileFor, VERSION, type MyOrgProfile } from '@coactos/client-core';
 
 export default function Profile() {
   const t = useTheme();
   const router = useRouter();
   const [me, setMe] = useState<{ did?: string; name?: string | null } | null>(null);
   const [profiles, setProfiles] = useState<ProfileRow[]>([]);
-  const [names, setNames] = useState<RegisteredName[]>([]);
   const [pending, setPending] = useState(false);
   const [openUuid, setOpenUuid] = useState<string | null>(null);
   const [claims, setClaims] = useState<ProfileClaim[]>([]);
@@ -26,25 +28,32 @@ export default function Profile() {
   const [label, setLabel] = useState('');
   const [claimKey, setClaimKey] = useState('');
   const [claimValue, setClaimValue] = useState('');
-  const [nameToRegister, setNameToRegister] = useState('');
+  const [usedBy, setUsedBy] = useState<Record<string, string[]>>({});
+  const [editing, setEditing] = useState<{ uuid: string; label: string; purpose: string } | null>(null);
+  const [removing, setRemoving] = useState<string | null>(null);
+  const [editClaim, setEditClaim] = useState<{ uuid: string; value: string } | null>(null);
   const [expandDid, setExpandDid] = useState(false);
   const [copied, setCopied] = useState(false);
   const [bio, setBio] = useState<BiometricSupport>({ available: false, label: 'biometrics' });
   const [enrolled, setEnrolled] = useState<string | null>(null);
-  /** True once this device is signed into an organization — the server a name would be held by. */
-  const [connected, setConnected] = useState(false);
 
   const reload = useCallback(() => {
     void (async () => {
-      if (IS_WEB) return; // P3: profile mirrors to the server
+      if (IS_WEB) return;
       try {
         setMe(await profile.identity());
         setProfiles(await profile.listProfiles());
-        setNames(await profile.listNames());
         setPending((await profile.syncStatus()).pending);
         setBio(await biometricSupport());
         setEnrolled(enrolledAgent());
-        setConnected(instances.list().length > 0);
+        // Which organizations get which profile, so that a change says who will see it.
+        const [list, orgs, choices] = await Promise.all([profile.listProfiles(), knownOrgs(), profileChoice.list()]);
+        const by: Record<string, string[]> = {};
+        for (const o of orgs) {
+          const pick = profileFor(list, choices.find((c) => sameOrg(c.org, o.url))?.profileUuid ?? null);
+          if (pick) (by[pick.profile.uuid] ??= []).push(o.orgName);
+        }
+        setUsedBy(by);
       } catch (e) { setError((e as Error).message); }
     })();
   }, []);
@@ -58,45 +67,31 @@ export default function Profile() {
   const refreshClaims = async (uuid: string) => {
     try { setClaims(await profile.claims(uuid)); } catch (e) { setError((e as Error).message); }
   };
-  const createProfile = async () => {
-    setError(null);
-    try { await profile.createProfile({ label: label.trim() }); setLabel(''); reload(); }
-    catch (e) { setError((e as Error).message); }
-  };
-  const makeDefault = async (p: ProfileRow) => {
-    setError(null);
-    try { await profile.updateProfile(p.uuid, { setDefault: true }); reload(); }
-    catch (e) { setError((e as Error).message); }
-  };
-  const removeProfile = async (p: ProfileRow) => {
-    setError(null);
-    try { await profile.removeProfile(p.uuid); if (openUuid === p.uuid) setOpenUuid(null); reload(); }
-    catch (e) { setError((e as Error).message); }
-  };
-  const addClaim = async () => {
-    if (!openUuid) return;
+  /** Run a change, show the result, and send it to the organizations that get this profile. */
+  const change = async (fn: () => Promise<unknown>): Promise<boolean> => {
     setError(null);
     try {
-      await profile.addClaim({ profileUuid: openUuid, claimKey: claimKey.trim(), claimValue: claimValue.trim() || null });
-      setClaimKey(''); setClaimValue(''); await refreshClaims(openUuid);
-    } catch (e) { setError((e as Error).message); }
+      await fn();
+      reload();
+      if (openUuid && (await profile.listProfiles()).some((p) => p.uuid === openUuid)) await refreshClaims(openUuid);
+      void syncProfiles();
+      return true;
+    } catch (e) { setError((e as Error).message); return false; }
   };
-  const removeClaim = async (c: ProfileClaim) => {
-    setError(null);
-    try { await profile.removeClaim(c.uuid); if (openUuid) await refreshClaims(openUuid); }
-    catch (e) { setError((e as Error).message); }
-  };
-  const registerName = async () => {
-    setError(null);
-    try { await profile.registerName({ name: nameToRegister.trim(), namespace: 'coactos' }); setNameToRegister(''); reload(); }
-    catch (e) { setError((e as Error).message); }
-  };
-  const revokeName = async (n: RegisteredName) => {
-    setError(null);
-    try { await profile.revokeName({ name: n.name, namespace: n.namespace }); reload(); }
-    catch (e) { setError((e as Error).message); }
-  };
-  // P3: a linked browser reads the profile mirrored on its instance (same info, read-only).
+  const createProfile = () => change(async () => { await profile.createProfile({ label: label.trim() }); setLabel(''); });
+  const saveProfile = (e: NonNullable<typeof editing>) => change(async () => {
+    await profile.updateProfile(e.uuid, { label: e.label.trim(), purpose: e.purpose.trim() || null }); setEditing(null);
+  });
+  const removeProfile = (p: ProfileRow) => change(async () => {
+    await profile.removeProfile(p.uuid); setRemoving(null);
+    if (openUuid === p.uuid) setOpenUuid(null);
+  });
+  const addClaim = () => change(async () => {
+    if (!openUuid) return;
+    // Private until the person says otherwise.
+    await profile.addClaim({ profileUuid: openUuid, claimKey: claimKey.trim(), claimValue: claimValue.trim() || null, disclosure: 'discretionary' });
+    setClaimKey(''); setClaimValue('');
+  });
   if (IS_WEB) return <WebProfile />;
 
   const disableBio = async () => {
@@ -130,64 +125,69 @@ export default function Profile() {
       ) : null}
       <ErrorText error={error} />
 
-      <SectionTitle>Profiles &amp; claims</SectionTitle>
+      <SectionTitle>Your profiles</SectionTitle>
+      <Body muted>Each organization gets one of these: your default, unless you choose another for it. Details are private unless you share them.</Body>
       {profiles.length === 0 ? <Body muted>No profiles yet.</Body> : null}
       {profiles.map((p) => (
         <Card key={p.uuid}>
-          <Text style={{ color: t.fg, fontSize: 16, fontWeight: '600' }}>{p.label}{p.isDefault ? ' · default' : ''}</Text>
-          <Text style={{ color: t.muted, fontSize: 12 }}>{p.visibility}{p.purpose ? ` · ${p.purpose}` : ''}</Text>
-          <View style={{ flexDirection: 'row', gap: 16, marginTop: 8 }}>
-            <Button label="Claims" kind="link" onPress={() => openClaims(p)} />
-            {!p.isDefault ? <Button label="Make default" kind="link" onPress={() => makeDefault(p)} /> : null}
-            <Button label="Remove" kind="link" onPress={() => removeProfile(p)} />
-          </View>
+          {editing?.uuid === p.uuid ? (
+            <>
+              <Field label="Profile name" value={editing.label} onChangeText={(v) => setEditing({ ...editing, label: v })} maxLength={200} />
+              <Field label="About (optional)" value={editing.purpose} onChangeText={(v) => setEditing({ ...editing, purpose: v })} maxLength={1000} />
+              <Body muted style={{ fontSize: 12 }}>The name and this text are shown to organizations that get this profile.</Body>
+              <Button label="Save" onPress={() => void saveProfile(editing)} disabled={!editing.label.trim()} />
+              <Button label="Cancel" kind="ghost" onPress={() => setEditing(null)} />
+            </>
+          ) : (
+            <>
+              <Text style={{ color: t.fg, fontSize: 16, fontWeight: '600' }}>{p.label}{p.isDefault ? ' · default' : ''}</Text>
+              {p.purpose ? <Text style={{ color: t.muted, fontSize: 13 }}>{p.purpose}</Text> : null}
+              <Text style={{ color: t.muted, fontSize: 13 }}>{usedBy[p.uuid]?.length ? `Shown to ${usedBy[p.uuid].join(', ')}` : 'Not shown to any organization'}</Text>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 16, marginTop: 8 }}>
+                <Button label="Details" kind="link" onPress={() => (openUuid === p.uuid ? setOpenUuid(null) : void openClaims(p))} />
+                <Button label="Edit" kind="link" onPress={() => setEditing({ uuid: p.uuid, label: p.label, purpose: p.purpose ?? '' })} />
+                {!p.isDefault ? <Button label="Make default" kind="link" onPress={() => void change(() => profile.updateProfile(p.uuid, { setDefault: true }))} /> : null}
+                {removing === p.uuid ? null : <Button label="Remove" kind="link" onPress={() => setRemoving(p.uuid)} />}
+              </View>
+              {removing === p.uuid ? (
+                <>
+                  <Body muted>{usedBy[p.uuid]?.length ? `${usedBy[p.uuid].join(', ')} will get your default profile instead. ` : ''}This cannot be undone.</Body>
+                  <Button label="Remove this profile" kind="secondary" onPress={() => void removeProfile(p)} />
+                  <Button label="Keep it" kind="ghost" onPress={() => setRemoving(null)} />
+                </>
+              ) : null}
+            </>
+          )}
           {openUuid === p.uuid ? (
             <View style={{ marginTop: 12 }}>
-              {claims.length === 0 ? <Body muted>No claims.</Body> : null}
+              {claims.length === 0 ? <Body muted>No details yet.</Body> : null}
               {claims.map((c) => (
-                <View key={c.uuid} style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
-                  <Text style={{ color: t.fg, flexShrink: 1 }} selectable>{c.claimKey}: {c.claimValue ?? '—'}</Text>
-                  <Button label="Remove" kind="link" onPress={() => removeClaim(c)} />
+                <View key={c.uuid} style={{ marginBottom: 8 }}>
+                  {editClaim?.uuid === c.uuid ? (
+                    <>
+                      <Field label={c.claimKey} value={editClaim.value} onChangeText={(value) => setEditClaim({ uuid: c.uuid, value })} />
+                      <Button label="Save" kind="secondary" onPress={() => void change(async () => { await profile.updateClaim(c.uuid, { claimValue: editClaim.value.trim() || null }); setEditClaim(null); })} />
+                    </>
+                  ) : <Text style={{ color: t.fg }} selectable>{c.claimKey}: {c.claimValue ?? '—'}</Text>}
+                  <Checkbox label={isShared(c) ? 'Shared' : 'Private'} checked={isShared(c)}
+                    onChange={(on) => void change(() => profile.updateClaim(c.uuid, { disclosure: on ? 'always' : 'discretionary' }))} />
+                  <View style={{ flexDirection: 'row', gap: 16 }}>
+                    <Button label="Edit" kind="link" onPress={() => setEditClaim({ uuid: c.uuid, value: c.claimValue ?? '' })} />
+                    <Button label="Remove" kind="link" onPress={() => void change(() => profile.removeClaim(c.uuid))} />
+                  </View>
                 </View>
               ))}
-              <Field label="Claim key" value={claimKey} onChangeText={setClaimKey} autoCapitalize="none" autoCorrect={false} />
-              <Field label="Claim value" value={claimValue} onChangeText={setClaimValue} />
-              <Button label="Add claim" kind="secondary" onPress={addClaim} disabled={!claimKey.trim()} />
+              {usedBy[p.uuid]?.length ? <Body muted style={{ fontSize: 12 }}>What you share here goes to {usedBy[p.uuid].join(', ')} at once.</Body> : null}
+              <Field label="New detail (for example, role)" value={claimKey} onChangeText={setClaimKey} />
+              <Field label="What it says" value={claimValue} onChangeText={setClaimValue} />
+              <Button label="Add detail" kind="secondary" onPress={() => void addClaim()} disabled={!claimKey.trim()} />
             </View>
           ) : null}
         </Card>
       ))}
-      <Field label="New profile label" value={label} onChangeText={setLabel} />
-      <Button label="Create profile" onPress={createProfile} disabled={!label.trim()} />
+      <Field label="New profile name" value={label} onChangeText={setLabel} />
+      <Button label="Create profile" onPress={() => void createProfile()} disabled={!label.trim()} />
 
-      <SectionTitle>Agent names</SectionTitle>
-      <Body muted style={{ fontSize: 13 }}>
-        An agent name is registered with your organization — it lets people find you by name instead of a long address,
-        and you can revoke it at any time. Profiles and claims stay under your control and are only disclosed when you
-        choose.
-      </Body>
-      {names.length === 0 ? <Body muted>No names registered.</Body> : null}
-      {names.map((n) => (
-        <Card key={`${n.namespace}:${n.name}`}>
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-            <View>
-              <Text style={{ color: t.fg }}>{n.name}</Text>
-              <Text style={{ color: t.muted, fontSize: 12 }}>{n.namespace}</Text>
-            </View>
-            <Button label="Revoke" kind="link" onPress={() => revokeName(n)} />
-          </View>
-        </Card>
-      ))}
-      {connected ? (
-        <>
-          <Field label="Register a name" value={nameToRegister} onChangeText={setNameToRegister} autoCapitalize="none" autoCorrect={false} />
-          <Button label="Register (the coactos namespace)" kind="secondary" onPress={registerName} disabled={!nameToRegister.trim()} />
-        </>
-      ) : (
-        <Body muted style={{ fontSize: 13 }}>
-          Connect to an organization first — that is where your name is held.
-        </Body>
-      )}
       {pending ? <Body muted>A profile change is still syncing to the server.</Body> : null}
 
       <SectionTitle>This device</SectionTitle>
@@ -220,75 +220,38 @@ export default function Profile() {
   );
 }
 
-/** The Profile page for a linked browser: the same identity, profiles, claims and names, read-only. */
+/** The Profile page for a linked browser: who you are here, and the one profile this organization has. */
 function WebProfile() {
-  const t = useTheme();
-  const [prof, setProf] = useState<ProfileMirror | null>(null);
+  const [org, setOrg] = useState('this organization');
+  const [me, setMe] = useState<MyOrgProfile | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [expandDid, setExpandDid] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const t = useTheme();
   useFocusEffect(useCallback(() => {
     void (async () => {
       try {
         const c = await browserClient();
-        setProf((await c.api.myProfile(await c.accessToken())).profile);
+        const token = await c.accessToken();
+        const [mine, who] = await Promise.all([c.api.myProfile(token), c.api.me(token)]);
+        setMe(mine); setOrg(who.org.name);
       } catch (e) { setError((e as Error).message); }
     })();
   }, []));
-
-  if (!prof) {
-    return (
-      <TabScreen active="profile" title="Profile">
-        <ErrorText error={error} />
-        <Body muted>Loading your profile…</Body>
-      </TabScreen>
-    );
-  }
-
   return (
     <TabScreen active="profile" title="Profile">
       <ErrorText error={error} />
-      <Pressable onPress={() => setExpandDid((v) => !v)} accessibilityRole="button" accessibilityLabel="Expand your identity DID">
-        <Card>
-          <Text style={{ color: t.fg, fontSize: 18, fontWeight: '600' }}>{prof.displayName || 'Your identity'}</Text>
-          {expandDid
-            ? <Text style={{ color: t.muted, fontSize: 12, marginTop: 4 }} selectable>{prof.did}</Text>
-            : <Text style={{ color: t.muted, fontSize: 12, marginTop: 4 }}>{shortDid(prof.did)}</Text>}
-          <Text style={{ color: t.accent, fontSize: 12, marginTop: 4 }}>{expandDid ? 'Tap to collapse' : 'Tap to show the full DID'}</Text>
-        </Card>
-      </Pressable>
-      {expandDid ? (
-        <Button label={copied ? 'Copied' : 'Copy DID'} icon={<LinkIcon color={t.accent} size={18} />} kind="secondary"
-          onPress={() => { void Clipboard.setStringAsync(prof.did); setCopied(true); }} />
+      {!me && !error ? <Body muted>Loading your profile…</Body> : null}
+      {me ? (
+        <>
+          <Card>
+            <Text style={{ color: t.fg, fontSize: 18, fontWeight: '600' }}>{me.displayName || 'Your identity'}</Text>
+            <Text style={{ color: t.muted, fontSize: 12, marginTop: 4 }} selectable>{me.did}</Text>
+          </Card>
+          <SectionTitle>{`Your profile at ${org}`}</SectionTitle>
+          <Card>{me.profile ? <SharedProfileView profile={me.profile} /> : <Body muted>Your phone has not sent a profile yet. Open {org} in the app to send it.</Body>}</Card>
+          <Body muted>Every member can see this. Choose another profile or edit it in the app on your phone; your other profiles and private details are only there.</Body>
+          <EarlierProfiles earlier={me.earlier} org={org} />
+        </>
       ) : null}
-
-      <SectionTitle>Profiles &amp; claims</SectionTitle>
-      {prof.profiles.length === 0 ? <Body muted>No profiles yet.</Body> : null}
-      {prof.profiles.map((p) => (
-        <Card key={p.uuid}>
-          <Text style={{ color: t.fg, fontSize: 16, fontWeight: '600' }}>{p.label}{p.isDefault ? ' · default' : ''}</Text>
-          <Text style={{ color: t.muted, fontSize: 12 }}>{p.visibility}{p.purpose ? ` · ${p.purpose}` : ''}</Text>
-          {p.claims.map((c) => (
-            <Text key={c.uuid} style={{ color: t.muted, fontSize: 13, marginTop: 4 }} selectable>
-              {c.claimKey}: {c.claimValue ?? '—'}
-            </Text>
-          ))}
-        </Card>
-      ))}
-
-      <SectionTitle>Agent names</SectionTitle>
-      {prof.names.length === 0 ? <Body muted>No names registered.</Body> : null}
-      {prof.names.map((n) => (
-        <Card key={`${n.namespace}:${n.name}`}>
-          <Text style={{ color: t.fg }}>{n.name}</Text>
-          <Text style={{ color: t.muted, fontSize: 12 }}>{n.namespace}</Text>
-        </Card>
-      ))}
-
-      <Body muted style={{ fontSize: 12, marginTop: 12 }}>
-        Profiles, claims and names are managed on your phone, where your keys live. They are mirrored here so the web
-        shows the same Profile.
-      </Body>
       <Body muted style={{ fontSize: 12 }}>CoActOS {VERSION}</Body>
     </TabScreen>
   );

@@ -63,6 +63,22 @@ export function registerAppOps(channel, run, send, getStore, getLayer) {
   aon('app.skill.suggest', (s, p) => s.suggestSkills(p.offers));
   aon('app.skill.decide', (s, p) => s.decideSkillOffers(p.offers, p.take));
 
+  // The person's own documents, and copying in the ones a server still holds.
+  aon('app.document.list', (s) => s.listDocuments());
+  aon('app.document.get', (s, p) => s.getDocument(String(p.uuid ?? '')));
+  aon('app.document.create', (s, p) => s.createDocument(p.input));
+  aon('app.document.update', (s, p) => s.updateDocument(String(p.uuid ?? ''), p.change));
+  aon('app.document.remove', (s, p) => s.removeDocument(String(p.uuid ?? '')));
+  aon('app.document.imported', (s, p) => s.importedDocuments(String(p.org ?? '')));
+  aon('app.document.import', (s, p) => s.importDocument(String(p.org ?? ''), p.document));
+
+  // Which profile each organization gets, and whether it has it.
+  aon('app.profile.choices', (s) => s.profileChoices());
+  aon('app.profile.choose', (s, p) => s.chooseProfile(String(p.org ?? ''), p.profileUuid ? String(p.profileUuid) : null));
+  aon('app.profile.prepare', (s, p) => s.prepareProfile(String(p.org ?? ''), p.content));
+  aon('app.profile.recordSync', (s, p) => s.recordProfileSync(String(p.org ?? ''), p.outcome));
+  aon('app.profile.syncState', (s) => s.profileSyncState());
+
   // How the content is bound, and the version chain (D-21). Absent fields are left
   // alone, so `contentDigest: null` clears a digest while omitting it keeps it.
   aon('app.asset.versions', (s, p) => s.listAssetVersions(String(p.uuid ?? '')));

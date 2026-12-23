@@ -4,6 +4,7 @@ import { Pressable, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import * as Clipboard from 'expo-clipboard';
 import { useOrg } from '../../../../org-context';
+import { circleNoun } from '../../../../role-list';
 import { useLoad } from '../../../../use-load';
 import { IS_WEB, orgParam } from '../../../../session';
 import { getDevice } from '../../../../device';
@@ -73,7 +74,8 @@ export default function Group() {
   const notInGroup = data.orgMembers.filter((m) => !members.some((x) => x.did === m.did));
   const isSpace = circle.formality === 'formal' && circle.parentId === null;
   const isSpaceDraft = circle.formality === 'informal' && circle.parentId === null;
-  const kindLabel = isSpace ? 'Space' : circle.kind === 'team' ? 'Team' : 'Project';
+  const kindLabel = circle.parentId === null ? 'Space' : circle.kind === 'team' ? 'Team' : 'Project';
+  const noun = circleNoun(circle);
 
   if (!circle.canAccess) {
     return (
@@ -81,7 +83,7 @@ export default function Group() {
         <ErrorText error={error} />
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginBottom: 12 }}><Badge label={kindLabel} /></View>
         {circle.description ? <Body>{circle.description}</Body> : null}
-        <Body muted>You are not a member of this {kindLabel.toLowerCase()}, so what happens in it is not shown here. One of its admins can add you.</Body>
+        <Body muted>You are not a member of this {noun}, so what happens in it is not shown here. One of its admins can add you.</Body>
       </Screen>
     );
   }
@@ -95,7 +97,7 @@ export default function Group() {
   return (
     <Screen title={circle.name} onBack={() => router.back()}>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginBottom: 12 }}>
-        <Badge label={isSpace ? 'Space' : circle.kind === 'team' ? 'Team' : 'Project'} />
+        <Badge label={kindLabel} />
         {!isSpace ? <Badge label={circle.formality === 'formal' ? 'Formal' : 'Informal'} tone={circle.formality === 'formal' ? 'accent' : 'muted'} /> : null}
         {circle.kind === 'project' ? <Badge label={circle.status.replace('_', ' ')} /> : null}
         {circle.archived ? <Badge label="Archived" tone="danger" /> : null}
@@ -122,7 +124,7 @@ export default function Group() {
         </Card>
       ) : null}
       {can['group.create'] && live && enabled.has('groups') ? (
-        <Button label={isSpace ? 'Create a Project or Team' : 'Add a Team or Project inside'} kind="secondary"
+        <Button label={circle.parentId === null ? 'Create a Project or Team' : 'Add a Team or Project inside'} kind="secondary"
           onPress={() => router.push(`${base}/new-group?parentId=${id}` as never)} />
       ) : null}
       <ErrorText error={error} />
@@ -141,7 +143,7 @@ export default function Group() {
               <Button label="Add a member" kind="secondary" onPress={() => setAdding(true)} />
             )
           ) : me?.isOrgAdmin && !circle.youAreAdmin && live ? (
-            <Body muted>{circle.youAreMember ? `Being an organization admin doesn’t let you add or remove people here. The ${circle.parentId === null ? 'Space' : kindLabel.toLowerCase()} admins do that.` : `You are not in this ${circle.parentId === null ? 'Space' : kindLabel.toLowerCase()}. Its own admins decide who is in it, who else is an admin and who has which role. Ask one of them to add you.`}</Body>
+            <Body muted>{circle.youAreMember ? `Being an organization admin doesn’t let you add or remove people here. The ${noun} admins do that.` : `You are not in this ${noun}. Its own admins decide who is in it, who else is an admin and who has which role. Ask one of them to add you.`}</Body>
           ) : null}
           {members.map((m) => (
             <Card key={m.did}>
@@ -198,7 +200,7 @@ export default function Group() {
 
       {enabled.has('groups') && children.length ? (
         <>
-          <SectionTitle>Inside this {kindLabel.toLowerCase()}</SectionTitle>
+          <SectionTitle>Inside this {noun}</SectionTitle>
           {children.map((c) => (
             <Row key={c.id} title={c.name} subtitle={`${c.kind === 'team' ? 'Team' : 'Project'} · ${c.formality}`}
               onPress={() => router.push(`${base}/group/${c.id}` as never)} />
@@ -208,7 +210,7 @@ export default function Group() {
 
       {canFormalize ? (
         <Card>
-          <Text style={{ color: t.fg, fontWeight: '600' }}>{isSpaceDraft ? 'Claim this Space' : `Make this ${kindLabel.toLowerCase()} formal`}</Text>
+          <Text style={{ color: t.fg, fontWeight: '600' }}>{isSpaceDraft ? 'Claim this Space' : `Make this ${noun} formal`}</Text>
           <Body muted style={{ marginTop: 4 }}>
             It becomes its own verifiable community within the organization, and every member receives their membership
             from it. You sign this with your identity; it can’t be undone.
@@ -229,7 +231,7 @@ export default function Group() {
           </View>
           {showModules && can['group.edit'] ? (
             <Card>
-              <Body muted>Which functions this {kindLabel.toLowerCase()} offers. Turning one off hides it; who can do what still follows its rules.</Body>
+              <Body muted>Which functions this {noun} offers. Turning one off hides it; who can do what still follows its rules.</Body>
               {SPACE_MODULES.map((m) => (
                 <ModuleRow key={m.key} label={m.label} description={m.description} checked={enabled.has(m.key)}
                   onChange={(on) => void act((s, tok) => s.api.setSpaceModules(tok, id, SPACE_MODULES.map((x) => ({ module: x.key, enabled: x.key === m.key ? on : enabled.has(x.key) }))))} />
@@ -238,7 +240,7 @@ export default function Group() {
           ) : null}
         </>
       ) : (
-        <Button label={`How this ${kindLabel.toLowerCase()} decides who does what`} kind="link" onPress={() => router.push(`${base}/rules?group=${id}` as never)} />
+        <Button label={`How this ${noun} decides who does what`} kind="link" onPress={() => router.push(`${base}/rules?group=${id}` as never)} />
       )}
 
       <SectionTitle>History</SectionTitle>

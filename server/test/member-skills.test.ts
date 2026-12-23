@@ -1,4 +1,4 @@
-/** Skills belong to the person: their phone sends each organization what it may see; Spaces show their members'. */
+/** Skills belong to the person: their phone sends each organization what it may see; every member sees it, and Spaces show their members'. */
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { ed25519 } from '@noble/curves/ed25519.js';
@@ -89,7 +89,7 @@ test('a malformed send is refused whole and keeps what was there', async () => {
   assert.deepEqual([(await api().mySkills(g)).revision, (await api().mySkills(g)).skills.map((s) => s.name)], [22, ['Accounts']]);
 });
 
-test('skills are seen by the person, people in a Space with them, and organization admins', async () => {
+test('a Space’s Skills page shows its members’ skills, to its members and organization admins', async () => {
   assert.ok(page(await api().spaceSkills(await tok(alan), space)).includes('Accounts: Grace expert'));
   assert.ok(page(await api().spaceSkills(await tok(ada), space)).includes('Accounts: Grace expert'));
   await refused(api().spaceSkills(await tok(oscar), space), 403);
@@ -98,6 +98,18 @@ test('skills are seen by the person, people in a Space with them, and organizati
   await api().setMySkills(await tok(oscar), { revision: 5, skills: [skill('Juggling', 'expert')] });
   assert.ok(!page(await api().spaceSkills(await tok(ada), space)).some((l) => l.startsWith('Juggling')), 'Oscar is not in the Space');
   assert.deepEqual((await api().mySkills(await tok(grace))).skills.map((s) => s.name), ['Accounts']);
+});
+
+test('every member of the organization sees what someone shows it, and only that', async () => {
+  const seen = (await api().member(await tok(oscar), grace.did)).skills!;
+  assert.deepEqual(seen.map((s) => `${s.name} ${s.mastery}`), ['Accounts expert'], 'Oscar shares no Space with Grace');
+  // Alan's phone has sent nothing: a level recorded inside a Space stays inside it.
+  const { members } = await api().members(await tok(oscar));
+  assert.deepEqual(members.map((m) => [m.displayName, m.skills!.map((s) => s.name)]), [['Ada', []], ['Grace', ['Accounts']], ['Alan', []], ['Oscar', ['Juggling']]]);
+  // Hiding one is the phone leaving it out of the next send.
+  await api().setMySkills(await tok(oscar), { revision: 6, skills: [] });
+  assert.deepEqual((await api().member(await tok(alan), oscar.did)).skills, []);
+  assert.equal((await fetch(`${inst.url}/api/v1/org/members/${encodeURIComponent(grace.did)}`)).status, 401);
 });
 
 test('only people allowed to edit the Space list what it needs, and nobody sets levels there', async () => {

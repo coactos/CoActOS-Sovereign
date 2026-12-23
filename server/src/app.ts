@@ -47,7 +47,7 @@ import { ConversationService } from './ai/conversations.js';
 import { RelationshipService } from './relationships/relationship-service.js';
 import { PersonalSpaceService } from './personal/personal-space-service.js';
 import { MemberSkillService } from './personal/member-skill-service.js';
-import { ProfileMirrorService } from './personal/profile-mirror-service.js';
+import { MemberProfileService } from './personal/member-profile-service.js';
 import { AuditLog } from './audit/audit-log.js';
 import { IdentityError, storedLog } from './identity/member-identity.js';
 import { RateLimiter } from './rate-limit.js';
@@ -174,7 +174,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const relationships = new RelationshipService({ db: deps.db, trust: deps.trust.ds, notifications, domain: deps.domain, publicUrl: deps.publicUrl });
   const personalAssets = new PersonalSpaceService({ db: deps.db });
   const memberSkills = new MemberSkillService({ db: deps.db });
-  const profileMirror = new ProfileMirrorService({ db: deps.db });
+  const memberProfiles = new MemberProfileService({ db: deps.db });
   const audit = new AuditLog({ db: deps.db });
   // A community's rules live on the stack (catalog + bindings); this reads and sets them.
   const policy = new PolicyService({ db: deps.db, trust: deps.trust, governance });
@@ -535,15 +535,17 @@ document.addEventListener('click', function (e) {
     documents.remove(req.member!, req.params.docId));
   app.get<Doc>(`${API}/circles/:id/documents/:docId/events`, { preHandler: requireMember }, async (req) =>
     documents.events(req.member!, req.params.docId));
-  // Personal documents (member-scoped, in the Personal Space under Assets).
+  // Personal documents live on the phone. Ones an earlier app wrote here stay readable by their owner (and removable), so that the phone can copy them.
   type OwnDoc = { Params: { docId: string } };
   app.get(`${API}/me/documents`, { preHandler: requireMember }, async (req) => documents.listPersonal(req.member!));
-  app.post<{ Body: Record<string, unknown> }>(`${API}/me/documents`, { preHandler: requireMember }, async (req) =>
-    documents.create(req.member!, null, req.body ?? {}));
+  app.post(`${API}/me/documents`, { preHandler: requireMember }, async () => {
+    throw new IdentityError('Your personal documents now stay on your phone. Update the app.', 410);
+  });
   app.get<OwnDoc>(`${API}/me/documents/:docId`, { preHandler: requireMember }, async (req) =>
     documents.get(req.member!, req.params.docId));
-  app.patch<OwnDoc & { Body: Record<string, unknown> }>(`${API}/me/documents/:docId`, { preHandler: requireMember }, async (req) =>
-    documents.update(req.member!, req.params.docId, req.body ?? {}));
+  app.patch(`${API}/me/documents/:docId`, { preHandler: requireMember }, async () => {
+    throw new IdentityError('Your personal documents now stay on your phone. Update the app.', 410);
+  });
   app.delete<OwnDoc>(`${API}/me/documents/:docId`, { preHandler: requireMember }, async (req) =>
     documents.remove(req.member!, req.params.docId));
   app.get<OwnDoc>(`${API}/me/documents/:docId/events`, { preHandler: requireMember }, async (req) =>
@@ -740,18 +742,29 @@ document.addEventListener('click', function (e) {
   app.post<Id & Body>(`${API}/relationships/:id/vrc`, auth, async (req) => relationships.uploadVrc(req.member!, req.params.id, req.body ?? {}));
   app.post<Id>(`${API}/relationships/:id/received`, auth, async (req) => relationships.received(req.member!, req.params.id));
   app.post<Id>(`${API}/relationships/:id/decline`, auth, async (req) => relationships.decline(req.member!, req.params.id));
-  // A member's mirrored connections and Personal Space (P2/P3), read/written by the device,
-  // read by a linked browser.
+  // Connections an earlier app copied here, readable by their owner. They now stay on the phone.
   app.get(`${API}/me/relationships`, { preHandler: requireMember }, async (req) => relationships.listMine(req.member!));
-  app.put<{ Body: { relationships?: unknown } }>(`${API}/me/relationships`, { preHandler: requireMember }, async (req) => relationships.replaceMine(req.member!, req.body ?? {}));
+  app.put(`${API}/me/relationships`, { preHandler: requireMember }, async () => {
+    throw new IdentityError('Your connections now stay on your phone. Update the app.', 410);
+  });
   app.get(`${API}/me/assets`, { preHandler: requireMember }, async (req) => personalAssets.list(req.member!));
-  app.put<{ Body: { assets?: unknown } }>(`${API}/me/assets`, { preHandler: requireMember }, async (req) => personalAssets.replace(req.member!, req.body ?? {}));
-  app.post<{ Body: Record<string, unknown> }>(`${API}/me/assets`, { preHandler: requireMember }, async (req) => personalAssets.addAsset(req.member!, req.body ?? {}));
-  // Your own skills: the phone sends the set this organization may see; everyone else meets them on a Space's Skills page.
+  // Personal Space assets stay on the phone. Copies already here can be read by their owner, but no new ones are taken.
+  for (const method of ['PUT', 'POST'] as const) {
+    app.route({ method, url: `${API}/me/assets`, preHandler: requireMember, handler: async () => {
+      throw new IdentityError('Personal Space assets now stay on your phone. Update the app.', 410);
+    } });
+  }
+  // Your own skills: the phone sends the set this organization may see. Every member sees it, in the directory.
   app.get(`${API}/me/skills`, { preHandler: requireMember }, async (req) => memberSkills.mine(req.member!));
   app.put<{ Body: { revision?: unknown; skills?: unknown } }>(`${API}/me/skills`, { preHandler: requireMember }, async (req) => memberSkills.replace(req.member!, req.body ?? {}));
-  app.get(`${API}/me/profile`, { preHandler: requireMember }, async (req) => profileMirror.list(req.member!));
-  app.put<{ Body: { profiles?: unknown; names?: unknown } }>(`${API}/me/profile`, { preHandler: requireMember }, async (req) => profileMirror.replace(req.member!, req.body ?? {}));
+  // Your profile here: the one your phone chose for this organization, with only the details you share.
+  app.get(`${API}/me/org-profile`, { preHandler: requireMember }, async (req) => memberProfiles.mine(req.member!));
+  app.put<{ Body: { revision?: unknown; profile?: unknown; held?: unknown } }>(`${API}/me/org-profile`, { preHandler: requireMember }, async (req) =>
+    memberProfiles.replace(req.member!, req.body ?? {}));
+  // Earlier apps sent every profile, private details included. Those are no longer taken.
+  app.put(`${API}/me/profile`, { preHandler: requireMember }, async () => {
+    throw new IdentityError('You now choose one profile for each organization. Update the app.', 410);
+  });
 
   // ── meetings ────────────────────────────────────────────────────────────
   type Range = { Querystring: { circleId?: string; org?: string; from?: string; to?: string } };

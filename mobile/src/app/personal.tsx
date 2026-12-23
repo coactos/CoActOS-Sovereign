@@ -1,17 +1,25 @@
-/** The device's PersonalSpace: your own assets, kept on this device (P3a). */
+/**
+ * The Personal Space: the person's own documents, skills and assets, kept on this device (P3a) and
+ * belonging to no organization. Selected in the pull-down at the top; `?back=1` opens it
+ * on top of another screen without changing what is selected.
+ */
 import { useCallback, useState } from 'react';
 import { Text, View } from 'react-native';
-import { useFocusEffect, useRouter } from 'expo-router';
-import { Body, Button, Card, ErrorText, Field, Row, Screen, SectionTitle, useTheme } from '../ui';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import { Body, Button, Card, ErrorText, Field, Screen, SectionTitle, useTheme } from '../ui';
 import { personalSpace, type Asset, type AssetVersion } from '../personal-space';
-import { browserClient, IS_WEB, knownOrgs, openOrg, orgParam, WEB_INSTANCE } from '../session';
+import { IS_WEB, knownOrgs, orgParam, WEB_INSTANCE } from '../session';
+import { PERSONAL_PLACE } from '../place';
+import { TabScreen } from '../tabs';
 import { currentOrg } from '../shell-client';
-import { SkillsSection, WebSkills } from '../skills-section';
-import { DOCUMENT_TYPE_LABELS, type DocumentSummary } from '@coactos/client-core';
+import { DocumentsSection } from '../documents-section';
+import { ProfileChoice } from '../profile-choice';
+import { SkillsSection } from '../skills-section';
 
 export default function Personal() {
   const t = useTheme();
   const router = useRouter();
+  const { back } = useLocalSearchParams<{ back?: string }>();
   const [assets, setAssets] = useState<Asset[]>([]);
   const [summary, setSummary] = useState<{ spaces: number; assets: number; shared: number } | null>(null);
   const [name, setName] = useState('');
@@ -25,29 +33,20 @@ export default function Personal() {
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [docs, setDocs] = useState<DocumentSummary[] | null>(null);
-  const [docInstance, setDocInstance] = useState<string | null>(null);
+  const [orgs, setOrgs] = useState<Array<{ url: string; orgName: string }>>([]);
 
   const reload = useCallback(() => {
+    if (IS_WEB) return;
+    if (!back) currentOrg.set(PERSONAL_PLACE);
     void (async () => {
-      if (IS_WEB) return; // P3: a linked browser reads the mirror instead
       try { setAssets(await personalSpace.listAssets()); setSummary(await personalSpace.summary()); }
       catch (e) { setError((e as Error).message); }
-      // Documents live on the organization's server (same as the web app).
-      const o = currentOrg.get() ?? (await knownOrgs())[0]?.url ?? null;
-      if (o) {
-        try {
-          const s = await openOrg(o);
-          setDocInstance(o);
-          setDocs((await s.api.documents(await s.token())).documents);
-        } catch { setDocs(null); }
-      } else { setDocInstance(null); setDocs(null); }
+      try { setOrgs(await knownOrgs()); } catch { setOrgs([]); }
     })();
-  }, []);
+  }, [back]);
   useFocusEffect(reload);
 
-  // P3: a linked browser reads the assets mirrored on its instance.
-  if (IS_WEB) return <WebPersonal />;
+  if (IS_WEB) return <NoPersonalSpaceHere />;
 
   const add = async () => {
     setBusy(true); setError(null); setMessage(null);
@@ -124,12 +123,19 @@ export default function Personal() {
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   };
 
-  return (
-    <Screen title="My Personal Space" onBack={() => router.replace('/spaces')}>
-      <Body muted>Your own space on this device: assets tagged with your identity, kept here — not on any server. You decide what to share.</Body>
+  const content = (
+    <>
+      <Body muted>Your own space, separate from every organization. Your documents and assets stay on this phone. Your skills and profiles are kept here too; each organization you join gets the skills you do not hide from it and the one profile you choose.</Body>
       {summary ? <Body muted>{summary.assets} asset{summary.assets === 1 ? '' : 's'} · {summary.shared} shared</Body> : null}
 
+      <DocumentsSection orgs={orgs} />
+
       <SkillsSection />
+
+      <SectionTitle>Your profile in each organization</SectionTitle>
+      <Body muted>Each organization gets one of your profiles, with only the details you share. A new one starts with your default.</Body>
+      {orgs.length === 0 ? <Button label="Edit my profiles" kind="secondary" onPress={() => router.push('/profile' as never)} /> : null}
+      {orgs.map((o) => <ProfileChoice key={o.url} org={o.url} orgName={o.orgName} />)}
 
       <SectionTitle>Add an asset</SectionTitle>
       <Field label="Name" value={name} onChangeText={setName} />
@@ -179,83 +185,24 @@ export default function Personal() {
           ) : null}
         </Card>
       ))}
-
-      <SectionTitle>Documents</SectionTitle>
-      {docInstance ? (
-        <>
-          <Body muted>Documents live on your organization's server, so they are the same on every device.</Body>
-          <Button label="New document" kind="secondary" onPress={() => router.push(`/org/${orgParam(docInstance)}/document/new` as never)} />
-          {docs === null ? <Body muted>Loading…</Body> : docs.length === 0 ? <Body muted>No documents yet.</Body> : null}
-          {docs?.map((d) => (
-            <Row key={d.id} title={d.title} subtitle={`${DOCUMENT_TYPE_LABELS[d.docType]} · v${d.version}`}
-              onPress={() => router.push(`/org/${orgParam(docInstance)}/document/${d.id}` as never)} />
-          ))}
-        </>
-      ) : (
-        <Body muted>Connect to an organization to write documents — they live on its server.</Body>
-      )}
-    </Screen>
+    </>
   );
+  return back
+    ? <Screen title="My Personal Space" onBack={() => router.back()}>{content}</Screen>
+    : <TabScreen active="lobby" title="My Personal Space">{content}</TabScreen>;
 }
 
-function WebPersonal() {
-  const t = useTheme();
+/** A linked browser holds nothing of the person's own, so there is no Personal Space to show in it. */
+function NoPersonalSpaceHere() {
   const router = useRouter();
-  const [assets, setAssets] = useState<Array<{ id: string; kind: string; name: string; contentRef: string; contentDigest: string | null; binding: string; version: number }> | null>(null);
-  const [docs, setDocs] = useState<DocumentSummary[] | null>(null);
-  const [aName, setAName] = useState('');
-  const [aRef, setARef] = useState('');
-  const [error, setError] = useState<string | null>(null);
-  const reload = useCallback(async () => {
-    try {
-      const c = await browserClient();
-      const tok = await c.accessToken();
-      setAssets((await c.api.myAssets(tok)).assets);
-      setDocs((await c.api.documents(tok)).documents);
-    } catch (e) { setError((e as Error).message); }
-  }, []);
-  useFocusEffect(useCallback(() => { void reload(); }, [reload]));
-
-  const addAsset = async () => {
-    if (!aName.trim() || !aRef.trim()) return;
-    setError(null);
-    try {
-      const c = await browserClient();
-      await c.api.createMyAsset(await c.accessToken(), { name: aName.trim(), contentRef: aRef.trim(), kind: /^https?:/i.test(aRef.trim()) ? 'external' : 'file' });
-      setAName(''); setARef('');
-      await reload();
-    } catch (e) { setError((e as Error).message); }
-  };
-
   const base = `/org/${orgParam(WEB_INSTANCE)}`;
   return (
     <Screen title="My Personal Space" onBack={() => router.replace('/spaces')}>
-      <ErrorText error={error} />
-
-      <WebSkills />
-
-      <SectionTitle>Assets</SectionTitle>
-      <Body muted>Created on your phone (and mirrored here) or added as a link below.</Body>
-      <Field label="Name" value={aName} onChangeText={setAName} />
-      <Field label="Where it lives (a link or file path)" value={aRef} onChangeText={setARef} autoCapitalize="none" autoCorrect={false} />
-      <Button label="Add asset" kind="secondary" onPress={addAsset} disabled={!aName.trim() || !aRef.trim()} />
-      {assets === null ? <Body muted>Loading…</Body> : assets.length === 0 ? <Body muted>No assets yet.</Body> : null}
-      {assets?.map((a) => (
-        <Card key={a.id}>
-          <Text style={{ color: t.fg, fontSize: 16, fontWeight: '600' }}>{a.name}</Text>
-          <Text style={{ color: t.muted, fontSize: 12 }} selectable>{a.kind} · {a.contentRef}</Text>
-          <Text style={{ color: t.muted, fontSize: 12 }}>version {a.version} · {a.binding === 'pinned' ? 'pinned to a digest' : 'a live reference'}{a.contentDigest ? ` · ${a.contentDigest.slice(0, 24)}…` : ''}</Text>
-        </Card>
-      ))}
-
-      <SectionTitle>Documents</SectionTitle>
-      <Body muted>Write and edit documents in your own space, with a record of every change.</Body>
-      <Button label="New document" kind="secondary" onPress={() => router.push(`${base}/document/new` as never)} />
-      {docs === null ? <Body muted>Loading…</Body> : docs.length === 0 ? <Body muted>No documents yet.</Body> : null}
-      {docs?.map((d) => (
-        <Row key={d.id} title={d.title} subtitle={`${DOCUMENT_TYPE_LABELS[d.docType]} · v${d.version}`}
-          onPress={() => router.push(`${base}/document/${d.id}` as never)} />
-      ))}
+      <Body>Your Personal Space is on your phone, not on this organization’s site.</Body>
+      <Body muted>Open the CoActOS app and choose My Personal Space from the list at the top. From this browser you can still open what this organization holds for you:</Body>
+      <Button label="Documents an earlier version kept here" kind="secondary" onPress={() => router.push(`${base}/documents` as never)} />
+      <Button label="My profile here" kind="secondary" onPress={() => router.push(`${base}/my-profile` as never)} />
+      <Button label="My skills here" kind="secondary" onPress={() => router.push(`${base}/skills` as never)} />
     </Screen>
   );
 }

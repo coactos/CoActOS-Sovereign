@@ -8,6 +8,7 @@ import type { Task, TaskInput, Workboard, WorkboardColumn } from './workboards.j
 import type { DocumentDetail, DocumentEvent, DocumentSummary } from './documents.js';
 import type { FinanceBalance, FinanceBudget, FinanceDashboard, FinancePeriod, FinanceTransaction, NewBalance, NewBudget, NewTransaction, TransactionKind } from './finances.js';
 import type { SharedSkill, SkillLevel, SkillSnapshot } from './skills.js';
+import type { MyOrgProfile, ProfileSend, SharedProfile } from './profiles.js';
 
 /** What the governance rules let the signed-in member do in a scope. */
 export type Permissions = Record<GovernedAction, boolean>;
@@ -388,23 +389,12 @@ export interface SpaceAsset {
   attested: boolean; createdAt: string; updatedAt: string;
 }
 
-/** A member's Personal Space asset, mirrored to the server (P3). */
+/** A copy of a Personal Space asset that an earlier app sent, or a browser added. Assets now stay on the device. */
 export interface PersonalAsset {
   id: string; kind: 'file' | 'external' | 'native'; name: string;
   contentRef: string; contentDigest: string | null; mime: string | null;
   binding: 'reference' | 'pinned'; status: 'active' | 'archived' | 'deleted'; version: number;
   createdAt: string; updatedAt: string;
-}
-
-/** A member's profile mirror (P4 parity): identity + device-held profiles/claims/names. */
-export interface ProfileMirror {
-  did: string;
-  displayName: string;
-  profiles: Array<{
-    uuid: string; label: string; purpose: string | null; visibility: string; isDefault: boolean;
-    claims: Array<{ uuid: string; claimKey: string; claimValue: string | null; disclosure: string }>;
-  }>;
-  names: Array<{ name: string; namespace: string }>;
 }
 
 // ── purpose, metrics, AI ───────────────────────────────────────────────────
@@ -590,6 +580,10 @@ export interface MemberSummary {
   displayName: string;
   isOrgAdmin: boolean;
   joinedAt: string;
+  /** The profile they chose for this organization; absent on servers that do not share profiles yet. */
+  profile?: SharedProfile | null;
+  /** The skills they do not hide from this organization. */
+  skills?: SharedSkill[];
 }
 
 export interface InviteCreated {
@@ -1372,7 +1366,7 @@ export class InstanceClient {
     return this.#call<{ task: Task }>('PUT', `/api/v1/circles/${encodeURIComponent(circleId)}/workboards/${encodeURIComponent(boardId)}/tasks/${encodeURIComponent(taskId)}/move`, { token, body: { columnId, position } });
   }
 
-  // ── documents (Space module + Personal Space) ──────────────────────────
+  // ── documents (a Space's, or without `circleId` your own that an earlier app kept here: read or remove only) ──────────────────────────
 
   documents(token: string, circleId?: string) {
     const path = circleId ? `/api/v1/circles/${encodeURIComponent(circleId)}/documents` : '/api/v1/me/documents';
@@ -1382,13 +1376,11 @@ export class InstanceClient {
     const path = circleId ? `/api/v1/circles/${encodeURIComponent(circleId)}/documents/${encodeURIComponent(docId)}` : `/api/v1/me/documents/${encodeURIComponent(docId)}`;
     return this.#call<{ document: DocumentDetail }>('GET', path, { token });
   }
-  createDocument(token: string, circleId: string | undefined, body: { title: string; description?: string; content?: string; docType?: DocumentDetail['docType']; tags?: string[] }) {
-    const path = circleId ? `/api/v1/circles/${encodeURIComponent(circleId)}/documents` : '/api/v1/me/documents';
-    return this.#call<{ document: DocumentDetail }>('POST', path, { token, body });
+  createDocument(token: string, circleId: string, body: { title: string; description?: string; content?: string; docType?: DocumentDetail['docType']; tags?: string[] }) {
+    return this.#call<{ document: DocumentDetail }>('POST', `/api/v1/circles/${encodeURIComponent(circleId)}/documents`, { token, body });
   }
-  updateDocument(token: string, docId: string, body: { title?: string; description?: string; content?: string; docType?: DocumentDetail['docType']; tags?: string[] }, circleId?: string) {
-    const path = circleId ? `/api/v1/circles/${encodeURIComponent(circleId)}/documents/${encodeURIComponent(docId)}` : `/api/v1/me/documents/${encodeURIComponent(docId)}`;
-    return this.#call<{ document: DocumentDetail }>('PATCH', path, { token, body });
+  updateDocument(token: string, docId: string, body: { title?: string; description?: string; content?: string; docType?: DocumentDetail['docType']; tags?: string[] }, circleId: string) {
+    return this.#call<{ document: DocumentDetail }>('PATCH', `/api/v1/circles/${encodeURIComponent(circleId)}/documents/${encodeURIComponent(docId)}`, { token, body });
   }
   deleteDocument(token: string, docId: string, circleId?: string) {
     const path = circleId ? `/api/v1/circles/${encodeURIComponent(circleId)}/documents/${encodeURIComponent(docId)}` : `/api/v1/me/documents/${encodeURIComponent(docId)}`;
@@ -1400,20 +1392,13 @@ export class InstanceClient {
   }
 
 
+  /** Connections an earlier app copied here; they now stay on the phone. */
   myRelationships(token: string) {
     return this.#call<{ relationships: Array<{ peerDid: string; peerName: string; status: string }> }>('GET', '/api/v1/me/relationships', { token });
   }
-  setMyRelationships(token: string, relationships: Array<{ peerDid: string; peerName?: string; status?: string }>) {
-    return this.#call<{ relationships: Array<{ peerDid: string; peerName: string; status: string }> }>('PUT', '/api/v1/me/relationships', { token, body: { relationships } });
-  }
+  /** Copies left by earlier versions; nothing sends new ones. */
   myAssets(token: string) {
     return this.#call<{ assets: PersonalAsset[] }>('GET', '/api/v1/me/assets', { token });
-  }
-  setMyAssets(token: string, assets: Array<{ id: string; kind?: string; name: string; contentRef: string; contentDigest?: string | null; mime?: string | null; binding?: 'reference' | 'pinned'; status?: string; version?: number }>) {
-    return this.#call<{ assets: PersonalAsset[] }>('PUT', '/api/v1/me/assets', { token, body: { assets } });
-  }
-  createMyAsset(token: string, body: { name: string; kind?: 'file' | 'external' | 'native'; contentRef: string; contentDigest?: string | null; mime?: string | null }) {
-    return this.#call<{ assets: PersonalAsset[] }>('POST', '/api/v1/me/assets', { token, body });
   }
   mySkills(token: string) {
     return this.#call<MySkills>('GET', '/api/v1/me/skills', { token });
@@ -1422,11 +1407,13 @@ export class InstanceClient {
   setMySkills(token: string, snapshot: SkillSnapshot) {
     return this.#call<{ applied: boolean; revision: number }>('PUT', '/api/v1/me/skills', { token, body: snapshot });
   }
+  /** Your profile as this organization has it. */
   myProfile(token: string) {
-    return this.#call<{ profile: ProfileMirror }>('GET', '/api/v1/me/profile', { token });
+    return this.#call<MyOrgProfile>('GET', '/api/v1/me/org-profile', { token });
   }
-  setMyProfile(token: string, body: { profiles?: unknown; names?: unknown }) {
-    return this.#call<{ profile: ProfileMirror }>('PUT', '/api/v1/me/profile', { token, body });
+  /** Replaces it. Phone only. */
+  setMyProfile(token: string, body: ProfileSend) {
+    return this.#call<{ applied: boolean; revision: number }>('PUT', '/api/v1/me/org-profile', { token, body });
   }
 
   // ── notifications ───────────────────────────────────────────────────────

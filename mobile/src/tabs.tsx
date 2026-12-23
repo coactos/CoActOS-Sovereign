@@ -1,6 +1,7 @@
 /**
  * The three top-level functions (D-11), as an icon bar: **Lobby · Connections · Profile**.
- * Above the bar sits the active organization (switchable), or "Personal Space" when none.
+ * Above the bar sits a pull-down with the organizations and, in the app, the Personal Space.
+ * With the Personal Space selected, the first tab is the Personal Space instead of a Lobby.
  */
 import { useCallback, useState, type ReactNode } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
@@ -8,7 +9,8 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import { useTheme } from './ui';
 import { ConnectionsIcon, LobbyIcon, ProfileIcon } from './icons';
 import { currentOrg } from './shell-client';
-import { knownOrgs } from './session';
+import { homeOf, PERSONAL_PLACE, placeFor } from './place';
+import { IS_WEB, knownOrgs } from './session';
 
 export type TopTab = 'lobby' | 'connections' | 'profile';
 
@@ -24,10 +26,13 @@ const TABS: Array<{ key: TopTab; label: string; href: string; Icon: Icon }> = [
 export function TopTabs({ active }: { active: TopTab }) {
   const t = useTheme();
   const router = useRouter();
+  const home = IS_WEB ? '/spaces' : homeOf(currentOrg.get());
   return (
     <View style={{ flexDirection: 'row', backgroundColor: t.bg, borderBottomWidth: 1, borderBottomColor: t.border }}>
-      {TABS.map(({ key, label, href, Icon }) => {
+      {TABS.map(({ key, label: name, href: path, Icon }) => {
         const on = key === active;
+        const href = key === 'lobby' ? home : path;
+        const label = href === '/personal' ? 'My Personal Space' : name;
         return (
           <Pressable
             key={key}
@@ -48,7 +53,7 @@ export function TopTabs({ active }: { active: TopTab }) {
   );
 }
 
-/** The active organization, above the icon bar, with a way to switch. */
+/** The selected organization or Personal Space, above the icon bar, with a way to switch. */
 function OrgHeader() {
   const t = useTheme();
   const router = useRouter();
@@ -66,34 +71,41 @@ function OrgHeader() {
     })();
   }, []));
 
-  const active = cur && orgs.some((o) => o.url === cur) ? cur : (orgs[0]?.url ?? null);
-  const joined = orgs.length > 0;
-  const label = joined ? (orgs.find((o) => o.url === active)?.orgName ?? orgs[0].orgName) : 'No Orgs Joined Yet';
+  const place = placeFor(cur, orgs);
+  // A linked browser belongs to one organization's site and holds no Personal Space.
+  const choices = [
+    ...orgs.map((o) => ({ key: o.url, name: o.orgName, detail: o.url })),
+    ...(IS_WEB ? [] : [{ key: PERSONAL_PLACE, name: 'My Personal Space', detail: 'Yours, on this device' }]),
+  ];
+  const active = place.kind === 'org' ? place.org.url : place.kind === 'personal' ? PERSONAL_PLACE : null;
+  const label = choices.find((c) => c.key === active)?.name ?? 'No Orgs Joined Yet';
+  const canSwitch = choices.length > 0;
 
-  const choose = (url: string) => {
-    currentOrg.set(url);
+  const choose = (key: string) => {
+    currentOrg.set(key);
+    setCur(key);
     setOpen(false);
-    router.replace('/spaces' as never);
+    router.replace(homeOf(key) as never);
   };
 
   return (
     <View style={{ backgroundColor: t.bg, borderBottomWidth: 1, borderBottomColor: t.border }}>
       <Pressable
         onPress={() => setOpen((v) => !v)}
-        disabled={!joined}
+        disabled={!canSwitch}
         accessibilityRole="button"
-        accessibilityLabel="Switch organization"
+        accessibilityLabel={`${label}. Switch organization${IS_WEB ? '' : ' or open your Personal Space'}`}
         style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingVertical: 10, paddingHorizontal: 16, opacity: pressed ? 0.6 : 1 })}
       >
-        <Text style={{ color: joined ? t.fg : t.muted, fontSize: 15, fontWeight: '700' }}>{label}</Text>
-        {joined ? <Text style={{ color: t.muted, fontSize: 12, marginLeft: 6 }}>{open ? '▲' : '▼'}</Text> : null}
+        <Text style={{ color: active ? t.fg : t.muted, fontSize: 15, fontWeight: '700' }}>{label}</Text>
+        {canSwitch ? <Text style={{ color: t.muted, fontSize: 12, marginLeft: 6 }}>{open ? '▲' : '▼'}</Text> : null}
       </Pressable>
       {open ? (
         <View style={{ borderTopWidth: 1, borderTopColor: t.border, paddingVertical: 4 }}>
-          {orgs.map((o) => (
-            <Pressable key={o.url} onPress={() => choose(o.url)} accessibilityRole="button" style={({ pressed }) => ({ paddingVertical: 10, paddingHorizontal: 16, backgroundColor: active === o.url ? t.card : undefined, opacity: pressed ? 0.6 : 1 })}>
-              <Text style={{ color: t.fg }}>{o.orgName}</Text>
-              <Text style={{ color: t.muted, fontSize: 11 }}>{o.url}</Text>
+          {choices.map((c) => (
+            <Pressable key={c.key} onPress={() => choose(c.key)} accessibilityRole="button" accessibilityState={{ selected: active === c.key }} style={({ pressed }) => ({ paddingVertical: 10, paddingHorizontal: 16, borderTopWidth: c.key === PERSONAL_PLACE && orgs.length ? 1 : 0, borderTopColor: t.border, backgroundColor: active === c.key ? t.card : undefined, opacity: pressed ? 0.6 : 1 })}>
+              <Text style={{ color: t.fg }}>{c.name}</Text>
+              <Text style={{ color: t.muted, fontSize: 11 }}>{c.detail}</Text>
             </Pressable>
           ))}
         </View>

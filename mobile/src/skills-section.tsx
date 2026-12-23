@@ -1,11 +1,14 @@
 /** Skills in the Personal Space: the person's own list, and which organizations see each one. */
 import { useCallback, useState } from 'react';
 import { Text, View } from 'react-native';
-import { useFocusEffect } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { SKILL_LEVELS, SKILL_LEVEL_LABELS, type SharedSkill, type SkillLevel } from '@coactos/client-core';
 import { skillStore, type Skill, type SkillOffer, type SkillSuggestion, type SkillSyncState } from './personal-space';
-import { browserClient, knownOrgs } from './session';
-import { recordedSkills, sameOrg, skillsPending, syncSkills } from './skill-sync';
+import { useOrg } from './org-context';
+import { sameOrg, skillsInOrg, skillsPending } from './org-skills';
+import { IS_WEB, knownOrgs } from './session';
+import { recordedSkills, syncSkills } from './skill-sync';
+import { useLoad } from './use-load';
 import { Body, Button, Card, Checkbox, ErrorText, Field, SectionTitle, Segmented, useTheme } from './ui';
 
 const LEVEL_OPTIONS = SKILL_LEVELS.map((l) => [l, SKILL_LEVEL_LABELS[l]] as [SkillLevel, string]);
@@ -78,7 +81,7 @@ export function SkillsSection() {
   return (
     <>
       <SectionTitle>Your skills</SectionTitle>
-      <Body muted>Your skills are yours and come with you. Every organization you join gets a copy; people who share a Space with you there, and its admins, can see it. Untick an organization to hide a skill from it.</Body>
+      <Body muted>Your skills are yours and come with you. Every organization you join gets a copy, and all its members can see it. Untick an organization to hide a skill from it.</Body>
       <ErrorText error={error} />
       {message ? <Body muted>{message}</Body> : null}
 
@@ -149,32 +152,50 @@ export function SkillsSection() {
   );
 }
 
-/** In a linked browser: what this organization has, to look at only. */
-export function WebSkills() {
+/** The person's own skills as one organization has them. Changed in the Personal Space, not here. */
+export function OrgSkills() {
   const t = useTheme();
-  const [skills, setSkills] = useState<SharedSkill[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  useFocusEffect(useCallback(() => {
-    void (async () => {
-      try {
-        const c = await browserClient();
-        setSkills((await c.api.mySkills(await c.accessToken())).skills);
-      } catch (e) { setError((e as Error).message); }
-    })();
-  }, []));
+  const router = useRouter();
+  const { me } = useOrg();
+  const { data, error } = useLoad(async (s, tok) => {
+    if (IS_WEB) return skillsInOrg(await s.api.mySkills(tok), s.instance, null);
+    await syncSkills(s.instance);
+    const [server, skills, sync] = await Promise.all([s.api.mySkills(tok), skillStore.list(), skillStore.syncState()]);
+    return skillsInOrg(server, s.instance, { skills, sync });
+  }, []);
+  const org = me?.org.name ?? 'this organization';
+  const card = (s: SharedSkill) => (
+    <Card key={s.uuid}>
+      <Text style={{ color: t.fg, fontSize: 16, fontWeight: '600' }}>{s.name} · {SKILL_LEVEL_LABELS[s.mastery]}</Text>
+      {s.category ? <Text style={{ color: t.muted, fontSize: 13 }}>{s.category}</Text> : null}
+      {s.description ? <Text style={{ color: t.muted, fontSize: 13 }}>{s.description}</Text> : null}
+    </Card>
+  );
   return (
     <>
-      <SectionTitle>Your skills</SectionTitle>
-      <Body muted>What this organization can see. Add, change or hide skills in your Personal Space on your phone.</Body>
+      <Body muted>
+        Your own skills, as {org} has them. Every member can see them.
+        {IS_WEB ? ' Add, change or hide skills in your Personal Space, in the app on your phone.' : ''}
+      </Body>
       <ErrorText error={error} />
-      {skills?.length === 0 ? <Body muted>No skills shown here yet.</Body> : null}
-      {skills?.map((s) => (
-        <Card key={s.uuid}>
-          <Text style={{ color: t.fg, fontSize: 16, fontWeight: '600' }}>{s.name} · {SKILL_LEVEL_LABELS[s.mastery]}</Text>
-          {s.category ? <Text style={{ color: t.muted, fontSize: 13 }}>{s.category}</Text> : null}
-          {s.description ? <Text style={{ color: t.muted, fontSize: 13 }}>{s.description}</Text> : null}
-        </Card>
-      ))}
+      {IS_WEB ? null : <Button label="Edit in my Personal Space" kind="secondary" onPress={() => router.push('/personal?back=1' as never)} />}
+      {data ? (
+        <Text style={{ color: data.error ? t.danger : t.muted, fontSize: 13, marginTop: 8 }}>
+          {data.pending
+            ? `Your latest changes have not reached ${org} yet${data.error ? ` (${data.error})` : ''}. The app keeps trying.`
+            : data.syncedAt ? `${IS_WEB ? 'Last sent from your phone' : 'Up to date. Last sent'} ${new Date(data.syncedAt).toLocaleString()}.` : 'Nothing has been sent yet.'}
+        </Text>
+      ) : null}
+      <SectionTitle>{`Shown to ${org}`}</SectionTitle>
+      {data && !data.shown.length ? <Body muted>No skills here yet.</Body> : null}
+      {data?.shown.map(card)}
+      {data?.hidden?.length ? (
+        <>
+          <SectionTitle>{`Hidden from ${org}`}</SectionTitle>
+          <Body muted>Only you see these, on this phone.</Body>
+          {data.hidden.map(card)}
+        </>
+      ) : null}
     </>
   );
 }

@@ -37,7 +37,7 @@ export const instances = {
 };
 
 const ORG_KEY = 'coactos-shell:current-org';
-/** The organization this shell is currently working in (null = Personal Space). */
+/** What the pull-down has selected: an organization's address, or `PERSONAL_PLACE` (see place.ts). Null until something is chosen. */
 export const currentOrg = {
   get: (): string | null => localStorage.getItem(ORG_KEY),
   set: (url: string | null): void => { if (url) localStorage.setItem(ORG_KEY, url); else localStorage.removeItem(ORG_KEY); },

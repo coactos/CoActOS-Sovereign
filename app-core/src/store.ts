@@ -178,6 +178,26 @@ export interface SkillSyncState {
 }
 /** A level an organization has on record for the person. */
 export interface SkillOffer extends NewSkill { org: string }
+export const DOCUMENT_TYPES = ['note', 'meeting_notes', 'specification', 'report', 'guideline', 'reference', 'plan', 'other'] as const;
+export type DocumentType = (typeof DOCUMENT_TYPES)[number];
+export interface NewDocument { title: string; description?: string; content?: string; docType?: DocumentType; tags?: string[] }
+/** One of the person's own documents. Times are in milliseconds. */
+export interface OwnDocument extends Required<NewDocument> { uuid: string; version: number; createdAt: number; updatedAt: number }
+export interface OwnDocumentEvent { id: number; kind: 'created' | 'updated' | 'imported'; at: number; note: string }
+/** A document as an organization's server has it, with its whole history, oldest first. */
+export interface DocumentToImport extends Required<NewDocument> {
+  id: string; version: number; createdAt: number; updatedAt: number;
+  events: Array<{ kind: 'created' | 'updated'; at: number; note: string }>;
+}
+interface DocumentRow { uuid: string; title: string; description: string; content: string; doc_type: DocumentType; tags: string; version: number; created_at: number; updated_at: number }
+
+/** Where one organization stands with the profile chosen for it. */
+export interface ProfileSyncState {
+  org: string; revision: number;
+  /** The last revision the organization confirmed. */
+  accepted: number;
+  syncedAt: number | null; error: string | null;
+}
 /** Offers for one skill, put together: the highest level counts. */
 export interface SkillSuggestion {
   key: string; name: string; description: string; category: string; mastery: SkillLevel;
@@ -195,6 +215,28 @@ const skillKey = (name: string) => name.normalize('NFC').trim().replace(/\s+/g, 
 function orgKey(org: string): string {
   const u = new URL(org);
   return (u.origin + u.pathname).replace(/\/+$/, '');
+}
+
+function toDocument(r: DocumentRow): OwnDocument {
+  return {
+    uuid: r.uuid, title: r.title, description: r.description, content: r.content, docType: r.doc_type, tags: JSON.parse(r.tags) as string[],
+    version: r.version, createdAt: r.created_at, updatedAt: r.updated_at,
+  };
+}
+
+/** The same limits as a Space's documents. */
+function documentFields(input: NewDocument): Required<NewDocument> {
+  const field = (v: unknown, label: string, min: number, max: number) => {
+    const s = typeof v === 'string' ? v.trim() : '';
+    if (s.length < min || s.length > max) throw new Error(`${label} must be ${min}–${max} characters.`);
+    return s;
+  };
+  const docType = input.docType ?? 'note';
+  if (!DOCUMENT_TYPES.includes(docType)) throw new Error('Choose what kind of document this is.');
+  return {
+    title: field(input.title, 'The title', 1, 200), description: field(input.description ?? '', 'The description', 0, 4000),
+    content: field(input.content ?? '', 'The text', 0, 200_000), docType, tags: (input.tags ?? []).map((t) => field(t, 'A tag', 1, 80)),
+  };
 }
 
 function skillFields(input: NewSkill): Required<NewSkill> {
@@ -272,7 +314,7 @@ export async function runAppMigrations(ds: DataSource): Promise<string[]> {
 
 export class AppStore {
   readonly #db: DataSource;
-  #skillQueue: Promise<unknown> = Promise.resolve();
+  #queue: Promise<unknown> = Promise.resolve();
   private constructor(db: DataSource) { this.#db = db; }
 
   /** Open the app DB, migrate it, and ensure the PersonalSpace exists. */
@@ -469,23 +511,163 @@ export class AppStore {
     return { spaces: s?.n ?? 0, assets: a?.n ?? 0, shared: sh?.n ?? 0 };
   }
 
+  // ── The person's own documents ────────────────────────────────────────────
+
+  async listDocuments(): Promise<Array<Omit<OwnDocument, 'content'>>> {
+    return this.#tx(async (tx) => (await tx.all<DocumentRow>('SELECT * FROM document ORDER BY updated_at DESC, uuid'))
+      .map((r) => { const { content: _content, ...rest } = toDocument(r); return rest; }));
+  }
+
+  /** A document with its history, newest first. */
+  async getDocument(uuid: string): Promise<{ document: OwnDocument; events: OwnDocumentEvent[] }> {
+    return this.#tx((tx) => this.#readDocument(tx, uuid));
+  }
+
+  async createDocument(input: NewDocument): Promise<OwnDocument> {
+    const d = documentFields(input);
+    const uuid = generateUuid();
+    return this.#tx(async (tx) => {
+      await this.#insertDocument(tx, uuid, { ...d, version: 1, createdAt: Date.now(), updatedAt: Date.now() });
+      await this.#documentEvent(tx, uuid, 'created', Date.now(), 'Created.');
+      return (await this.#readDocument(tx, uuid)).document;
+    });
+  }
+
+  /** Change a document; fields left out keep their value. */
+  async updateDocument(uuid: string, change: Partial<NewDocument>): Promise<OwnDocument> {
+    return this.#tx(async (tx) => {
+      const { document: old } = await this.#readDocument(tx, uuid);
+      const d = documentFields({
+        title: change.title ?? old.title, description: change.description ?? old.description, content: change.content ?? old.content,
+        docType: change.docType ?? old.docType, tags: change.tags ?? old.tags,
+      });
+      await tx.run('UPDATE document SET title = ?, description = ?, content = ?, doc_type = ?, tags = ?, version = version + 1, updated_at = ? WHERE uuid = ?',
+        d.title, d.description, d.content, d.docType, JSON.stringify(d.tags), Date.now(), uuid);
+      await this.#documentEvent(tx, uuid, 'updated', Date.now(), 'Edited the document.');
+      return (await this.#readDocument(tx, uuid)).document;
+    });
+  }
+
+  async removeDocument(uuid: string): Promise<void> {
+    await this.#tx((tx) => tx.run('DELETE FROM document WHERE uuid = ?', uuid));
+  }
+
+  /** Which of an organization's copies are here, as its own document ids. */
+  async importedDocuments(org: string): Promise<Array<{ sourceId: string; uuid: string }>> {
+    const key = orgKey(org);
+    return this.#tx(async (tx) => (await tx.all<{ source_id: string; document_uuid: string }>('SELECT * FROM document_import WHERE org = ? ORDER BY source_id', key))
+      .map((r) => ({ sourceId: r.source_id, uuid: r.document_uuid })));
+  }
+
+  /**
+   * Copy a document from an organization's server, history included, all or nothing: what
+   * was stored is read back and compared before it counts. One already here is left as it
+   * is, with any changes made since.
+   */
+  async importDocument(org: string, from: DocumentToImport): Promise<{ uuid: string; added: boolean }> {
+    const key = orgKey(org);
+    if (!from?.id || typeof from.title !== 'string' || typeof from.content !== 'string' || !Array.isArray(from.tags) || !Array.isArray(from.events)
+      || ![from.version, from.createdAt, from.updatedAt, ...from.events.map((e) => e.at)].every(Number.isSafeInteger)) {
+      throw new Error('This document could not be read completely, so it was not copied.');
+    }
+    return this.#tx(async (tx) => {
+      const held = await tx.get<{ document_uuid: string }>('SELECT document_uuid FROM document_import WHERE org = ? AND source_id = ?', key, from.id);
+      if (held) return { uuid: held.document_uuid, added: false };
+      const uuid = generateUuid();
+      const { id: _id, events, ...fields } = from;
+      await this.#insertDocument(tx, uuid, fields);
+      for (const e of events) await this.#documentEvent(tx, uuid, e.kind, e.at, e.note);
+      const back = await this.#readDocument(tx, uuid);
+      const same = (['title', 'description', 'content', 'docType', 'version', 'createdAt', 'updatedAt'] as const).every((k) => back.document[k] === from[k])
+        && JSON.stringify(back.document.tags) === JSON.stringify(from.tags)
+        && JSON.stringify(back.events.reverse().map((e) => [e.kind, e.at, e.note])) === JSON.stringify(events.map((e) => [e.kind, e.at, e.note]));
+      if (!same) throw new Error('The copy did not match the original, so it was not kept.');
+      await this.#documentEvent(tx, uuid, 'imported', Date.now(), `Copied from ${new URL(key).host}.`);
+      await tx.run('INSERT INTO document_import (org, source_id, document_uuid, imported_at) VALUES (?, ?, ?, ?)', key, from.id, uuid, Date.now());
+      return { uuid, added: true };
+    });
+  }
+
+  async #insertDocument(tx: DataSource, uuid: string, d: Omit<OwnDocument, 'uuid'>): Promise<void> {
+    await tx.run('INSERT INTO document (uuid, title, description, content, doc_type, tags, version, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      uuid, d.title, d.description, d.content, d.docType, JSON.stringify(d.tags), d.version, d.createdAt, d.updatedAt);
+  }
+
+  async #documentEvent(tx: DataSource, uuid: string, kind: OwnDocumentEvent['kind'], at: number, note: string): Promise<void> {
+    await tx.run('INSERT INTO document_event (document_uuid, kind, at, note) VALUES (?, ?, ?, ?)', uuid, kind, at, note);
+  }
+
+  /** History is in the order it was recorded; times copied from a server may not be in order with this phone's clock. */
+  async #readDocument(tx: DataSource, uuid: string): Promise<{ document: OwnDocument; events: OwnDocumentEvent[] }> {
+    const r = await tx.get<DocumentRow>('SELECT * FROM document WHERE uuid = ?', uuid);
+    if (!r) throw new Error('This document is not on this phone.');
+    return { document: toDocument(r), events: await tx.all<OwnDocumentEvent>('SELECT id, kind, at, note FROM document_event WHERE document_uuid = ? ORDER BY id DESC', uuid) };
+  }
+
+  // ── The profile each organization gets ────────────────────────────────────
+
+  async profileChoices(): Promise<Array<{ org: string; profileUuid: string }>> {
+    return this.#tx(async (tx) => (await tx.all<{ org: string; profile_uuid: string }>('SELECT * FROM profile_choice ORDER BY org'))
+      .map((r) => ({ org: r.org, profileUuid: r.profile_uuid })));
+  }
+
+  /** Null goes back to whichever profile is the default. */
+  async chooseProfile(org: string, profileUuid: string | null): Promise<void> {
+    const key = orgKey(org);
+    await this.#tx((tx) => (profileUuid
+      ? tx.run('INSERT INTO profile_choice (org, profile_uuid) VALUES (?, ?) ON CONFLICT (org) DO UPDATE SET profile_uuid = excluded.profile_uuid', key, profileUuid)
+      : tx.run('DELETE FROM profile_choice WHERE org = ?', key)));
+  }
+
+  /** The revision to send `content` under: the same as last time if nothing changed, otherwise a higher one. */
+  async prepareProfile(org: string, content: string): Promise<ProfileSyncState> {
+    const key = orgKey(org);
+    if (typeof content !== 'string' || !content) throw new Error('There is no profile to send.');
+    return this.#tx(async (tx) => {
+      const at = await tx.get<{ content: string; revision: number }>('SELECT content, revision FROM profile_sync WHERE org = ?', key);
+      if (!at || at.content !== content) {
+        await tx.run(
+          `INSERT INTO profile_sync (org, content, revision) VALUES (?, ?, ?)
+           ON CONFLICT (org) DO UPDATE SET content = excluded.content, revision = excluded.revision`, key, content, Math.max((at?.revision ?? 0) + 1, now()),
+        );
+      }
+      return (await this.#profileSync(tx)).find((o) => o.org === key)!;
+    });
+  }
+
+  async recordProfileSync(org: string, outcome: { revision: number } | { error: string }): Promise<void> {
+    const key = orgKey(org);
+    await this.#tx((tx) => ('error' in outcome
+      ? tx.run('INSERT INTO profile_sync (org, error) VALUES (?, ?) ON CONFLICT (org) DO UPDATE SET error = excluded.error', key, outcome.error)
+      : tx.run('UPDATE profile_sync SET accepted = max(accepted, ?), synced_at = ?, error = NULL WHERE org = ?', outcome.revision, now(), key)));
+  }
+
+  async profileSyncState(): Promise<ProfileSyncState[]> {
+    return this.#tx((tx) => this.#profileSync(tx));
+  }
+
+  async #profileSync(tx: DataSource): Promise<ProfileSyncState[]> {
+    const rows = await tx.all<{ org: string; revision: number; accepted: number; synced_at: number | null; error: string | null }>('SELECT * FROM profile_sync ORDER BY org');
+    return rows.map((r) => ({ org: r.org, revision: r.revision, accepted: r.accepted, syncedAt: r.synced_at, error: r.error }));
+  }
+
   // ── Skills ────────────────────────────────────────────────────────────────
   //
   // The person's own, kept here. Every change moves the revision on, which is what
   // makes each joined organization due for a fresh copy.
 
   /**
-   * One piece of skills work at a time: the connection holds one transaction, and
+   * One piece of work at a time: the connection holds one transaction, and
    * several organizations can be served at once.
    */
-  #skillTx<T>(fn: (tx: DataSource) => Promise<T>): Promise<T> {
-    const run = this.#skillQueue.then(() => this.#db.transaction(fn));
-    this.#skillQueue = run.catch(() => {});
+  #tx<T>(fn: (tx: DataSource) => Promise<T>): Promise<T> {
+    const run = this.#queue.then(() => this.#db.transaction(fn));
+    this.#queue = run.catch(() => {});
     return run;
   }
 
   async listSkills(): Promise<Skill[]> {
-    return this.#skillTx((tx) => this.#readSkills(tx));
+    return this.#tx((tx) => this.#readSkills(tx));
   }
 
   async #readSkills(tx: DataSource): Promise<Skill[]> {
@@ -499,13 +681,13 @@ export class AppStore {
   }
 
   async createSkill(input: NewSkill): Promise<Skill> {
-    const uuid = await this.#skillTx((tx) => this.#insertSkill(tx, skillFields(input)));
+    const uuid = await this.#tx((tx) => this.#insertSkill(tx, skillFields(input)));
     return (await this.listSkills()).find((s) => s.uuid === uuid)!;
   }
 
   /** Change a skill; fields left out keep their value. */
   async updateSkill(uuid: string, change: Partial<NewSkill>): Promise<Skill> {
-    await this.#skillTx(async (tx) => {
+    await this.#tx(async (tx) => {
       const r = await tx.get<SkillRow>('SELECT * FROM skill WHERE uuid = ?', uuid);
       if (!r) throw new Error('No such skill.');
       const s = skillFields({
@@ -520,7 +702,7 @@ export class AppStore {
   }
 
   async removeSkill(uuid: string): Promise<void> {
-    await this.#skillTx(async (tx) => {
+    await this.#tx(async (tx) => {
       await tx.run('DELETE FROM skill_hidden WHERE skill_uuid = ?', uuid);
       await tx.run('DELETE FROM skill WHERE uuid = ?', uuid);
       await this.#skillsChanged(tx);
@@ -530,7 +712,7 @@ export class AppStore {
   /** Whether one organization may see a skill. */
   async setSkillHidden(uuid: string, org: string, hidden: boolean): Promise<void> {
     const key = orgKey(org);
-    await this.#skillTx(async (tx) => {
+    await this.#tx(async (tx) => {
       if (!await tx.get('SELECT 1 FROM skill WHERE uuid = ?', uuid)) throw new Error('No such skill.');
       if (hidden) await tx.run('INSERT OR IGNORE INTO skill_hidden (skill_uuid, org) VALUES (?, ?)', uuid, key);
       else await tx.run('DELETE FROM skill_hidden WHERE skill_uuid = ? AND org = ?', uuid, key);
@@ -541,7 +723,7 @@ export class AppStore {
   /** Exactly what one organization may see now. Hidden skills are left out, and nothing says there are any. */
   async skillSnapshot(org: string): Promise<{ revision: number; skills: Array<Pick<Skill, 'uuid' | 'name' | 'description' | 'category' | 'mastery'>> }> {
     const key = orgKey(org);
-    return this.#skillTx(async (tx) => {
+    return this.#tx(async (tx) => {
       const revision = await this.#skillRevision(tx);
       const rows = await tx.all<SkillRow>(
         'SELECT * FROM skill s WHERE NOT EXISTS (SELECT 1 FROM skill_hidden h WHERE h.skill_uuid = s.uuid AND h.org = ?) ORDER BY name_key', key,
@@ -553,7 +735,7 @@ export class AppStore {
   /** Remember that an organization accepted a revision, or why the last attempt failed. */
   async recordSkillSync(org: string, outcome: { revision: number } | { error: string }): Promise<void> {
     const key = orgKey(org);
-    await this.#skillTx((tx) => ('error' in outcome
+    await this.#tx((tx) => ('error' in outcome
       ? tx.run('INSERT INTO skill_sync (org, error) VALUES (?, ?) ON CONFLICT (org) DO UPDATE SET error = excluded.error', key, outcome.error)
       : tx.run(
         `INSERT INTO skill_sync (org, revision, synced_at) VALUES (?, ?, ?)
@@ -562,7 +744,7 @@ export class AppStore {
   }
 
   async skillSyncState(): Promise<SkillSyncState> {
-    return this.#skillTx(async (tx) => {
+    return this.#tx(async (tx) => {
       const rows = await tx.all<{ org: string; revision: number; synced_at: number | null; error: string | null }>('SELECT * FROM skill_sync ORDER BY org');
       return {
         revision: await this.#skillRevision(tx),
@@ -573,12 +755,12 @@ export class AppStore {
 
   /** Of the levels organizations have on record, those worth asking about: not decided yet, and higher than the person's own. */
   async suggestSkills(offers: SkillOffer[]): Promise<SkillSuggestion[]> {
-    return this.#skillTx((tx) => this.#suggest(tx, offers));
+    return this.#tx((tx) => this.#suggest(tx, offers));
   }
 
   /** The person's answer: take over the skills with these keys (at the highest level offered), and do not ask about any of the offers again. */
   async decideSkillOffers(offers: SkillOffer[], take: string[]): Promise<{ added: number; raised: number }> {
-    return this.#skillTx(async (tx) => {
+    return this.#tx(async (tx) => {
       let added = 0;
       let raised = 0;
       for (const s of await this.#suggest(tx, offers)) {

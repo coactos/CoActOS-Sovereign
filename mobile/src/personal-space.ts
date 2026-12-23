@@ -5,7 +5,8 @@
  * `device-shell/www/nodejs/app.js`). Device only — the app DB lives in the agent,
  * never in the browser. See docs/plan.md §6–§7.
  */
-import type { SharedSkill, SkillLevel, SkillSnapshot } from '@coactos/client-core';
+import type { DocumentType, SharedSkill, SkillLevel, SkillSnapshot } from '@coactos/client-core';
+import type { DocumentToImport } from './document-import';
 import { request } from './agent';
 
 export interface Space {
@@ -89,4 +90,36 @@ export const skillStore = {
   recordSync: (org: string, outcome: { revision: number } | { error: string }) => request<void>('app.skill.recordSync', { org, outcome }),
   suggest: (offers: SkillOffer[]) => request<SkillSuggestion[]>('app.skill.suggest', { offers }),
   decide: (offers: SkillOffer[], take: string[]) => request<{ added: number; raised: number }>('app.skill.decide', { offers, take }),
+};
+
+/** Where one organization stands with the profile chosen for it. It is up to date once `accepted` reaches `revision`. */
+export interface ProfileSyncState { org: string; revision: number; accepted: number; syncedAt: number | null; error: string | null }
+
+/** Which of the person's profiles each organization gets. No entry means the default one. */
+export const profileChoice = {
+  list: () => request<Array<{ org: string; profileUuid: string }>>('app.profile.choices', {}),
+  /** Null goes back to the default. */
+  choose: (org: string, profileUuid: string | null) => request<void>('app.profile.choose', { org, profileUuid }),
+  prepare: (org: string, content: string) => request<ProfileSyncState>('app.profile.prepare', { org, content }),
+  recordSync: (org: string, outcome: { revision: number } | { error: string }) => request<void>('app.profile.recordSync', { org, outcome }),
+  syncState: () => request<ProfileSyncState[]>('app.profile.syncState', {}),
+};
+
+export interface OwnDocumentSummary {
+  uuid: string; title: string; description: string; docType: DocumentType; tags: string[];
+  version: number; createdAt: number; updatedAt: number;
+}
+export interface OwnDocument extends OwnDocumentSummary { content: string }
+export interface OwnDocumentEvent { id: number; kind: 'created' | 'updated' | 'imported'; at: number; note: string }
+export interface OwnDocumentInput { title: string; description?: string; content?: string; docType?: DocumentType; tags?: string[] }
+
+/** The person's own documents. They exist only in this phone's app DB. */
+export const documentStore = {
+  list: () => request<OwnDocumentSummary[]>('app.document.list', {}),
+  get: (uuid: string) => request<{ document: OwnDocument; events: OwnDocumentEvent[] }>('app.document.get', { uuid }),
+  create: (input: OwnDocumentInput) => request<OwnDocument>('app.document.create', { input }),
+  update: (uuid: string, change: Partial<OwnDocumentInput>) => request<OwnDocument>('app.document.update', { uuid, change }),
+  remove: (uuid: string) => request<void>('app.document.remove', { uuid }),
+  imported: (org: string) => request<Array<{ sourceId: string; uuid: string }>>('app.document.imported', { org }),
+  import: (org: string, document: DocumentToImport) => request<{ uuid: string; added: boolean }>('app.document.import', { org, document }),
 };

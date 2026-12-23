@@ -11,6 +11,7 @@ export type {
   Asset, AssetBinding, AssetKind, AssetPermission, AssetStatus, AssetVersion, NewAsset, PermissionSubject, Space, SpaceKind,
   JoinRequest, JoinRequestStatus,
   SpaceMirror, SpaceMirrorInput, SpaceMirrorResult,
+  DocumentToImport, DocumentType, NewDocument, OwnDocument, OwnDocumentEvent, ProfileSyncState,
   NewSkill, Skill, SkillLevel, SkillOffer, SkillSuggestion, SkillSyncState,
 } from './store.js';
 export { APP_MIGRATIONS, APP_SCHEMA_VERSION } from './migrations.js';
