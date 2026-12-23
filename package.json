@@ -1,6 +1,6 @@
 {
   "name": "coactos-sovereign",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "description": "CoActOS-Sovereign: self-hostable governance, decisions, teams and agreements on the P2P Trust Stack",
   "type": "module",
