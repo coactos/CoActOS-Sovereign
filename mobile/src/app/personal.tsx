@@ -6,6 +6,7 @@ import { Body, Button, Card, ErrorText, Field, Row, Screen, SectionTitle, useThe
 import { personalSpace, type Asset, type AssetVersion } from '../personal-space';
 import { browserClient, IS_WEB, knownOrgs, openOrg, orgParam, WEB_INSTANCE } from '../session';
 import { currentOrg } from '../shell-client';
+import { SkillsSection, WebSkills } from '../skills-section';
 import { DOCUMENT_TYPE_LABELS, type DocumentSummary } from '@coactos/client-core';
 
 export default function Personal() {
@@ -128,6 +129,8 @@ export default function Personal() {
       <Body muted>Your own space on this device: assets tagged with your identity, kept here — not on any server. You decide what to share.</Body>
       {summary ? <Body muted>{summary.assets} asset{summary.assets === 1 ? '' : 's'} · {summary.shared} shared</Body> : null}
 
+      <SkillsSection />
+
       <SectionTitle>Add an asset</SectionTitle>
       <Field label="Name" value={name} onChangeText={setName} />
       <Field label="Where it lives (a file path or a link)" value={ref} onChangeText={setRef} autoCapitalize="none" autoCorrect={false} />
@@ -228,6 +231,8 @@ function WebPersonal() {
   return (
     <Screen title="My Personal Space" onBack={() => router.replace('/spaces')}>
       <ErrorText error={error} />
+
+      <WebSkills />
 
       <SectionTitle>Assets</SectionTitle>
       <Body muted>Created on your phone (and mirrored here) or added as a link below.</Body>

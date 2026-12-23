@@ -381,9 +381,9 @@ export class SpaceDirectoryService {
     if (!(await this.#isMember(circleId, m.identityUuid))) throw new IdentityError('Only members of this Space can do that.', 403);
   }
 
-  /** Publishing a listing is an admin act, through the same governance check as any other. */
+  /** Publishing a listing is an admin act, through the same governance check as any other. Organization admins may too. */
   async #requireAdmin(m: AuthedMember, circleId: string): Promise<void> {
-    await this.#gov.require(m, 'group.admins', circleId);
+    await this.#gov.require(m, 'group.admins', circleId, { orgAdminsToo: true });
   }
 
   async #endorsementCount(petitionId: string): Promise<number> {

@@ -1,5 +1,5 @@
 /** Typed HTTP client for one CoActOS instance. Pure fetch; runs on devices and in Node. */
-import type { GovernedAction, RuleCondition, RuleSource } from './governance.js';
+import type { GovernedAction, GroupNoun, RuleCondition, RuleSource } from './governance.js';
 import type { AgreementKind, RatifyThreshold, SignerScope } from './agreements.js';
 import type { AgendaItemKind, MeetingKind, Recurrence, Rsvp } from './meetings.js';
 import type { DecisionType, Position, PositionKind, ProcessMode, VoteOption, VoteResults, VoteType } from './decisions.js';
@@ -7,16 +7,21 @@ import type { SpaceModuleState } from './space-modules.js';
 import type { Task, TaskInput, Workboard, WorkboardColumn } from './workboards.js';
 import type { DocumentDetail, DocumentEvent, DocumentSummary } from './documents.js';
 import type { FinanceBalance, FinanceBudget, FinanceDashboard, FinancePeriod, FinanceTransaction, NewBalance, NewBudget, NewTransaction, TransactionKind } from './finances.js';
+import type { SharedSkill, SkillLevel, SkillSnapshot } from './skills.js';
 
 /** What the governance rules let the signed-in member do in a scope. */
 export type Permissions = Record<GovernedAction, boolean>;
 
 export interface GovernanceView {
   group: { id: string; name: string } | null;
+  /** What to call the group. Older servers leave it out. */
+  noun?: GroupNoun;
   canEdit: boolean;
   rules: Array<{
     action: GovernedAction; label: string; description: string; orgOnly: boolean; inGroup: boolean;
     condition: RuleCondition; summary: string; source: RuleSource; setHere: boolean; allowedForYou: boolean;
+    /** Whether you may set this rule here, or go back to the inherited one. Older servers leave them out. */
+    canSet?: boolean; canReset?: boolean;
   }>;
   roles: Array<{ id: string; name: string; groupName: string | null }>;
   history: Array<{ at: string; action: GovernedAction; label: string; actor: string; from: string | null; to: string | null }>;
@@ -98,9 +103,12 @@ export interface CircleSummary {
   autoAdmitMembers: boolean;
   youAreMember: boolean;
   youAreAdmin: boolean;
+  /** You may open it (a member, or an organization admin). Otherwise only its basic summary is filled in. */
+  canAccess: boolean;
   archived: boolean;
 }
 
+/** Someone who may not open the group (`circle.canAccess` false) gets no members, children or history. */
 export interface CircleDetail {
   circle: CircleSummary;
   members: Array<{ did: string; displayName: string; isAdmin: boolean; joinedAt: string }>;
@@ -362,10 +370,16 @@ export interface MeetingSessionDetail {
 
 // ── a Space's skills and assets (D-34) ───────────────────────────────────
 
+/** One skill on a Space's Skills page: needed by the Space, held by some of its current members, or both. */
 export interface SpaceSkill {
-  id: string; circleId: string; name: string; description: string; category: string;
-  createdBy: string; createdAt: string;
-  members: Array<{ identityUuid: string; displayName: string; mastery: 'learning' | 'beginner' | 'mid' | 'expert' }>;
+  key: string; name: string; description: string; category: string; needed: boolean;
+  members: Array<{ identityUuid: string; displayName: string; mastery: SkillLevel; description: string }>;
+}
+export interface SpaceSkills { skills: SpaceSkill[]; canEdit: boolean }
+/** Your skills as this organization has them, and levels recorded for you in its Spaces before skills were yours. */
+export interface MySkills {
+  revision: number; syncedAt: string | null; skills: SharedSkill[];
+  earlier: Array<Omit<SharedSkill, 'uuid'> & { spaceName: string }>;
 }
 export interface SpaceAsset {
   id: string; circleId: string; kind: 'file' | 'external' | 'native'; name: string;
@@ -1303,13 +1317,10 @@ export class InstanceClient {
   // ── a Space's skills and assets (D-34) ──────────────────────────────────
 
   spaceSkills(token: string, circleId: string) {
-    return this.#call<{ skills: SpaceSkill[] }>('GET', `/api/v1/circles/${encodeURIComponent(circleId)}/skills`, { token });
+    return this.#call<SpaceSkills>('GET', `/api/v1/circles/${encodeURIComponent(circleId)}/skills`, { token });
   }
   createSpaceSkill(token: string, circleId: string, body: { name: string; description?: string; category?: string }) {
-    return this.#call<{ skills: SpaceSkill[] }>('POST', `/api/v1/circles/${encodeURIComponent(circleId)}/skills`, { token, body });
-  }
-  setSpaceSkillMastery(token: string, circleId: string, skillId: string, memberUuid: string, mastery: SpaceSkill['members'][number]['mastery']) {
-    return this.#call<{ skills: SpaceSkill[] }>('PUT', `/api/v1/circles/${encodeURIComponent(circleId)}/skills/${encodeURIComponent(skillId)}/members/${encodeURIComponent(memberUuid)}`, { token, body: { mastery } });
+    return this.#call<SpaceSkills>('POST', `/api/v1/circles/${encodeURIComponent(circleId)}/skills`, { token, body });
   }
   spaceAssets(token: string, circleId: string) {
     return this.#call<{ assets: SpaceAsset[] }>('GET', `/api/v1/circles/${encodeURIComponent(circleId)}/assets`, { token });
@@ -1403,6 +1414,13 @@ export class InstanceClient {
   }
   createMyAsset(token: string, body: { name: string; kind?: 'file' | 'external' | 'native'; contentRef: string; contentDigest?: string | null; mime?: string | null }) {
     return this.#call<{ assets: PersonalAsset[] }>('POST', '/api/v1/me/assets', { token, body });
+  }
+  mySkills(token: string) {
+    return this.#call<MySkills>('GET', '/api/v1/me/skills', { token });
+  }
+  /** Phone only: replace your whole set in this organization. `applied` is false when it already has a newer one. */
+  setMySkills(token: string, snapshot: SkillSnapshot) {
+    return this.#call<{ applied: boolean; revision: number }>('PUT', '/api/v1/me/skills', { token, body: snapshot });
   }
   myProfile(token: string) {
     return this.#call<{ profile: ProfileMirror }>('GET', '/api/v1/me/profile', { token });

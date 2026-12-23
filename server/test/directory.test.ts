@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { InstanceClient } from '@coactos/client-core';
 import { primitives } from '@coactos/vta-core';
 import { deviceWithVta } from '../scripts/device-sim.ts';
-import { startInstance, type RunningInstance } from './helpers.ts';
+import { letMembersCreateGroups, startInstance, type RunningInstance } from './helpers.ts';
 
 let inst: RunningInstance;
 type Dev = Awaited<ReturnType<typeof deviceWithVta>>;
@@ -36,6 +36,7 @@ before(async () => {
   await grace.client.useLink(inv.joinUrl, 'Grace');
   await mara.client.useLink(inv.joinUrl, 'Mara');
   await bob.client.useLink(inv.joinUrl, 'Bob');
+  await letMembersCreateGroups(inst, await tok(ada));
 });
 after(async () => { await inst.close(); });
 

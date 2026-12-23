@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 import { InstanceClient } from '@coactos/client-core';
 import { deviceWithVta } from '../scripts/device-sim.ts';
-import { startInstance, type RunningInstance } from './helpers.ts';
+import { letMembersCreateGroups, startInstance, type RunningInstance } from './helpers.ts';
 
 let inst: RunningInstance;
 type Dev = Awaited<ReturnType<typeof deviceWithVta>>;
@@ -90,6 +90,7 @@ before(async () => {
   alan = await deviceWithVta('Alan');
   await grace.client.useLink(joinUrl, 'Grace');
   await alan.client.useLink(joinUrl, 'Alan');
+  await letMembersCreateGroups(inst, await tok(ada));
   kitchen = (await api().createCircle(await tok(grace), { name: 'Kitchen', kind: 'team', description: 'Feed the community well.' })).circle.id;
   await api().addCircleMember(await tok(grace), kitchen, alan.did);
 });
@@ -123,9 +124,11 @@ test('purpose: written by an admin, every version kept, members told', async () 
 
   // The rules can open it up, and a purpose can point to the decision that adopted it (only once decided).
   await api().setRule(await tok(ada), null, 'purpose.edit', { actor_is_verified_member: true });
+  await api().setRule(await tok(ada), null, 'decision.start', { actor_is_verified_member: true });
   const d = (await api().createDecision(await tok(grace), { title: 'Purpose', proposal: 'Add Joy as a value.', decisionType: 'consent' })).decision.id;
   await rejectsWith(api().updatePurpose(await tok(grace), { values: [{ name: 'Joy', description: '' }], decisionId: d }), 409);
   await api().setRule(await tok(ada), null, 'purpose.edit', null);
+  await api().setRule(await tok(ada), null, 'decision.start', null);
 });
 
 test('without a provider the assistant is simply off', async () => {

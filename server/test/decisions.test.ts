@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { InstanceClient } from '@coactos/client-core';
 import { artifactDigest, verifySignatureCredential, verifyVtaLog } from '@coactos/vta-core';
 import { deviceWithVta } from '../scripts/device-sim.ts';
-import { startInstance, type RunningInstance } from './helpers.ts';
+import { letMembersCreateGroups, startInstance, type RunningInstance } from './helpers.ts';
 
 let inst: RunningInstance;
 type Dev = Awaited<ReturnType<typeof deviceWithVta>>;
@@ -28,6 +28,7 @@ before(async () => {
   alan = await deviceWithVta('Alan');
   await grace.client.useLink(inv.joinUrl, 'Grace');
   await alan.client.useLink(inv.joinUrl, 'Alan');
+  await letMembersCreateGroups(inst, await tok(ada));
   kitchen = (await api().createCircle(await tok(grace), { name: 'Kitchen', kind: 'team' })).circle.id;
   await api().addCircleMember(await tok(grace), kitchen, alan.did);
   await api().addCircleMember(await tok(grace), kitchen, ada.did);
@@ -192,8 +193,11 @@ test('only participants take part; group rules decide who may start decisions', 
   const other = (await api().createCircle(await tok(ada), { name: 'Finance', kind: 'team' })).circle.id;
   const id = (await api().createDecision(await tok(ada), { circleId: other, title: 'Budget', proposal: 'Adopt the budget.', decisionType: 'consent' })).decision.id;
   await api().decisionAction(await tok(ada), id, 'start');
-  await rejectsWith(api().addDecisionComment(await tok(alan), id, 'I am not in Finance'), 403, /participants/);
-  assert.equal((await api().decision(await tok(alan), id)).decision.title, 'Budget', 'but everyone can read it');
+  await rejectsWith(api().decision(await tok(alan), id), 403, /not a member of this group/);
+  await api().addCircleMember(await tok(ada), other, alan.did);
+  await api().addCircleMember(await tok(ada), other, grace.did);
+  await rejectsWith(api().addDecisionComment(await tok(alan), id, 'I joined after it started'), 403, /participants/);
+  assert.equal((await api().decision(await tok(alan), id)).decision.title, 'Budget', 'but every member of the group can read it');
 
   await api().setRule(await tok(ada), other, 'decision.start', { actor_is_group_admin: true });
   await rejectsWith(api().createDecision(await tok(grace), { circleId: other, title: 'x', proposal: 'y', decisionType: 'advice' }), 403, /start a decision/i);

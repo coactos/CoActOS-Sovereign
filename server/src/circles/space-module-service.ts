@@ -8,6 +8,7 @@
  */
 import { IdentityError } from '../identity/member-identity.js';
 import type { AuthedMember } from '../identity/member-service.js';
+import { requireCircleAccess } from './circle-access.js';
 import type { Db } from '../db/sqlite.js';
 import type { GovernanceService } from '../governance/governance-service.js';
 import {
@@ -22,14 +23,9 @@ export class SpaceModuleService {
     this.#gov = deps.governance;
   }
 
-  async #assertCircle(circleId: string): Promise<void> {
-    const row = (await this.#db.query('SELECT 1 FROM app.circles WHERE id = $1', [circleId])).rows[0];
-    if (!row) throw new IdentityError('No such group.', 404);
-  }
-
   /** The Space's modules, with defaults filled in (a module without a row is on). */
   async view(m: AuthedMember, circleId: string): Promise<{ modules: SpaceModuleState[] }> {
-    await this.#assertCircle(circleId);
+    await requireCircleAccess(this.#db, m, circleId);
     const rows = (await this.#db.query(
       'SELECT module, enabled FROM app.space_modules WHERE circle_id = $1', [circleId],
     )).rows as Array<{ module: string; enabled: boolean }>;
@@ -39,7 +35,7 @@ export class SpaceModuleService {
 
   /** Turn modules on or off. Admin only (`group.edit`); unknown keys are refused. */
   async set(m: AuthedMember, circleId: string, states: Array<{ module: unknown; enabled: unknown }>): Promise<{ modules: SpaceModuleState[] }> {
-    await this.#assertCircle(circleId);
+    await requireCircleAccess(this.#db, m, circleId);
     await this.#gov.require(m, 'group.edit', circleId);
     for (const s of states) {
       if (!isSpaceModule(s.module)) throw new IdentityError(`Unknown module: ${String(s.module)}`, 400);

@@ -65,7 +65,7 @@ export class DecisionAssistant {
     const enabled = await this.#ai.enabled();
     return {
       enabled,
-      canUse: enabled && d.decision.status !== 'cancelled' && (await this.#gov.can(m, 'ai.assist', d.decision.circleId)),
+      canUse: enabled && d.decision.status !== 'cancelled' && (await this.#gov.can(m, 'ai.assist', d.decision.circleId, { namedOnItem: true })),
       analyses: Object.fromEntries(rows.map((r) => [r.kind, {
         kind: r.kind as AnalysisKind, result: r.result, providerKind: r.provider_kind as string, model: r.model as string,
         askedBy: r.display_name as string, createdAt: r.created_at as Date,
@@ -78,7 +78,7 @@ export class DecisionAssistant {
     if (!KINDS.has(kind as AnalysisKind)) throw new IdentityError('kind must be proposal, suggestions or finalize');
     const k = kind as AnalysisKind;
     const d = await this.#decisions.get(m, decisionId);
-    await this.#gov.require(m, 'ai.assist', d.decision.circleId);
+    await this.#gov.require(m, 'ai.assist', d.decision.circleId, { namedOnItem: true }); // `get` let them open this decision
     if (d.decision.status === 'cancelled') throw new IdentityError('This decision was cancelled.', 409);
     if (k === 'suggestions' && !d.comments.length) throw new IdentityError('There is no discussion yet to draw suggestions from.', 409);
     if (k === 'finalize' && !['active', 'paused', 'finalizing'].includes(d.decision.status)) throw new IdentityError('Only a running decision can be checked before finalizing.', 409);

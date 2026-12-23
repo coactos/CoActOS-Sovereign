@@ -4,18 +4,38 @@
  * on the endpoints, and lets people change them within the rules.
  *
  * Fixed guarantees that are not rules (so nobody can be locked out or trapped):
- *   - organization admins can always change rules
+ *   - organization admins can always change rules, except a group's rules about its
+ *     own affairs (OWN_AFFAIRS and `rules.edit`, below)
+ *   - who is in a group, its admins and its roles are decided from inside it: by its
+ *     own admins, or its members if the group's own rule says so; never by being an
+ *     organization admin
  *   - anyone may leave a group or step down from a role
  *   - a group keeps at least one admin
+ *   - a group is for its members and organization admins (circle-access.ts):
+ *     no rule lets anyone else see or do things in it
  * These live in the services that own them; this file only answers "may they".
  */
 import {
   ACTION_INFO, GOVERNED_ACTIONS, RuleValidationError, describeRule, evaluateRule, isGovernedAction, resolveRule, validateRule,
-  type GovernedAction, type RuleCondition, type RuleFacts, type RuleScope, type RuleSource,
+  type GovernedAction, type GroupNoun, type RuleCondition, type RuleFacts, type RuleScope, type RuleSource,
 } from '@coactos/client-core/governance';
 import type { Db } from '../db/sqlite.js';
 import { IdentityError } from '../identity/member-identity.js';
 import type { AuthedMember } from '../identity/member-service.js';
+import { canAccessCircle, requireCircleAccess } from '../circles/circle-access.js';
+
+/**
+ * A group's own affairs: who is in it, who its admins are, and its roles. Whatever
+ * the rule says, only people in the group do these.
+ */
+const OWN_AFFAIRS: ReadonlySet<GovernedAction> = new Set(['group.members', 'group.admins', 'group.formalize', 'role.define', 'role.assign']);
+
+interface CheckOptions {
+  /** The caller has established that the member may use this one item, so only the rule is asked. */
+  namedOnItem?: boolean;
+  /** Not one of the group's own affairs though it goes by the same rule (its directory listing): organization admins may too, by default. */
+  orgAdminsToo?: boolean;
+}
 
 export type Permissions = Record<GovernedAction, boolean>;
 
@@ -32,10 +52,15 @@ export interface RuleView {
   setHere: boolean;
   /** Whether the viewer may do this here. */
   allowedForYou: boolean;
+  /** Whether the viewer may set this rule here, and whether they may go back to the inherited one. */
+  canSet: boolean;
+  canReset: boolean;
 }
 
 export interface GovernanceView {
   group: { id: string; name: string } | null;
+  /** What to call the group (organization level: any group). */
+  noun: GroupNoun;
   canEdit: boolean;
   rules: RuleView[];
   /** Roles a rule here can refer to: organization-wide ones and those of this group and the groups above it. */
@@ -52,25 +77,34 @@ export class GovernanceService {
 
   // ── checking ────────────────────────────────────────────────────────────
 
-  async can(m: AuthedMember, action: GovernedAction, groupId: string | null): Promise<boolean> {
+  async can(m: AuthedMember, action: GovernedAction, groupId: string | null, opts: CheckOptions = {}): Promise<boolean> {
+    if (groupId !== null && !opts.namedOnItem && !(await canAccessCircle(this.#db, m, groupId))) return false;
     const [chain, facts] = await Promise.all([this.#chain(groupId), this.#facts(m, groupId)]);
-    return evaluateRule(resolveRule(action, chain).condition, facts);
+    return allows(action, chain, facts, opts);
   }
 
   /** Throw 403 with a sentence naming who may, unless the member may do `action` here. */
-  async require(m: AuthedMember, action: GovernedAction, groupId: string | null): Promise<void> {
+  async require(m: AuthedMember, action: GovernedAction, groupId: string | null, opts: CheckOptions = {}): Promise<void> {
+    if (groupId !== null && !opts.namedOnItem) await requireCircleAccess(this.#db, m, groupId);
     const [chain, facts] = await Promise.all([this.#chain(groupId), this.#facts(m, groupId)]);
+    if (allows(action, chain, facts, opts)) return;
     const { condition } = resolveRule(action, chain);
-    if (evaluateRule(condition, facts)) return;
-    const who = describeRule(condition, await this.#roleNamer()).toLowerCase();
+    const noun = await this.#noun(groupId);
+    if (groupId !== null && !opts.orgAdminsToo && OWN_AFFAIRS.has(action) && evaluateRule(condition, facts)) {
+      throw new IdentityError(
+        `Not allowed: “${ACTION_INFO[action].label.toLowerCase()}” is for this ${noun}’s own admins, or for its members if its own rules say so. Being an organization admin is not enough.`, 403,
+      );
+    }
+    const who = lowerFirst(describeRule(condition, await this.#roleNamer(), noun), noun);
     throw new IdentityError(`Not allowed: here, “${ACTION_INFO[action].label.toLowerCase()}” is for ${who}.`, 403);
   }
 
   /** Everything the member may do in this scope, for showing the right buttons. */
   async permissions(m: AuthedMember, groupId: string | null): Promise<Permissions> {
     const [chain, facts] = await Promise.all([this.#chain(groupId), this.#facts(m, groupId)]);
+    const open = groupId === null || await canAccessCircle(this.#db, m, groupId);
     const out = {} as Permissions;
-    for (const { action } of GOVERNED_ACTIONS) out[action] = evaluateRule(resolveRule(action, chain).condition, facts);
+    for (const { action } of GOVERNED_ACTIONS) out[action] = open && allows(action, chain, facts);
     if (m.isOrgAdmin) out['rules.edit'] = true;
     return out;
   }
@@ -78,10 +112,13 @@ export class GovernanceService {
   // ── viewing and changing ────────────────────────────────────────────────
 
   async view(m: AuthedMember, groupId: string | null): Promise<GovernanceView> {
+    if (groupId !== null) await requireCircleAccess(this.#db, m, groupId);
     const chain = await this.#chain(groupId);
     const facts = await this.#facts(m, groupId);
     const roleName = await this.#roleNamer();
+    const noun = await this.#noun(groupId);
     const here = chain[0];
+    const canEdit = m.isOrgAdmin || allows('rules.edit', chain, facts);
     const rules = GOVERNED_ACTIONS.map((info): RuleView => {
       const { condition, source } = resolveRule(info.action, chain);
       return {
@@ -91,10 +128,12 @@ export class GovernanceService {
         orgOnly: info.orgOnly,
         inGroup: info.inGroup,
         condition,
-        summary: describeRule(condition, roleName),
+        summary: describeRule(condition, roleName, noun),
         source,
         setHere: !(groupId !== null && info.orgOnly) && Boolean(here.rules[info.action]),
-        allowedForYou: evaluateRule(condition, facts),
+        allowedForYou: allows(info.action, chain, facts),
+        canSet: maySet(info.action, chain, facts, false),
+        canReset: maySet(info.action, chain, facts, true),
       };
     });
     const groupIds = chain.flatMap((s) => (s.groupId ? [s.groupId] : []));
@@ -110,7 +149,8 @@ export class GovernanceService {
     );
     return {
       group: here.groupId ? { id: here.groupId, name: here.groupName ?? '' } : null,
-      canEdit: m.isOrgAdmin || evaluateRule(resolveRule('rules.edit', chain).condition, facts),
+      noun,
+      canEdit,
       rules,
       roles: roles.rows.map((r) => ({ id: r.id, name: r.name, groupName: r.group_name })),
       history: history.rows.map((h: { at: Date; action: string; old_condition: RuleCondition | null; new_condition: RuleCondition | null; actor: string }) => ({
@@ -118,8 +158,8 @@ export class GovernanceService {
         action: h.action as GovernedAction,
         label: isGovernedAction(h.action) ? ACTION_INFO[h.action].label : h.action,
         actor: h.actor,
-        from: h.old_condition ? describeRule(h.old_condition, roleName) : null,
-        to: h.new_condition ? describeRule(h.new_condition, roleName) : null,
+        from: h.old_condition ? describeRule(h.old_condition, roleName, noun) : null,
+        to: h.new_condition ? describeRule(h.new_condition, roleName, noun) : null,
       })),
     };
   }
@@ -131,7 +171,11 @@ export class GovernanceService {
       throw new IdentityError(`“${ACTION_INFO[action].label}” is set by the organization, not by each group.`, 409);
     }
     const chain = await this.#chain(groupId);
-    if (!m.isOrgAdmin) await this.require(m, 'rules.edit', groupId);
+    if (!m.isOrgAdmin && groupId !== null) await requireCircleAccess(this.#db, m, groupId);
+    if (!maySet(action, chain, await this.#facts(m, groupId), input === null || input === undefined)) {
+      if (!m.isOrgAdmin) await this.require(m, 'rules.edit', groupId);
+      throw new IdentityError(`Not allowed: this rule is about the ${await this.#noun(groupId)}’s own members, admins or roles, so only people in it can change it. Being an organization admin is not enough.`, 403);
+    }
 
     let condition: RuleCondition | null = null;
     if (input !== null && input !== undefined) {
@@ -175,6 +219,16 @@ export class GovernanceService {
     return this.view(m, groupId);
   }
 
+  /**
+   * Whether the member may change what decides who gets in, beyond these rules (a
+   * Space's join policy): someone in the group whom its rules let change rules.
+   */
+  async requireMayChangeEntry(m: AuthedMember, groupId: string): Promise<void> {
+    await this.require(m, 'rules.edit', groupId);
+    if (fromInside('rules.edit', await this.#chain(groupId), await this.#facts(m, groupId))) return;
+    throw new IdentityError(`Not allowed: how people join is up to the ${await this.#noun(groupId)}’s own admins. Being an organization admin is not enough.`, 403);
+  }
+
   // ── helpers ─────────────────────────────────────────────────────────────
 
   /** The rule scopes for a group, nearest first, ending with the organization. */
@@ -216,9 +270,49 @@ export class GovernanceService {
     };
   }
 
+  async #noun(groupId: string | null): Promise<GroupNoun> {
+    if (groupId === null) return 'Space';
+    const c = (await this.#db.query('SELECT kind, parent_circle_id FROM app.circles WHERE id = $1', [groupId])).rows[0];
+    return !c?.parent_circle_id ? 'Space' : c.kind === 'team' ? 'team' : 'project';
+  }
+
   async #roleNamer(): Promise<(id: string) => string> {
     const r = await this.#db.query('SELECT id, name FROM app.roles');
     const names = new Map(r.rows.map((x) => [x.id as string, x.name as string]));
     return (id) => names.get(id) ?? 'a role that no longer exists';
   }
 }
+
+/** Whether the member may do this by belonging to the group: as its admin, or as a member its own rules (not the organization's) allow. */
+function fromInside(action: GovernedAction, chain: readonly RuleScope[], facts: RuleFacts): boolean {
+  const { condition, source } = resolveRule(action, chain);
+  if (!evaluateRule(condition, facts)) return false;
+  return facts.groupAdmin || (facts.groupMember && source.kind === 'group');
+}
+
+function allows(action: GovernedAction, chain: readonly RuleScope[], facts: RuleFacts, opts: CheckOptions = {}): boolean {
+  const { condition, source } = resolveRule(action, chain);
+  if (chain[0].groupId !== null && OWN_AFFAIRS.has(action)) {
+    if (!opts.orgAdminsToo) return fromInside(action, chain, facts);
+    if (facts.orgAdmin && source.kind === 'default') return true;
+  }
+  return evaluateRule(condition, facts);
+}
+
+/**
+ * Who may set a rule here. For a group, the rules about its own affairs, and the
+ * rule about who changes rules, are not open to organization admins from outside:
+ * they could give themselves what those rules keep from them. Its own admins can
+ * always change the former, so a rule nobody satisfies can be put right; an outside
+ * organization admin can still put `rules.edit` back to the inherited rule.
+ */
+function maySet(action: GovernedAction, chain: readonly RuleScope[], facts: RuleFacts, reset: boolean): boolean {
+  const mayEdit = facts.orgAdmin || evaluateRule(resolveRule('rules.edit', chain).condition, facts);
+  if (chain[0].groupId === null) return mayEdit;
+  if (OWN_AFFAIRS.has(action) && !ACTION_INFO[action].orgOnly) return facts.groupAdmin || fromInside('rules.edit', chain, facts);
+  if (action === 'rules.edit') return (facts.groupAdmin && mayEdit) || fromInside('rules.edit', chain, facts) || (facts.orgAdmin && reset);
+  return mayEdit;
+}
+
+/** Lower-case the first letter for use inside a sentence, keeping “Space” as it is. */
+const lowerFirst = (s: string, noun: GroupNoun) => (noun === 'Space' && s.startsWith('Space') ? s : s.charAt(0).toLowerCase() + s.slice(1));

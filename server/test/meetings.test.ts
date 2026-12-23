@@ -5,7 +5,7 @@ import { InstanceClient } from '@coactos/client-core';
 import { wallTime, zonedInstant } from '@coactos/client-core/meetings';
 import { artifactDigest, verifySignatureCredential, verifyVtaLog } from '@coactos/vta-core';
 import { deviceWithVta } from '../scripts/device-sim.ts';
-import { startInstance, type RunningInstance } from './helpers.ts';
+import { letMembersCreateGroups, startInstance, type RunningInstance } from './helpers.ts';
 import type { MeetingService } from '../src/meetings/meeting-service.ts';
 
 let inst: RunningInstance;
@@ -54,6 +54,7 @@ before(async () => {
   lin = await deviceWithVta('Lin');
   mo = await deviceWithVta('Mo');
   for (const [d, n] of [[grace, 'Grace'], [alan, 'Alan'], [lin, 'Lin'], [mo, 'Mo']] as const) await d.client.useLink(joinUrl, n);
+  await letMembersCreateGroups(inst, await tok(ada));
   kitchen = (await api().createCircle(await tok(grace), { name: 'Kitchen', kind: 'team' })).circle.id;
   for (const d of [alan, lin]) await api().addCircleMember(await tok(grace), kitchen, d.did);
   for (const d of [ada, grace, alan, lin, mo]) await inbox(d);

@@ -7,7 +7,8 @@
  * - The proposer and the facilitator run it (start, advance, skip, reopen,
  *   pause, finalize); the proposer amends the proposal (every version kept).
  * - Participants comment, suggest, state positions and raise objections.
- * - Everyone in the organization can read it.
+ * - A group's decision is read by the group's members, organization admins and
+ *   the people taking part in it; an organization-level one by everyone.
  * - Finalizing records the outcome and asks the attester (the decider, or the
  *   facilitator for group processes, plan §5.4) to sign the decision record on
  *   their phone. The record carries recordsDigest, a digest over the positions,
@@ -23,6 +24,8 @@ import {
 import type { Db, DbClient } from '../db/sqlite.js';
 import { IdentityError } from '../identity/member-identity.js';
 import type { AuthedMember } from '../identity/member-service.js';
+import { canAccessCircle, openCircleSql, requireCircleAccess } from '../circles/circle-access.js';
+import { visibleTensionSql } from './tension-visibility.js';
 import type { GovernanceService } from '../governance/governance-service.js';
 import { signingCommunity, type SignatureService } from '../signatures/signature-service.js';
 import type { NotificationService } from '../notifications/notification-service.js';
@@ -72,9 +75,11 @@ export class DecisionService {
 
   // ── reading ─────────────────────────────────────────────────────────────
 
-  async list(opts: { circleId?: string | null; status?: string } = {}) {
-    const params: unknown[] = [];
-    const where: string[] = [];
+  async list(m: AuthedMember, opts: { circleId?: string | null; status?: string } = {}) {
+    if (opts.circleId) await requireCircleAccess(this.#db, m, opts.circleId);
+    const params: unknown[] = [m.identityUuid, m.isOrgAdmin];
+    const where = [`(${openCircleSql('d.circle_id', '$1', '$2')} OR d.proposed_by = $1 OR d.facilitator = $1
+      OR EXISTS (SELECT 1 FROM app.decision_participants x WHERE x.decision_id = d.id AND x.identity_uuid = $1))`];
     if (opts.circleId === null) where.push('d.circle_id IS NULL');
     else if (opts.circleId) { params.push(opts.circleId); where.push(`d.circle_id = $${params.length}`); }
     if (opts.status) { params.push(opts.status); where.push(`d.status = $${params.length}`); }
@@ -83,7 +88,7 @@ export class DecisionService {
               p.display_name AS proposed_by,
               (SELECT title FROM app.decision_steps s WHERE s.decision_id = d.id AND s.status = 'in_progress' LIMIT 1) AS current_step
          FROM app.decisions d JOIN app.members p ON p.identity_uuid = d.proposed_by LEFT JOIN app.circles c ON c.id = d.circle_id
-        ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
+        WHERE ${where.join(' AND ')}
         ORDER BY (d.status IN ('active', 'finalizing', 'paused')) DESC, d.updated_at DESC LIMIT 200`, params,
     );
     return {
@@ -96,7 +101,7 @@ export class DecisionService {
   }
 
   async get(m: AuthedMember, id: string) {
-    const d = await this.#row(id);
+    const d = await this.#visible(m, id);
     const q = (sql: string) => this.#db.query(sql, [id]);
     const [steps, participants, objections, comments, versions, record] = await Promise.all([
       q('SELECT * FROM app.decision_steps WHERE decision_id = $1 ORDER BY position'),
@@ -168,7 +173,7 @@ export class DecisionService {
   async create(m: AuthedMember, body: {
     circleId?: unknown; title?: unknown; proposal?: unknown; decisionType?: unknown; mode?: unknown;
     participants?: unknown; facilitator?: unknown; tensionId?: unknown;
-  }) {
+  }, opts: { tensionShared?: boolean } = {}) {
     const circleId = typeof body.circleId === 'string' && body.circleId ? body.circleId : null;
     if (circleId) {
       const c = await this.#db.query('SELECT archived_at FROM app.circles WHERE id = $1', [circleId]);
@@ -196,7 +201,10 @@ export class DecisionService {
 
     let tensionId: string | null = null;
     if (typeof body.tensionId === 'string' && body.tensionId) {
-      const t = await this.#db.query('SELECT id, status FROM app.tensions WHERE id = $1', [body.tensionId]);
+      // One the member can see, or one a meeting they are in already has on its agenda.
+      const t = opts.tensionShared
+        ? await this.#db.query('SELECT 1 FROM app.tensions WHERE id = $1', [body.tensionId])
+        : await this.#db.query(`SELECT 1 FROM app.tensions t WHERE t.id = $2 AND ${visibleTensionSql('t', '$1')}`, [m.identityUuid, body.tensionId]);
       if (!t.rowCount) throw new IdentityError('No such tension.', 404);
       tensionId = body.tensionId;
     }
@@ -300,7 +308,7 @@ export class DecisionService {
 
   /** The proposer amends the proposal. Positions already stated are cleared: people restate them on the new text. */
   async amend(m: AuthedMember, id: string, body: { text?: unknown; note?: unknown }) {
-    const d = await this.#row(id);
+    const d = await this.#visible(m, id);
     if (d.proposed_by !== m.identityUuid) throw new IdentityError('Only the proposer can change the proposal.', 403);
     if (!['draft', 'active', 'paused'].includes(d.status)) throw new IdentityError('This decision can no longer be changed.', 409);
     const next = text(body.text, 'text', 20000, 1);
@@ -332,7 +340,7 @@ export class DecisionService {
   // ── participating ───────────────────────────────────────────────────────
 
   async setPosition(m: AuthedMember, id: string, body: { position?: unknown }) {
-    const d = await this.#row(id);
+    const d = await this.#visible(m, id);
     this.#requireActive(d);
     await this.#participant(m, id);
     const step = await this.#positionsStep(id);
@@ -350,7 +358,7 @@ export class DecisionService {
   }
 
   async object(m: AuthedMember, id: string, body: { text?: unknown }) {
-    const d = await this.#row(id);
+    const d = await this.#visible(m, id);
     this.#requireActive(d);
     await this.#participant(m, id);
     const step = await this.#positionsStep(id);
@@ -368,7 +376,7 @@ export class DecisionService {
   async updateObjection(m: AuthedMember, objectionId: string, body: { action?: unknown; resolution?: unknown }) {
     const o = (await this.#db.query('SELECT * FROM app.decision_objections WHERE id = $1', [objectionId])).rows[0];
     if (!o) throw new IdentityError('No such objection.', 404);
-    const d = await this.#row(o.decision_id);
+    const d = await this.#visible(m, o.decision_id);
     this.#requireActive(d);
     if (o.status === 'resolved' || o.status === 'withdrawn') throw new IdentityError('This objection is already closed.', 409);
     if (body.action === 'withdraw') {
@@ -389,7 +397,7 @@ export class DecisionService {
   }
 
   async comment(m: AuthedMember, id: string, body: { content?: unknown; kind?: unknown; parentId?: unknown }) {
-    const d = await this.#row(id);
+    const d = await this.#visible(m, id);
     if (!['draft', 'active', 'paused'].includes(d.status)) throw new IdentityError('Comments are closed on this decision.', 409);
     await this.#participant(m, id);
     const kind = body.kind === undefined ? 'discussion' : String(body.kind);
@@ -411,7 +419,7 @@ export class DecisionService {
   async setSuggestionStatus(m: AuthedMember, commentId: string, body: { status?: unknown }) {
     const c = (await this.#db.query("SELECT * FROM app.decision_comments WHERE id = $1 AND kind = 'suggestion'", [commentId])).rows[0];
     if (!c) throw new IdentityError('No such suggestion.', 404);
-    const d = await this.#row(c.decision_id);
+    const d = await this.#visible(m, c.decision_id);
     if (d.proposed_by !== m.identityUuid) throw new IdentityError('Only the proposer decides what happens to suggestions.', 403);
     if (body.status !== 'integrated' && body.status !== 'declined' && body.status !== 'pending') throw new IdentityError('status must be integrated, declined or pending');
     await this.#db.query('UPDATE app.decision_comments SET suggestion_status = $2 WHERE id = $1', [commentId, body.status]);
@@ -507,7 +515,8 @@ export class DecisionService {
    * and whether it still equals the recordsDigest in the signed record (i.e.
    * nothing was changed after the decision was recorded).
    */
-  async records(id: string) {
+  async records(m: AuthedMember, id: string) {
+    await this.#visible(m, id);
     const r = (await this.#db.query('SELECT record, records_digest FROM app.decision_records WHERE decision_id = $1', [id])).rows[0];
     if (!r) throw new IdentityError('This decision has no record yet.', 404);
     const records = await this.#collectRecords(id);
@@ -577,12 +586,21 @@ export class DecisionService {
     return r.rows[0];
   }
 
+  /** The decision, if the member may open it: through its group, or by taking part in it. */
+  async #visible(m: AuthedMember, id: string) {
+    const d = await this.#row(id);
+    if (!d.circle_id || this.#isRunner(m, d) || await canAccessCircle(this.#db, m, d.circle_id)) return d;
+    const named = await this.#db.query('SELECT 1 FROM app.decision_participants WHERE decision_id = $1 AND identity_uuid = $2', [id, m.identityUuid]);
+    if (!named.rowCount) throw new IdentityError('You are not a member of this group.', 403);
+    return d;
+  }
+
   #isRunner(m: AuthedMember, d: Record<string, any>) {
     return d.proposed_by === m.identityUuid || d.facilitator === m.identityUuid;
   }
 
   async #runner(m: AuthedMember, id: string) {
-    const d = await this.#row(id);
+    const d = await this.#visible(m, id);
     if (!this.#isRunner(m, d)) throw new IdentityError('Only the proposer or facilitator can do that.', 403);
     return d;
   }

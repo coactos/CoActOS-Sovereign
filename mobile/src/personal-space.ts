@@ -5,6 +5,7 @@
  * `device-shell/www/nodejs/app.js`). Device only — the app DB lives in the agent,
  * never in the browser. See docs/plan.md §6–§7.
  */
+import type { SharedSkill, SkillLevel, SkillSnapshot } from '@coactos/client-core';
 import { request } from './agent';
 
 export interface Space {
@@ -60,4 +61,32 @@ export const personalSpace = {
    * membership — this is the person attesting their own asset (D-20).
    */
   attest: (uuid: string) => request<{ attestationUuid: string | null; signedDigest: string | null }>('app.asset.attest', { uuid }),
+};
+
+/** One of the person's own skills. `hiddenFrom` lists the organizations (instance URLs) that may not see it. */
+export interface Skill extends SharedSkill { createdAt: number; updatedAt: number; hiddenFrom: string[] }
+export interface SkillInput { name: string; description?: string; category?: string; mastery: SkillLevel }
+export interface SkillSyncState {
+  revision: number;
+  orgs: Array<{ org: string; revision: number; syncedAt: number | null; error: string | null }>;
+}
+/** A level an organization has on record for the person. */
+export interface SkillOffer extends SkillInput { org: string }
+export interface SkillSuggestion {
+  key: string; name: string; description: string; category: string; mastery: SkillLevel; levels: SkillLevel[]; current: SkillLevel | null;
+}
+
+/** The person's skills in the agent's app DB: the original of what organizations are sent. */
+export const skillStore = {
+  list: () => request<Skill[]>('app.skill.list', {}),
+  create: (input: SkillInput) => request<Skill>('app.skill.create', { ...input }),
+  update: (uuid: string, change: Partial<SkillInput>) => request<Skill>('app.skill.update', { uuid, ...change }),
+  remove: (uuid: string) => request<void>('app.skill.remove', { uuid }),
+  setHidden: (uuid: string, org: string, hidden: boolean) => request<void>('app.skill.setHidden', { uuid, org, hidden }),
+  /** Exactly what one organization may see. */
+  snapshot: (org: string) => request<SkillSnapshot>('app.skill.snapshot', { org }),
+  syncState: () => request<SkillSyncState>('app.skill.syncState', {}),
+  recordSync: (org: string, outcome: { revision: number } | { error: string }) => request<void>('app.skill.recordSync', { org, outcome }),
+  suggest: (offers: SkillOffer[]) => request<SkillSuggestion[]>('app.skill.suggest', { offers }),
+  decide: (offers: SkillOffer[], take: string[]) => request<{ added: number; raised: number }>('app.skill.decide', { offers, take }),
 };

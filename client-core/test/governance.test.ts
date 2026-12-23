@@ -9,14 +9,23 @@ const facts = (over: Partial<RuleFacts> = {}): RuleFacts => ({
   verifiedMember: true, groupMember: false, groupAdmin: false, orgAdmin: false, roleIds: new Set(), ...over,
 });
 
-test('defaults reproduce the permissions from before rules were configurable', () => {
+test('by default people act in the groups they belong to; being in the organization alone gives nothing', () => {
   const member = facts();
   const groupAdmin = facts({ groupMember: true, groupAdmin: true });
   const orgAdmin = facts({ orgAdmin: true });
-  assert.equal(evaluateRule(DEFAULT_RULES['group.create'], member), true);
+  const groupMember = facts({ groupMember: true });
+  for (const a of ['group.create', 'decision.start', 'vote.start', 'tension.raise', 'meeting.schedule', 'finance.view'] as const) {
+    assert.equal(evaluateRule(DEFAULT_RULES[a], member), false, a);
+    assert.equal(evaluateRule(DEFAULT_RULES[a], groupMember), true, a);
+    assert.equal(evaluateRule(DEFAULT_RULES[a], orgAdmin), true, a);
+  }
   assert.equal(evaluateRule(DEFAULT_RULES['org.invite'], member), false);
   assert.equal(evaluateRule(DEFAULT_RULES['org.invite'], orgAdmin), true);
-  for (const a of ['group.edit', 'group.members', 'group.admins', 'role.define', 'role.assign', 'rules.edit'] as const) {
+  // Letting people in is up to the group itself.
+  for (const a of ['group.members', 'group.admins'] as const) {
+    assert.deepEqual([member, groupMember, groupAdmin, orgAdmin].map((f) => evaluateRule(DEFAULT_RULES[a], f)), [false, false, true, false], a);
+  }
+  for (const a of ['group.edit', 'role.define', 'role.assign', 'rules.edit'] as const) {
     assert.equal(evaluateRule(DEFAULT_RULES[a], member), false, a);
     assert.equal(evaluateRule(DEFAULT_RULES[a], groupAdmin), true, a);
     assert.equal(evaluateRule(DEFAULT_RULES[a], orgAdmin), true, a);
@@ -48,6 +57,9 @@ test('the nearest scope wins; organization-only rules skip groups', () => {
   // A group cannot loosen an organization-only rule, even if one is stored.
   assert.deepEqual(resolveRule('org.invite', chain), { condition: DEFAULT_RULES['org.invite'], source: { kind: 'default' } });
   assert.deepEqual(resolveRule('group.members', chain.slice(2)).source, { kind: 'org' });
+  // A group's roles default to its own admins; organization-wide ones to organization admins too.
+  assert.deepEqual(resolveRule('role.define', chain).condition, { actor_is_group_admin: true });
+  assert.deepEqual(resolveRule('role.define', chain.slice(2)).condition, DEFAULT_RULES['role.define']);
 });
 
 test('validation cleans input and rejects anything unexpected', () => {
@@ -68,6 +80,8 @@ test('rules read as plain words', () => {
   assert.equal(describeRule(DEFAULT_RULES['group.formalize']), 'Group admins who are also organization admins');
   assert.equal(describeRule({ any: [{ actor_is_group_admin: true }, { actor_holds_role: 'r' }, { actor_is_org_admin: true }] }, () => 'Treasurer'),
     'Group admins, holders of Treasurer or organization admins');
+  assert.equal(describeRule(DEFAULT_RULES['group.members'], undefined, 'Space'), 'Space admins');
+  assert.equal(describeRule({ actor_is_group_member: true }, undefined, 'team'), 'Members of the team');
 });
 
 test('the simple editor form round-trips and flags rules it cannot show', () => {

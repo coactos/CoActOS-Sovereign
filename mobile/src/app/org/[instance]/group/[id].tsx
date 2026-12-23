@@ -53,7 +53,10 @@ export default function Group() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { me } = useOrg();
   const { data, error, act, session } = useLoad(async (s, tok) => {
-    const [detail, members, mods] = await Promise.all([s.api.circle(tok, id), s.api.members(tok), s.api.spaceModules(tok, id)]);
+    const detail = await s.api.circle(tok, id);
+    // Someone outside the group gets its basic summary only; its modules are for its members.
+    if (!detail.circle.canAccess) return { ...detail, orgMembers: [], enabled: new Set<SpaceModule>() };
+    const [members, mods] = await Promise.all([s.api.members(tok), s.api.spaceModules(tok, id)]);
     return { ...detail, orgMembers: members.members, enabled: new Set(mods.modules.filter((x) => x.enabled).map((x) => x.module)) };
   }, [id]);
   const [adding, setAdding] = useState(false);
@@ -71,6 +74,17 @@ export default function Group() {
   const isSpace = circle.formality === 'formal' && circle.parentId === null;
   const isSpaceDraft = circle.formality === 'informal' && circle.parentId === null;
   const kindLabel = isSpace ? 'Space' : circle.kind === 'team' ? 'Team' : 'Project';
+
+  if (!circle.canAccess) {
+    return (
+      <Screen title={circle.name} onBack={() => router.back()}>
+        <ErrorText error={error} />
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginBottom: 12 }}><Badge label={kindLabel} /></View>
+        {circle.description ? <Body>{circle.description}</Body> : null}
+        <Body muted>You are not a member of this {kindLabel.toLowerCase()}, so what happens in it is not shown here. One of its admins can add you.</Body>
+      </Screen>
+    );
+  }
 
   const formalize = async () => {
     setBusy(true);
@@ -126,6 +140,8 @@ export default function Group() {
             ) : (
               <Button label="Add a member" kind="secondary" onPress={() => setAdding(true)} />
             )
+          ) : me?.isOrgAdmin && !circle.youAreAdmin && live ? (
+            <Body muted>{circle.youAreMember ? `Being an organization admin doesn’t let you add or remove people here. The ${circle.parentId === null ? 'Space' : kindLabel.toLowerCase()} admins do that.` : `You are not in this ${circle.parentId === null ? 'Space' : kindLabel.toLowerCase()}. Its own admins decide who is in it, who else is an admin and who has which role. Ask one of them to add you.`}</Body>
           ) : null}
           {members.map((m) => (
             <Card key={m.did}>

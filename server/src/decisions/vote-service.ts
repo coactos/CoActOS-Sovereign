@@ -3,7 +3,10 @@
  * or ranked (instant runoff). Voters are a snapshot of the group (or the whole
  * organization) when the vote opens. People can change their vote until it
  * closes; it closes when everyone has voted, at its deadline, or when its
- * creator closes it. Results are shown once it is closed.
+ * creator closes it. Results are shown once it is closed. A group's vote is
+ * seen by the group's members, organization admins and its voters. A vote in a
+ * private conversation is that conversation's business: its participants may
+ * start one, and only its voters see it, not even organization admins.
  */
 import { randomBytes } from 'node:crypto';
 import {
@@ -12,8 +15,12 @@ import {
 import type { Db } from '../db/sqlite.js';
 import { IdentityError } from '../identity/member-identity.js';
 import type { AuthedMember } from '../identity/member-service.js';
+import { canAccessCircle, openCircleSql, requireCircleAccess } from '../circles/circle-access.js';
 import type { GovernanceService } from '../governance/governance-service.js';
 import type { NotificationService } from '../notifications/notification-service.js';
+
+/** SQL: vote `v` was started in a conversation that belongs to no group. */
+const PRIVATE_SQL = '(v.conversation_id IS NOT NULL AND v.circle_id IS NULL)';
 
 const newId = () => randomBytes(9).toString('base64url');
 
@@ -47,7 +54,8 @@ export class VoteService {
     if (circleId && !(await this.#db.query('SELECT 1 FROM app.circles WHERE id = $1 AND archived_at IS NULL', [circleId])).rowCount) {
       throw new IdentityError('No such group.', 404);
     }
-    await this.#gov.require(m, 'vote.start', circleId);
+    // Being in a private conversation is enough; the rules are about groups and the organization.
+    if (!conversationId || circleId) await this.#gov.require(m, 'vote.start', circleId);
     const title = typeof body.title === 'string' ? body.title.trim() : '';
     if (!title || title.length > 200) throw new IdentityError('title must be 1–200 characters.');
     if (!isVoteType(body.voteType)) throw new IdentityError('voteType must be yes_no, multiple_choice, multi_select or ranked_choice');
@@ -91,11 +99,13 @@ export class VoteService {
   }
 
   async list(m: AuthedMember, opts: { circleId?: string | null } = {}) {
+    if (opts.circleId) await requireCircleAccess(this.#db, m, opts.circleId);
     await this.#closeDue();
-    const params: unknown[] = [m.identityUuid];
-    let where = '';
-    if (opts.circleId === null) where = 'WHERE v.circle_id IS NULL';
-    else if (opts.circleId) { params.push(opts.circleId); where = 'WHERE v.circle_id = $2'; }
+    const params: unknown[] = [m.identityUuid, m.isOrgAdmin];
+    let where = `WHERE ((NOT ${PRIVATE_SQL} AND ${openCircleSql('v.circle_id', '$1', '$2')}) OR v.created_by = $1
+      OR EXISTS (SELECT 1 FROM app.vote_voters x WHERE x.vote_id = v.id AND x.identity_uuid = $1))`;
+    if (opts.circleId === null) where += ' AND v.circle_id IS NULL';
+    else if (opts.circleId) { params.push(opts.circleId); where += ' AND v.circle_id = $3'; }
     const r = await this.#db.query(
       `SELECT v.id, v.title, v.vote_type, v.status, v.circle_id, c.name AS circle_name, v.deadline, v.created_at, v.closed_at,
               (SELECT count(*)::int FROM app.vote_voters x WHERE x.vote_id = v.id) AS voters,
@@ -116,7 +126,7 @@ export class VoteService {
 
   async get(m: AuthedMember, id: string) {
     await this.#closeDue(id);
-    const v = await this.#row(id);
+    const v = await this.#visible(m, id);
     const [voters, responses, creator] = await Promise.all([
       this.#db.query(`SELECT m.did, m.display_name, m.identity_uuid FROM app.vote_voters x JOIN app.members m USING (identity_uuid)
                        WHERE x.vote_id = $1 ORDER BY lower(m.display_name)`, [id]),
@@ -150,7 +160,7 @@ export class VoteService {
 
   async respond(m: AuthedMember, id: string, body: { response?: unknown }) {
     await this.#closeDue(id);
-    const v = await this.#row(id);
+    const v = await this.#visible(m, id);
     if (v.status !== 'open') throw new IdentityError('This vote is closed.', 409);
     const eligible = await this.#db.query('SELECT 1 FROM app.vote_voters WHERE vote_id = $1 AND identity_uuid = $2', [id, m.identityUuid]);
     if (!eligible.rowCount) throw new IdentityError('You are not one of the voters in this vote.', 403);
@@ -166,7 +176,7 @@ export class VoteService {
   }
 
   async close(m: AuthedMember, id: string, cancel = false) {
-    const v = await this.#row(id);
+    const v = await this.#visible(m, id);
     if (v.created_by !== m.identityUuid) throw new IdentityError('Only the person who opened the vote can close it.', 403);
     if (v.status !== 'open') throw new IdentityError('This vote is already closed.', 409);
     if (cancel) await this.#db.query("UPDATE app.votes SET status = 'cancelled', closed_at = now() WHERE id = $1", [id]);
@@ -201,6 +211,16 @@ export class VoteService {
       `SELECT id FROM app.votes WHERE status = 'open' AND deadline IS NOT NULL AND deadline <= now() ${id ? 'AND id = $1' : ''}`, id ? [id] : [],
     )).rows;
     for (const d of due) await this.#finish(d.id);
+  }
+
+  /** The vote, if the member may open it: through its group, or as one of its voters (or whoever opened it). */
+  async #visible(m: AuthedMember, id: string) {
+    const v = await this.#row(id);
+    const isPrivate = v.conversation_id && !v.circle_id;
+    if (v.created_by === m.identityUuid || (!isPrivate && (!v.circle_id || await canAccessCircle(this.#db, m, v.circle_id)))) return v;
+    const named = await this.#db.query('SELECT 1 FROM app.vote_voters WHERE vote_id = $1 AND identity_uuid = $2', [id, m.identityUuid]);
+    if (named.rowCount) return v;
+    throw isPrivate ? new IdentityError('No such vote.', 404) : new IdentityError('You are not a member of this group.', 403);
   }
 
   async #row(id: string) {

@@ -4,11 +4,13 @@
  *
  * Closed periods are computed once and kept as snapshots, so the history
  * stays as it was; the current period is always computed live. Periods use
- * UTC boundaries. Private tensions are never counted.
+ * UTC boundaries. Private tensions are never counted. A group's metrics are for
+ * its members; the organization's are totals over every group, naming none.
  */
 import type { Db } from '../db/sqlite.js';
 import { IdentityError } from '../identity/member-identity.js';
 import type { AuthedMember } from '../identity/member-service.js';
+import { requireCircleAccess } from '../circles/circle-access.js';
 
 export type MetricsPeriod = 'month' | 'quarter' | 'year';
 const PERIODS = new Set<MetricsPeriod>(['month', 'quarter', 'year']);
@@ -41,14 +43,14 @@ export class MetricsService {
     this.#db = deps.db;
   }
 
-  async dashboard(_m: AuthedMember, opts: { circleId?: string | null; period?: unknown }) {
+  async dashboard(m: AuthedMember, opts: { circleId?: string | null; period?: unknown }) {
     const period = (opts.period ?? 'month') as MetricsPeriod;
     if (!PERIODS.has(period)) throw new IdentityError('period must be month, quarter or year');
     const circleId = opts.circleId || null;
     let circle: { id: string; name: string } | null = null;
     if (circleId) {
-      circle = (await this.#db.query('SELECT id, name FROM app.circles WHERE id = $1', [circleId])).rows[0] ?? null;
-      if (!circle) throw new IdentityError('No such group.', 404);
+      await requireCircleAccess(this.#db, m, circleId);
+      circle = (await this.#db.query('SELECT id, name FROM app.circles WHERE id = $1', [circleId])).rows[0];
     }
     const scope = circleId ?? 'org';
     const starts = [periodStart(new Date(), period)];

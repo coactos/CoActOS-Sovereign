@@ -84,10 +84,11 @@ test('a role cap counts against its project; expenses are member-open, revenue i
     api().createTransaction(await tok(grace), { circleId: circle.id, kind: 'revenue', amountMinor: 1000, occurredOn: '2026-01-11' }),
     (e) => status(e) === 403,
   );
-  // Anyone in the organization can see figures (transparency)…
-  const view = await api().finances(await tok(eve), { circleId: circle.id });
+  // Any member of the group can see its figures…
+  const view = await api().finances(await tok(grace), { circleId: circle.id });
   assert.equal(view.you.canView, true);
-  // …but a non-member cannot enter figures in a group they do not belong to.
+  // …but someone outside it can neither see nor enter them.
+  await assert.rejects(api().finances(await tok(eve), { circleId: circle.id }), (e) => status(e) === 403);
   await assert.rejects(
     api().createTransaction(await tok(eve), { circleId: circle.id, kind: 'expense', amountMinor: 1000, occurredOn: '2026-01-11' }),
     (e) => status(e) === 403,

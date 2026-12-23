@@ -18,6 +18,7 @@ import { createCommunity } from '../trust/create-community.js';
 import { admitWithCredential, identityByUuid, removeWithRevocation } from '../trust/membership-credentials.js';
 import { IdentityError, verifyContextSignature } from '../identity/member-identity.js';
 import type { AuthedMember } from '../identity/member-service.js';
+import { canAccessCircle } from './circle-access.js';
 import type { GovernanceService, Permissions } from '../governance/governance-service.js';
 
 export type CircleKind = 'team' | 'project';
@@ -40,6 +41,8 @@ export interface CircleSummary {
   autoAdmitMembers: boolean;
   youAreMember: boolean;
   youAreAdmin: boolean;
+  /** You may open it (a member, or an organization admin). Otherwise this is only its basic summary. */
+  canAccess: boolean;
   archived: boolean;
 }
 
@@ -80,19 +83,25 @@ export class CircleService {
 
   // ── reading ─────────────────────────────────────────────────────────────
 
+  /**
+   * Every circle the member may open, plus the basic summary of the others at
+   * organization level. A circle inside one they are not in is left out.
+   */
   async list(m: AuthedMember, opts: { includeArchived?: boolean } = {}): Promise<{ circles: CircleSummary[] }> {
     const r = await this.#db.query(
       `SELECT c.*,
               (SELECT count(*) FROM app.circle_members x WHERE x.circle_id = c.id)::int AS member_count,
               me.identity_uuid IS NOT NULL AS you_are_member,
-              coalesce(me.is_admin, false) AS you_are_admin
+              coalesce(me.is_admin, false) AS you_are_admin,
+              EXISTS (SELECT 1 FROM app.circle_members p WHERE p.circle_id = c.parent_circle_id AND p.identity_uuid = $1) AS in_parent
          FROM app.circles c
          LEFT JOIN app.circle_members me ON me.circle_id = c.id AND me.identity_uuid = $1
-        WHERE $2 OR c.archived_at IS NULL
+        WHERE ($2 OR c.archived_at IS NULL)
+          AND ($3 OR me.identity_uuid IS NOT NULL OR c.parent_circle_id IS NULL OR in_parent)
         ORDER BY c.archived_at NULLS FIRST, lower(c.name)`,
-      [m.identityUuid, Boolean(opts.includeArchived)],
+      [m.identityUuid, Boolean(opts.includeArchived), m.isOrgAdmin],
     );
-    return { circles: r.rows.map(toSummary) };
+    return { circles: r.rows.map((c) => (m.isOrgAdmin || c.you_are_member ? toSummary(c, true) : basicSummary(c, Boolean(c.in_parent)))) };
   }
 
   async get(m: AuthedMember, id: string): Promise<{
@@ -100,6 +109,14 @@ export class CircleService {
     history: Array<{ at: Date; kind: string; actor: string | null; detail: unknown }>; can: Permissions;
   }> {
     const c = await this.#row(id);
+    if (!(await canAccessCircle(this.#db, m, id))) {
+      const count = (await this.#db.query('SELECT count(*)::int AS n FROM app.circle_members WHERE circle_id = $1', [id])).rows[0].n;
+      const inParent = Boolean(c.parent_circle_id) && await canAccessCircle(this.#db, m, c.parent_circle_id);
+      return {
+        circle: basicSummary({ ...c, member_count: count }, inParent), members: [], children: [], history: [],
+        can: await this.#gov.permissions(m, id),
+      };
+    }
     const members = await this.#db.query(
       `SELECT m.did, m.display_name, cm.is_admin, cm.joined_at
          FROM app.circle_members cm JOIN app.members m USING (identity_uuid)
@@ -116,7 +133,7 @@ export class CircleService {
       member_count: members.rowCount,
       you_are_member: members.rows.some((x) => x.did === m.did),
       you_are_admin: members.rows.some((x) => x.did === m.did && x.is_admin),
-    });
+    }, true);
     return {
       circle: summary,
       members: members.rows.map((x): CircleMember => ({ did: x.did, displayName: x.display_name, isAdmin: x.is_admin, joinedAt: x.joined_at })),
@@ -186,6 +203,8 @@ export class CircleService {
     }
     if (body.startDate !== undefined) set('start_date', optionalDate(body.startDate, 'startDate'));
     if (body.endDate !== undefined) set('end_date', optionalDate(body.endDate, 'endDate'));
+    // Letting every new organization member in is a way of adding people, so the same rule decides.
+    if (body.autoAdmitMembers === true && !c.auto_admit_members) await this.#gov.require(m, 'group.members', id);
     if (body.autoAdmitMembers !== undefined) set('auto_admit_members', body.autoAdmitMembers === true);
     if (!sets.length) return this.get(m, id);
     await this.#db.query(`UPDATE app.circles SET ${sets.join(', ')}, updated_at = now() WHERE id = $1`, [id, ...vals]);
@@ -379,7 +398,13 @@ export class CircleService {
   }
 }
 
-function toSummary(r: Record<string, any>): CircleSummary {
+/** What someone outside a circle sees of it: no dates, and where it sits only if they are in the circle above. */
+function basicSummary(r: Record<string, any>, inParent: boolean): CircleSummary {
+  const s = toSummary(r, false);
+  return { ...s, teamType: null, startDate: null, endDate: null, parentId: inParent ? s.parentId : null };
+}
+
+function toSummary(r: Record<string, any>, canAccess: boolean): CircleSummary {
   return {
     id: r.id,
     name: r.name,
@@ -397,6 +422,7 @@ function toSummary(r: Record<string, any>): CircleSummary {
     autoAdmitMembers: Boolean(r.auto_admit_members),
     youAreMember: Boolean(r.you_are_member),
     youAreAdmin: Boolean(r.you_are_admin),
+    canAccess,
     archived: Boolean(r.archived_at),
   };
 }

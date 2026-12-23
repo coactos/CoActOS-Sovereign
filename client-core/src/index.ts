@@ -15,3 +15,4 @@ export * from './space-modules.js';
 export * from './workboards.js';
 export * from './documents.js';
 export * from './finances.js';
+export * from './skills.js';

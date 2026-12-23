@@ -8,7 +8,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { InstanceClient } from '@coactos/client-core';
 import { deviceWithVta } from '../scripts/device-sim.ts';
-import { startInstance, type RunningInstance } from './helpers.ts';
+import { letMembersCreateGroups, startInstance, type RunningInstance } from './helpers.ts';
 
 const providers = [
   process.env.COACTOS_LIVE_OLLAMA && { label: 'Ollama', kind: 'openai-compatible' as const, baseUrl: process.env.COACTOS_LIVE_OLLAMA, model: process.env.COACTOS_LIVE_OLLAMA_MODEL ?? 'qwen2.5:7b' },
@@ -34,6 +34,7 @@ before(async () => {
   alan = await deviceWithVta('Alan');
   await grace.client.useLink(joinUrl, 'Grace');
   await alan.client.useLink(joinUrl, 'Alan');
+  await letMembersCreateGroups(inst, await tok(ada));
   await api().updatePurpose(await tok(ada), { mission: 'We make sure nobody in the valley goes hungry.', values: [{ name: 'Care', description: 'We look after each other.' }] });
   kitchen = (await api().createCircle(await tok(grace), { name: 'Kitchen', kind: 'team', description: 'Cook and share meals for the community.' })).circle.id;
   await api().addCircleMember(await tok(grace), kitchen, alan.did);

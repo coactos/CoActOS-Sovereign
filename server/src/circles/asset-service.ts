@@ -7,6 +7,7 @@
 import { randomUUID } from 'node:crypto';
 import { IdentityError } from '../identity/member-identity.js';
 import type { AuthedMember } from '../identity/member-service.js';
+import { requireCircleAccess } from './circle-access.js';
 import type { Db } from '../db/sqlite.js';
 import type { GovernanceService } from '../governance/governance-service.js';
 
@@ -21,13 +22,8 @@ export class AssetService {
     this.#gov = deps.governance;
   }
 
-  async #assertCircle(circleId: string): Promise<void> {
-    const row = (await this.#db.query('SELECT 1 FROM app.circles WHERE id = $1', [circleId])).rows[0];
-    if (!row) throw new IdentityError('No such group.', 404);
-  }
-
   async list(m: AuthedMember, circleId: string) {
-    await this.#assertCircle(circleId);
+    await requireCircleAccess(this.#db, m, circleId);
     const assets = (await this.#db.query(
       `SELECT id, circle_id, kind, name, content_ref, content_digest, mime, binding, attestation_uuid, status, version, created_by, created_at, updated_at
          FROM app.space_assets WHERE circle_id = $1 AND status <> 'deleted' ORDER BY lower(name)`, [circleId],
@@ -37,7 +33,7 @@ export class AssetService {
 
   /** Add an asset (admin): a live reference, or pinned when a digest is given. */
   async create(m: AuthedMember, circleId: string, body: { name?: unknown; kind?: unknown; contentRef?: unknown; contentDigest?: unknown; mime?: unknown }) {
-    await this.#assertCircle(circleId);
+    await requireCircleAccess(this.#db, m, circleId);
     await this.#gov.require(m, 'group.edit', circleId);
     const name = text(body.name, 'name', 1, 200);
     const kind = body.kind === undefined ? 'external' : String(body.kind);
@@ -62,7 +58,7 @@ export class AssetService {
 
   /** Record a new version: a change supersedes the current content/ref (D-21). */
   async addVersion(m: AuthedMember, circleId: string, assetId: string, body: { contentRef?: unknown; contentDigest?: unknown; note?: unknown }) {
-    await this.#assertCircle(circleId);
+    await requireCircleAccess(this.#db, m, circleId);
     await this.#gov.require(m, 'group.edit', circleId);
     const a = (await this.#db.query(
       `SELECT id, content_ref, content_digest, binding, version FROM app.space_assets WHERE id = $1 AND circle_id = $2 AND status <> 'deleted'`, [assetId, circleId],

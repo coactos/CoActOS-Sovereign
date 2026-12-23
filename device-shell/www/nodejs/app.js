@@ -51,6 +51,18 @@ export function registerAppOps(channel, run, send, getStore, getLayer) {
   aon('app.asset.permissions', (s, p) => s.listPermissions(String(p.uuid ?? '')));
   aon('app.asset.shared', (s) => s.sharedAssets());
 
+  // The person's own skills, who may see them, and what each organization has been sent.
+  aon('app.skill.list', (s) => s.listSkills());
+  aon('app.skill.create', (s, p) => s.createSkill({ name: p.name, description: p.description, category: p.category, mastery: p.mastery }));
+  aon('app.skill.update', (s, p) => s.updateSkill(String(p.uuid ?? ''), { name: p.name, description: p.description, category: p.category, mastery: p.mastery }));
+  aon('app.skill.remove', (s, p) => s.removeSkill(String(p.uuid ?? '')));
+  aon('app.skill.setHidden', (s, p) => s.setSkillHidden(String(p.uuid ?? ''), String(p.org ?? ''), p.hidden === true));
+  aon('app.skill.snapshot', (s, p) => s.skillSnapshot(String(p.org ?? '')));
+  aon('app.skill.syncState', (s) => s.skillSyncState());
+  aon('app.skill.recordSync', (s, p) => s.recordSkillSync(String(p.org ?? ''), p.outcome));
+  aon('app.skill.suggest', (s, p) => s.suggestSkills(p.offers));
+  aon('app.skill.decide', (s, p) => s.decideSkillOffers(p.offers, p.take));
+
   // How the content is bound, and the version chain (D-21). Absent fields are left
   // alone, so `contentDigest: null` clears a digest while omitting it keeps it.
   aon('app.asset.versions', (s, p) => s.listAssetVersions(String(p.uuid ?? '')));

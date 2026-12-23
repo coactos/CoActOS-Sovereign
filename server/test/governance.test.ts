@@ -3,7 +3,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { InstanceClient } from '@coactos/client-core';
 import { deviceWithVta } from '../scripts/device-sim.ts';
-import { startInstance, type RunningInstance } from './helpers.ts';
+import { letMembersCreateGroups, startInstance, type RunningInstance } from './helpers.ts';
 
 let inst: RunningInstance;
 type Dev = Awaited<ReturnType<typeof deviceWithVta>>;
@@ -26,6 +26,7 @@ before(async () => {
   alan = await deviceWithVta('Alan');
   await grace.client.useLink(inv.joinUrl, 'Grace');
   await alan.client.useLink(inv.joinUrl, 'Alan');
+  await letMembersCreateGroups(inst, await tok(ada));
 });
 after(async () => { await inst.close(); });
 
@@ -65,15 +66,15 @@ test('a group overrides a rule for itself and the groups inside it', async () =>
   await grace.client.signRequest(inst.url, offer.ceremonyId);
   await alan.client.signRequest(inst.url, offer.ceremonyId);
 
-  // By default only group/org admins add members.
-  await rejectsWith(api().addCircleMember(await tok(alan), kitchen.id, ada.did), 403, /group admins or organization admins/);
+  // By default only the Space's own admins add members.
+  await rejectsWith(api().addCircleMember(await tok(alan), kitchen.id, ada.did), 403, /is for Space admins\./);
   assert.equal((await api().circle(await tok(alan), kitchen.id)).can['group.members'], false);
 
   // Grace (a group admin) lets the Coordinator add members too — in this group only.
   const v = await api().setRule(await tok(grace), kitchen.id, 'group.members',
     { any: [{ actor_is_group_admin: true }, { actor_holds_role: coordinator.id }] });
   const rule = v.rules.find((r) => r.action === 'group.members')!;
-  assert.equal(rule.summary, 'Group admins or holders of Coordinator');
+  assert.equal(rule.summary, 'Space admins or holders of Coordinator');
   assert.deepEqual(rule.source, { kind: 'group', groupId: kitchen.id, groupName: 'Kitchen' });
   assert.ok(v.roles.some((r) => r.id === coordinator.id), 'the group’s roles are offered to the editor');
   assert.equal((await api().circle(await tok(alan), kitchen.id)).can['group.members'], true);
@@ -83,7 +84,10 @@ test('a group overrides a rule for itself and the groups inside it', async () =>
   const baking = (await api().createCircle(await tok(grace), { name: 'Baking', kind: 'team', parentId: kitchen.id })).circle;
   const inherited = (await api().governance(await tok(grace), baking.id)).rules.find((r) => r.action === 'group.members')!;
   assert.deepEqual([inherited.source.kind, inherited.setHere], ['group', false]);
-  await api().addCircleMember(await tok(alan), baking.id, alan.did);
+  // …for the people in it: the role in Kitchen does not let Alan into Baking.
+  await rejectsWith(api().addCircleMember(await tok(alan), baking.id, alan.did), 403, /not a member of this group/);
+  await api().addCircleMember(await tok(grace), baking.id, alan.did);
+  await api().addCircleMember(await tok(alan), baking.id, ada.did);
   // …but other groups do not.
   const other = (await api().createCircle(await tok(grace), { name: 'Library', kind: 'team' })).circle;
   await rejectsWith(api().addCircleMember(await tok(alan), other.id, alan.did), 403);
@@ -96,6 +100,9 @@ test('a group can tighten a rule, even for its own admins', async () => {
   const garden = (await api().createCircle(await tok(grace), { name: 'Garden', kind: 'team' })).circle;
   await api().setRule(await tok(grace), garden.id, 'role.define', { actor_is_org_admin: true });
   await rejectsWith(api().createRole(await tok(grace), { circleId: garden.id, name: 'Waterer' }), 403, /define roles.*organization admins/i);
+  // Naming organization admins in the rule does not let one from outside the group in on its roles.
+  await rejectsWith(api().createRole(await tok(ada), { circleId: garden.id, name: 'Waterer' }), 403, /Being an organization admin is not enough/);
+  await api().addCircleMember(await tok(grace), garden.id, ada.did);
   await api().createRole(await tok(ada), { circleId: garden.id, name: 'Waterer' });
   const detail = await api().circle(await tok(grace), garden.id);
   assert.equal(detail.can['role.define'], false);

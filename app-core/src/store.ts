@@ -162,6 +162,56 @@ export interface SpaceMirrorResult {
   dropped: string[];
 }
 
+const SKILL_LEVELS = ['learning', 'beginner', 'mid', 'expert'] as const;
+export type SkillLevel = (typeof SKILL_LEVELS)[number];
+export interface Skill {
+  uuid: string; name: string; description: string; category: string; mastery: SkillLevel;
+  createdAt: number; updatedAt: number;
+  /** The organizations (instance URLs) that may not see it. */
+  hiddenFrom: string[];
+}
+export interface NewSkill { name: string; description?: string; category?: string; mastery: SkillLevel }
+export interface SkillSyncState {
+  /** The current revision; 0 when no skill was ever recorded. */
+  revision: number;
+  orgs: Array<{ org: string; revision: number; syncedAt: number | null; error: string | null }>;
+}
+/** A level an organization has on record for the person. */
+export interface SkillOffer extends NewSkill { org: string }
+/** Offers for one skill, put together: the highest level counts. */
+export interface SkillSuggestion {
+  key: string; name: string; description: string; category: string; mastery: SkillLevel;
+  /** Every level offered, lowest first; more than one when the records disagree. */
+  levels: SkillLevel[];
+  /** The person's own level now, when they already have this skill (at a lower level). */
+  current: SkillLevel | null;
+}
+
+const rank = (l: SkillLevel) => SKILL_LEVELS.indexOf(l);
+/** The same rule as client-core's `skillKey`. */
+const skillKey = (name: string) => name.normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase();
+
+/** One spelling per organization, so a hidden skill cannot slip through under another form of its address. */
+function orgKey(org: string): string {
+  const u = new URL(org);
+  return (u.origin + u.pathname).replace(/\/+$/, '');
+}
+
+function skillFields(input: NewSkill): Required<NewSkill> {
+  const field = (v: unknown, label: string, min: number, max: number) => {
+    const s = typeof v === 'string' ? v.trim() : '';
+    if (s.length < min || s.length > max) throw new Error(`${label} must be ${min}–${max} characters.`);
+    return s;
+  };
+  if (!SKILL_LEVELS.includes(input.mastery)) throw new Error('Choose a level: learning, beginner, mid or expert.');
+  return {
+    name: field(input.name, 'The name', 1, 120), description: field(input.description ?? '', 'The description', 0, 4000),
+    category: field(input.category ?? '', 'The category', 0, 80), mastery: input.mastery,
+  };
+}
+
+interface SkillRow { uuid: string; name: string; name_key: string; description: string; category: string; mastery: SkillLevel; created_at: number; updated_at: number }
+
 interface SpaceRow { uuid: string; kind: SpaceKind; name: string; instance: string | null; vtc_did: string | null; created_at: number; updated_at: number }
 interface AssetRow {
   uuid: string; space_uuid: string; kind: AssetKind; name: string; content_ref: string; content_digest: string | null;
@@ -222,6 +272,7 @@ export async function runAppMigrations(ds: DataSource): Promise<string[]> {
 
 export class AppStore {
   readonly #db: DataSource;
+  #skillQueue: Promise<unknown> = Promise.resolve();
   private constructor(db: DataSource) { this.#db = db; }
 
   /** Open the app DB, migrate it, and ensure the PersonalSpace exists. */
@@ -416,6 +467,172 @@ export class AppStore {
       "SELECT COUNT(*) AS n FROM asset WHERE status = 'active' AND EXISTS (SELECT 1 FROM asset_permission p WHERE p.asset_uuid = asset.uuid AND p.revoked_at IS NULL)",
     );
     return { spaces: s?.n ?? 0, assets: a?.n ?? 0, shared: sh?.n ?? 0 };
+  }
+
+  // ── Skills ────────────────────────────────────────────────────────────────
+  //
+  // The person's own, kept here. Every change moves the revision on, which is what
+  // makes each joined organization due for a fresh copy.
+
+  /**
+   * One piece of skills work at a time: the connection holds one transaction, and
+   * several organizations can be served at once.
+   */
+  #skillTx<T>(fn: (tx: DataSource) => Promise<T>): Promise<T> {
+    const run = this.#skillQueue.then(() => this.#db.transaction(fn));
+    this.#skillQueue = run.catch(() => {});
+    return run;
+  }
+
+  async listSkills(): Promise<Skill[]> {
+    return this.#skillTx((tx) => this.#readSkills(tx));
+  }
+
+  async #readSkills(tx: DataSource): Promise<Skill[]> {
+    const rows = await tx.all<SkillRow>('SELECT * FROM skill ORDER BY name_key');
+    const hidden = await tx.all<{ skill_uuid: string; org: string }>('SELECT * FROM skill_hidden ORDER BY org');
+    return rows.map((r) => ({
+      uuid: r.uuid, name: r.name, description: r.description, category: r.category, mastery: r.mastery,
+      createdAt: r.created_at, updatedAt: r.updated_at,
+      hiddenFrom: hidden.filter((h) => h.skill_uuid === r.uuid).map((h) => h.org),
+    }));
+  }
+
+  async createSkill(input: NewSkill): Promise<Skill> {
+    const uuid = await this.#skillTx((tx) => this.#insertSkill(tx, skillFields(input)));
+    return (await this.listSkills()).find((s) => s.uuid === uuid)!;
+  }
+
+  /** Change a skill; fields left out keep their value. */
+  async updateSkill(uuid: string, change: Partial<NewSkill>): Promise<Skill> {
+    await this.#skillTx(async (tx) => {
+      const r = await tx.get<SkillRow>('SELECT * FROM skill WHERE uuid = ?', uuid);
+      if (!r) throw new Error('No such skill.');
+      const s = skillFields({
+        name: change.name ?? r.name, description: change.description ?? r.description, category: change.category ?? r.category, mastery: change.mastery ?? r.mastery,
+      });
+      await this.#requireFreeName(tx, s.name, uuid);
+      await tx.run('UPDATE skill SET name = ?, name_key = ?, description = ?, category = ?, mastery = ?, updated_at = ? WHERE uuid = ?',
+        s.name, skillKey(s.name), s.description, s.category, s.mastery, now(), uuid);
+      await this.#skillsChanged(tx);
+    });
+    return (await this.listSkills()).find((s) => s.uuid === uuid)!;
+  }
+
+  async removeSkill(uuid: string): Promise<void> {
+    await this.#skillTx(async (tx) => {
+      await tx.run('DELETE FROM skill_hidden WHERE skill_uuid = ?', uuid);
+      await tx.run('DELETE FROM skill WHERE uuid = ?', uuid);
+      await this.#skillsChanged(tx);
+    });
+  }
+
+  /** Whether one organization may see a skill. */
+  async setSkillHidden(uuid: string, org: string, hidden: boolean): Promise<void> {
+    const key = orgKey(org);
+    await this.#skillTx(async (tx) => {
+      if (!await tx.get('SELECT 1 FROM skill WHERE uuid = ?', uuid)) throw new Error('No such skill.');
+      if (hidden) await tx.run('INSERT OR IGNORE INTO skill_hidden (skill_uuid, org) VALUES (?, ?)', uuid, key);
+      else await tx.run('DELETE FROM skill_hidden WHERE skill_uuid = ? AND org = ?', uuid, key);
+      await this.#skillsChanged(tx);
+    });
+  }
+
+  /** Exactly what one organization may see now. Hidden skills are left out, and nothing says there are any. */
+  async skillSnapshot(org: string): Promise<{ revision: number; skills: Array<Pick<Skill, 'uuid' | 'name' | 'description' | 'category' | 'mastery'>> }> {
+    const key = orgKey(org);
+    return this.#skillTx(async (tx) => {
+      const revision = await this.#skillRevision(tx);
+      const rows = await tx.all<SkillRow>(
+        'SELECT * FROM skill s WHERE NOT EXISTS (SELECT 1 FROM skill_hidden h WHERE h.skill_uuid = s.uuid AND h.org = ?) ORDER BY name_key', key,
+      );
+      return { revision, skills: rows.map((r) => ({ uuid: r.uuid, name: r.name, description: r.description, category: r.category, mastery: r.mastery })) };
+    });
+  }
+
+  /** Remember that an organization accepted a revision, or why the last attempt failed. */
+  async recordSkillSync(org: string, outcome: { revision: number } | { error: string }): Promise<void> {
+    const key = orgKey(org);
+    await this.#skillTx((tx) => ('error' in outcome
+      ? tx.run('INSERT INTO skill_sync (org, error) VALUES (?, ?) ON CONFLICT (org) DO UPDATE SET error = excluded.error', key, outcome.error)
+      : tx.run(
+        `INSERT INTO skill_sync (org, revision, synced_at) VALUES (?, ?, ?)
+         ON CONFLICT (org) DO UPDATE SET revision = max(revision, excluded.revision), synced_at = excluded.synced_at, error = NULL`, key, outcome.revision, now(),
+      )));
+  }
+
+  async skillSyncState(): Promise<SkillSyncState> {
+    return this.#skillTx(async (tx) => {
+      const rows = await tx.all<{ org: string; revision: number; synced_at: number | null; error: string | null }>('SELECT * FROM skill_sync ORDER BY org');
+      return {
+        revision: await this.#skillRevision(tx),
+        orgs: rows.map((r) => ({ org: r.org, revision: r.revision, syncedAt: r.synced_at, error: r.error })),
+      };
+    });
+  }
+
+  /** Of the levels organizations have on record, those worth asking about: not decided yet, and higher than the person's own. */
+  async suggestSkills(offers: SkillOffer[]): Promise<SkillSuggestion[]> {
+    return this.#skillTx((tx) => this.#suggest(tx, offers));
+  }
+
+  /** The person's answer: take over the skills with these keys (at the highest level offered), and do not ask about any of the offers again. */
+  async decideSkillOffers(offers: SkillOffer[], take: string[]): Promise<{ added: number; raised: number }> {
+    return this.#skillTx(async (tx) => {
+      let added = 0;
+      let raised = 0;
+      for (const s of await this.#suggest(tx, offers)) {
+        if (!take.includes(s.key)) continue;
+        if (s.current === null) { await this.#insertSkill(tx, s); added += 1; }
+        else { await tx.run('UPDATE skill SET mastery = ?, updated_at = ? WHERE name_key = ?', s.mastery, now(), s.key); raised += 1; }
+      }
+      for (const o of offers) await tx.run('INSERT OR IGNORE INTO skill_offer_decided (org, name_key) VALUES (?, ?)', orgKey(o.org), skillKey(o.name));
+      if (raised) await this.#skillsChanged(tx);
+      return { added, raised };
+    });
+  }
+
+  async #suggest(db: DataSource, offers: SkillOffer[]): Promise<SkillSuggestion[]> {
+    const own = new Map((await db.all<SkillRow>('SELECT * FROM skill')).map((r) => [r.name_key, r.mastery]));
+    const decided = new Set((await db.all<{ org: string; name_key: string }>('SELECT * FROM skill_offer_decided')).map((d) => `${d.org} ${d.name_key}`));
+    const out = new Map<string, SkillSuggestion>();
+    for (const offer of offers) {
+      const o = skillFields(offer);
+      const key = skillKey(o.name);
+      if (decided.has(`${orgKey(offer.org)} ${key}`)) continue;
+      const s = out.get(key);
+      if (!s) { out.set(key, { key, ...o, levels: [o.mastery], current: own.get(key) ?? null }); continue; }
+      s.description ||= o.description;
+      s.category ||= o.category;
+      if (!s.levels.includes(o.mastery)) s.levels = [...s.levels, o.mastery].sort((a, b) => rank(a) - rank(b));
+      s.mastery = s.levels.at(-1)!;
+    }
+    return [...out.values()].filter((s) => s.current === null || rank(s.mastery) > rank(s.current)).sort((a, b) => (a.key < b.key ? -1 : 1));
+  }
+
+  async #insertSkill(tx: DataSource, s: Required<NewSkill>): Promise<string> {
+    await this.#requireFreeName(tx, s.name, null);
+    const uuid = generateUuid();
+    const t = now();
+    await tx.run('INSERT INTO skill (uuid, name, name_key, description, category, mastery, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+      uuid, s.name, skillKey(s.name), s.description, s.category, s.mastery, t, t);
+    await this.#skillsChanged(tx);
+    return uuid;
+  }
+
+  async #requireFreeName(tx: DataSource, name: string, except: string | null): Promise<void> {
+    const taken = await tx.get<SkillRow>('SELECT * FROM skill WHERE name_key = ?', skillKey(name));
+    if (taken && taken.uuid !== except) throw new Error(`You already have a skill called “${taken.name}”.`);
+  }
+
+  async #skillsChanged(tx: DataSource): Promise<void> {
+    await tx.run('UPDATE skill_state SET revision = max(revision + 1, ?) WHERE id = 1', Date.now());
+  }
+
+  async #skillRevision(db: DataSource): Promise<number> {
+    const r = await db.get<{ revision: number }>('SELECT revision FROM skill_state WHERE id = 1');
+    if (!r) throw new Error('The skills on this device could not be read.');
+    return r.revision;
   }
 
   // ── Join requests (petitions) — the Space's rules decide; this is a mirror ──

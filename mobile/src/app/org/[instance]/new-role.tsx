@@ -1,7 +1,8 @@
 /** Define a role for a group (or, without a group, for the whole organization). */
 import { useState } from 'react';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useOrg } from '../../../org-context';
+import { useLoad } from '../../../use-load';
+import { circleNoun } from '../../../role-list';
 import { orgParam } from '../../../session';
 import { Body, Button, Checkbox, ErrorText, Field, Screen, Segmented } from '../../../ui';
 import { FINANCE_PERIODS, type FinancePeriod } from '@coactos/client-core';
@@ -14,7 +15,8 @@ const toMinor = (s: string) => { const n = Number((s || '').replace(/[^0-9.-]/g,
 export default function NewRole() {
   const router = useRouter();
   const { circleId } = useLocalSearchParams<{ circleId?: string }>();
-  const { session } = useOrg();
+  // Where the role will belong, so the form can say so.
+  const { data: here, error: loadError, session } = useLoad((s, tok) => (circleId ? s.api.circle(tok, circleId) : Promise.resolve(null)), [circleId]);
   const [name, setName] = useState('');
   const [purpose, setPurpose] = useState('');
   const [responsibilities, setResponsibilities] = useState('');
@@ -53,7 +55,9 @@ export default function NewRole() {
   };
 
   return (
-    <Screen title={circleId ? 'Define a role' : 'Define an organization-wide role'} onBack={() => router.back()}>
+    <Screen title={circleId ? `Define a role${here ? ` in ${here.circle.name}` : ''}` : 'Define an organization-wide role'} onBack={() => router.back()}>
+      <ErrorText error={loadError} />
+      {here ? <Body muted>This role will belong to {here.circle.name}, and is for people in this {circleNoun(here.circle)}.</Body> : null}
       <DraftWithAssistant kind="role" context={{ circleId, name, purpose }} />
       <Field label="Role name" value={name} onChangeText={setName} maxLength={120} autoFocus />
       <Field label="Purpose" value={purpose} onChangeText={setPurpose} multiline />

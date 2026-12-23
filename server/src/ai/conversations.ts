@@ -18,6 +18,7 @@ import type { GovernedAction } from '@coactos/client-core/governance';
 import type { Db } from '../db/sqlite.js';
 import { IdentityError } from '../identity/member-identity.js';
 import type { AuthedMember } from '../identity/member-service.js';
+import { requireCircleAccess } from '../circles/circle-access.js';
 import type { GovernanceService } from '../governance/governance-service.js';
 import type { PurposeService } from '../purpose/purpose-service.js';
 import type { AiService } from './ai-service.js';
@@ -149,6 +150,7 @@ export class ConversationService {
 
   async say(m: AuthedMember, id: string, body: { content?: unknown }) {
     const c = await this.#row(m, id);
+    if (c.context.circleId) await requireCircleAccess(this.#db, m, c.context.circleId);
     if (c.status !== 'active') throw new IdentityError('This conversation is finished.', 409);
     const content = typeof body.content === 'string' ? body.content.trim() : '';
     if (!content || content.length > 4000) throw new IdentityError('Write 1–4000 characters.');
@@ -165,6 +167,7 @@ export class ConversationService {
   /** Turn the conversation into form content (the person reviews it before saving anything). */
   async finish(m: AuthedMember, id: string) {
     const c = await this.#row(m, id);
+    if (c.context.circleId) await requireCircleAccess(this.#db, m, c.context.circleId);
     const kind = c.kind as ConversationKind;
     if (kind === 'general') throw new IdentityError('This is a chat, not a draft: there is nothing to turn into a form.', 409);
     const draft = kind as DraftKind;

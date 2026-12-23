@@ -21,7 +21,7 @@ const WORDS: Array<[RegExp, string]> = [
   [/^POST \/api\/v1\/circles$/, 'Created a group'],
   [/^PATCH \/api\/v1\/circles\/:id$/, 'Edited a group'],
   [/circles\/:id\/members(\/remove)?$/, 'Changed group members'],
-  [/circles\/:id\/admins$/, 'Changed group admins'],
+  [/circles\/:id\/admins$/, 'Changed admins'],
   [/circles\/:id\/formalize$/, 'Made a group formal'],
   [/\/roles/, 'Changed roles'],
   [/\/role-/, 'Answered about a role'],

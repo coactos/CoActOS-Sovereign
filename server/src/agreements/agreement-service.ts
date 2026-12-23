@@ -15,18 +15,26 @@
  *   the signer's phone through a one-person ceremony. Withdrawing a signature,
  *   or retiring the agreement, revokes it.
  * - Drafting, publishing, revising and retiring follow the governance rules
- *   (agreement.manage); everyone in the organization can read agreements.
+ *   (agreement.manage). A group's agreements are read by its members,
+ *   organization admins and the people who sign them; organization-level ones
+ *   by everyone.
  */
 import { randomBytes } from 'node:crypto';
 import { isAgreementKind, type SignerScope } from '@coactos/client-core/agreements';
 import type { Db, DbClient } from '../db/sqlite.js';
 import { IdentityError } from '../identity/member-identity.js';
 import type { AuthedMember } from '../identity/member-service.js';
+import { canAccessCircle, openCircleSql, requireCircleAccess } from '../circles/circle-access.js';
 import type { GovernanceService } from '../governance/governance-service.js';
 import { signingCommunity, type SignatureService } from '../signatures/signature-service.js';
 import type { NotificationService } from '../notifications/notification-service.js';
 
 const SCOPES = new Set(['group', 'org', 'people']);
+
+/** SQL: member $1 is one of the people agreement `a` asks to sign, or has signed it. */
+const SIGNER_SQL = `(a.signer_scope = 'org'
+  OR (a.signer_scope = 'people' AND EXISTS (SELECT 1 FROM app.agreement_named_signers n WHERE n.agreement_id = a.id AND n.identity_uuid = $1))
+  OR EXISTS (SELECT 1 FROM app.agreement_signatures s WHERE s.agreement_id = a.id AND s.identity_uuid = $1))`;
 
 type VersionStatus = 'draft' | 'pending' | 'active' | 'superseded' | 'retired';
 
@@ -54,10 +62,11 @@ export class AgreementService {
   // ── reading ─────────────────────────────────────────────────────────────
 
   async list(m: AuthedMember, opts: { circleId?: string | null } = {}) {
-    const params: unknown[] = [];
-    let where = '';
-    if (opts.circleId === null) where = 'WHERE a.circle_id IS NULL';
-    else if (opts.circleId) { params.push(opts.circleId); where = 'WHERE a.circle_id = $1'; }
+    if (opts.circleId) await requireCircleAccess(this.#db, m, opts.circleId);
+    const params: unknown[] = [m.identityUuid, m.isOrgAdmin];
+    let where = `WHERE (${openCircleSql('a.circle_id', '$1', '$2')} OR ${SIGNER_SQL})`;
+    if (opts.circleId === null) where += ' AND a.circle_id IS NULL';
+    else if (opts.circleId) { params.push(opts.circleId); where += ' AND a.circle_id = $3'; }
     const rows = (await this.#db.query(
       `SELECT a.*, c.name AS circle_name FROM app.agreements a LEFT JOIN app.circles c ON c.id = a.circle_id ${where}
         ORDER BY (a.retired_at IS NULL) DESC, a.updated_at DESC LIMIT 200`, params,
@@ -85,7 +94,7 @@ export class AgreementService {
   }
 
   async get(m: AuthedMember, id: string) {
-    const a = await this.#row(id);
+    const a = await this.#visible(m, id);
     const versions = await this.#versions(id);
     const focus = this.#focus(versions);
     const live = await this.#liveSet(a);
@@ -253,7 +262,7 @@ export class AgreementService {
 
   /** Set up this member's signature on the version in focus; returns the ceremony to sign on the phone. */
   async requestSignature(m: AuthedMember, id: string) {
-    const a = await this.#row(id);
+    const a = await this.#visible(m, id);
     if (a.retired_at) throw new IdentityError('This agreement is retired.', 409);
     const focus = this.#focus(await this.#versions(id));
     if (!focus) throw new IdentityError('Nothing to sign yet: the agreement has not been published.', 409);
@@ -283,6 +292,7 @@ export class AgreementService {
 
   /** Withdraw my signature from the version in focus (it is revoked); I become an outstanding signer again. */
   async withdrawSignature(m: AuthedMember, id: string, body: { reason?: unknown }) {
+    await this.#visible(m, id);
     const focus = this.#focus(await this.#versions(id));
     const s = focus ? (await this.#db.query(
       'SELECT ceremony_id FROM app.agreement_signatures WHERE agreement_id = $1 AND version = $2 AND identity_uuid = $3 AND signed_at IS NOT NULL AND withdrawn_at IS NULL',
@@ -387,6 +397,15 @@ export class AgreementService {
     if (r.rowCount !== new Set(people).size) throw new IdentityError('Everyone who signs must be a member of this organization.', 404);
     await c.query('DELETE FROM app.agreement_named_signers WHERE agreement_id = $1', [id]);
     for (const x of r.rows) await c.query('INSERT INTO app.agreement_named_signers (agreement_id, identity_uuid) VALUES ($1, $2)', [id, x.identity_uuid]);
+  }
+
+  /** The agreement, if the member may open it: through its group, or as one of its signers. */
+  async #visible(m: AuthedMember, id: string) {
+    const a = await this.#row(id);
+    if (!a.circle_id || await canAccessCircle(this.#db, m, a.circle_id)) return a;
+    const named = await this.#db.query(`SELECT 1 FROM app.agreements a WHERE a.id = $2 AND ${SIGNER_SQL}`, [m.identityUuid, id]);
+    if (!named.rowCount) throw new IdentityError('You are not a member of this group.', 403);
+    return a;
   }
 
   async #row(id: string) {

@@ -7,7 +7,8 @@
  * decided by the governance rules, in the role's group (or the organization
  * for org-wide roles). Fixed regardless of rules: only the person offered a
  * role answers the offer; holders may always step down; group roles can only
- * be offered to members of that group.
+ * be offered to members of that group; a group's roles are seen by its members,
+ * organization admins and whoever holds or has been offered the role.
  *
  * Offers and acceptances are signed acts (Phase 6b): an offer is a draft until
  * the person offering signs it (intent "assign") on their phone; the person
@@ -18,6 +19,7 @@ import { randomBytes } from 'node:crypto';
 import type { Db } from '../db/sqlite.js';
 import { IdentityError } from '../identity/member-identity.js';
 import type { AuthedMember } from '../identity/member-service.js';
+import { canAccessCircle, openCircleSql, requireCircleAccess } from '../circles/circle-access.js';
 import type { GovernanceService } from '../governance/governance-service.js';
 import { signingCommunity, type SignatureService } from '../signatures/signature-service.js';
 import type { NotificationService } from '../notifications/notification-service.js';
@@ -88,9 +90,11 @@ export class RoleService {
 
   // ── roles ───────────────────────────────────────────────────────────────
 
-  async list(opts: { circleId?: string | null; includeArchived?: boolean } = {}): Promise<{ roles: RoleSummary[] }> {
-    const params: unknown[] = [Boolean(opts.includeArchived)];
-    let where = '($1 OR r.archived_at IS NULL)';
+  async list(m: AuthedMember, opts: { circleId?: string | null; includeArchived?: boolean } = {}): Promise<{ roles: RoleSummary[] }> {
+    if (opts.circleId) await requireCircleAccess(this.#db, m, opts.circleId);
+    const params: unknown[] = [Boolean(opts.includeArchived), m.identityUuid, m.isOrgAdmin];
+    let where = `($1 OR r.archived_at IS NULL) AND (${openCircleSql('r.circle_id', '$2', '$3')}
+      OR EXISTS (SELECT 1 FROM app.role_assignments x WHERE x.role_id = r.id AND x.identity_uuid = $2 AND x.status IN ('offered', 'accepted')))`;
     if (opts.circleId === null) where += ' AND r.circle_id IS NULL';
     else if (opts.circleId) { params.push(opts.circleId); where += ` AND r.circle_id = $${params.length}`; }
     const r = await this.#db.query(
@@ -101,6 +105,12 @@ export class RoleService {
   }
 
   async get(m: AuthedMember, id: string) {
+    await this.#requireVisible(m, await this.#role(id));
+    return this.#detail(m, id);
+  }
+
+  /** The role as `get` shows it, for returning after an act that may have ended the member's access to it. */
+  async #detail(m: AuthedMember, id: string) {
     const row = await this.#role(id);
     const perms = await this.#gov.permissions(m, row.circle_id);
     const assignments = await this.#db.query(
@@ -273,7 +283,7 @@ export class RoleService {
     const x = await this.#about(assignmentId);
     await this.#notify([x.offeredBy], { kind: 'role.declined', title: `${x.assigneeName} declined the role ${x.roleName}`, link: `role/${x.roleId}`, actor: x.assignee });
     if (a.ceremony_id) await this.#sig.revoke(a.ceremony_id, 'offer declined');
-    return this.get(m, a.role_id);
+    return this.#detail(m, a.role_id);
   }
 
   async end(m: AuthedMember, assignmentId: string) {
@@ -281,27 +291,30 @@ export class RoleService {
     if (!['draft', 'offered', 'accepted'].includes(a.status)) throw new IdentityError('This assignment is not active.', 409);
     const self = a.identity_uuid === m.identityUuid;
     // Holders may always step down; the person offering may withdraw their own draft or offer.
-    if (!self && !(a.offered_by === m.identityUuid && a.status !== 'accepted')) {
-      await this.#gov.require(m, 'role.assign', (await this.#role(a.role_id)).circle_id);
+    if (!self) {
+      const role = await this.#role(a.role_id);
+      if (a.offered_by !== m.identityUuid || a.status === 'accepted') await this.#gov.require(m, 'role.assign', role.circle_id);
+      else if (role.circle_id) await requireCircleAccess(this.#db, m, role.circle_id);
     }
     const next = a.status === 'accepted' ? 'ended' : 'withdrawn';
     await this.#db.query('UPDATE app.role_assignments SET status = $3, ended_at = now(), ended_by = $2 WHERE id = $1', [assignmentId, m.identityUuid, next]);
     if (a.ceremony_id) await this.#sig.revoke(a.ceremony_id, a.status !== 'accepted' ? 'offer withdrawn' : self ? 'stepped down' : 'role ended');
-    return this.get(m, a.role_id);
+    return this.#detail(m, a.role_id);
   }
 
   // ── interest ────────────────────────────────────────────────────────────
 
   async expressInterest(m: AuthedMember, roleId: string, body: { message?: unknown }) {
     const row = await this.#role(roleId);
+    if (row.circle_id) await requireCircleAccess(this.#db, m, row.circle_id);
     if (row.archived_at) throw new IdentityError('This role is archived.', 409);
     const open = await this.#db.query("SELECT 1 FROM app.role_interests WHERE role_id = $1 AND identity_uuid = $2 AND status = 'open'", [roleId, m.identityUuid]);
     if (open.rowCount) throw new IdentityError('You have already expressed interest in this role.', 409);
     await this.#db.query('INSERT INTO app.role_interests (id, role_id, identity_uuid, message) VALUES ($1, $2, $3, $4)',
       [newId(), roleId, m.identityUuid, text(body.message, 'message', 2000)]);
-    // Those who assign roles here (by default: the group's admins and organization admins).
+    // Those who assign roles here by default: the group's admins, or organization admins for an organization-wide role.
     const managers = (await this.#db.query(
-      `SELECT identity_uuid FROM app.members WHERE is_org_admin
+      `SELECT identity_uuid FROM app.members WHERE is_org_admin AND $1 IS NULL
         UNION SELECT identity_uuid FROM app.circle_members WHERE circle_id = $1 AND is_admin`, [row.circle_id],
     )).rows.map((r) => r.identity_uuid as string);
     await this.#notify(managers, { kind: 'role.interest', title: `${m.displayName} is interested in the role ${row.name}`, link: `role/${roleId}`, actor: m.identityUuid });
@@ -312,6 +325,7 @@ export class RoleService {
     const r = await this.#db.query('SELECT * FROM app.role_interests WHERE id = $1', [interestId]);
     if (!r.rowCount) throw new IdentityError('No such request.', 404);
     const i = r.rows[0];
+    await this.#requireVisible(m, await this.#role(i.role_id));
     if (i.status !== 'open') throw new IdentityError('This request is already closed.', 409);
     if (action === 'withdraw' && i.identity_uuid !== m.identityUuid) throw new IdentityError('Only the person who asked can withdraw.', 403);
     if (action === 'decline') await this.#gov.require(m, 'role.assign', (await this.#role(i.role_id)).circle_id);
@@ -388,6 +402,15 @@ export class RoleService {
       holders: holders.rows.map((h) => ({ did: h.did, displayName: h.display_name, since: h.responded_at })),
       archived: Boolean(row.archived_at),
     };
+  }
+
+  /** Through the role's group, or by holding or having been offered the role. */
+  async #requireVisible(m: AuthedMember, role: Record<string, any>) {
+    if (!role.circle_id || await canAccessCircle(this.#db, m, role.circle_id)) return;
+    const named = await this.#db.query(
+      "SELECT 1 FROM app.role_assignments WHERE role_id = $1 AND identity_uuid = $2 AND status IN ('offered', 'accepted')", [role.id, m.identityUuid],
+    );
+    if (!named.rowCount) throw new IdentityError('You are not a member of this group.', 403);
   }
 
   async #role(id: string) {

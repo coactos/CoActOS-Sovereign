@@ -3,7 +3,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { InstanceClient } from '@coactos/client-core';
 import { deviceWithVta } from '../scripts/device-sim.ts';
-import { startInstance, type RunningInstance } from './helpers.ts';
+import { letMembersCreateGroups, startInstance, type RunningInstance } from './helpers.ts';
 
 let inst: RunningInstance;
 type Dev = Awaited<ReturnType<typeof deviceWithVta>>;
@@ -33,6 +33,7 @@ before(async () => {
   alan = await deviceWithVta('Alan');
   await grace.client.useLink(inv.joinUrl, 'Grace');
   await alan.client.useLink(inv.joinUrl, 'Alan');
+  await letMembersCreateGroups(inst, await tok(ada));
   teamId = (await api().createCircle(await tok(grace), { name: 'Garden', kind: 'team' })).circle.id;
   await api().addCircleMember(await tok(grace), teamId, alan.did);
 });

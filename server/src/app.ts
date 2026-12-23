@@ -46,6 +46,7 @@ import { DecisionAssistant } from './ai/decision-assistant.js';
 import { ConversationService } from './ai/conversations.js';
 import { RelationshipService } from './relationships/relationship-service.js';
 import { PersonalSpaceService } from './personal/personal-space-service.js';
+import { MemberSkillService } from './personal/member-skill-service.js';
 import { ProfileMirrorService } from './personal/profile-mirror-service.js';
 import { AuditLog } from './audit/audit-log.js';
 import { IdentityError, storedLog } from './identity/member-identity.js';
@@ -172,6 +173,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const conversations = new ConversationService({ db: deps.db, ai, governance, purpose });
   const relationships = new RelationshipService({ db: deps.db, trust: deps.trust.ds, notifications, domain: deps.domain, publicUrl: deps.publicUrl });
   const personalAssets = new PersonalSpaceService({ db: deps.db });
+  const memberSkills = new MemberSkillService({ db: deps.db });
   const profileMirror = new ProfileMirrorService({ db: deps.db });
   const audit = new AuditLog({ db: deps.db });
   // A community's rules live on the stack (catalog + bindings); this reads and sets them.
@@ -476,8 +478,10 @@ document.addEventListener('click', function (e) {
     skills.list(req.member!, req.params.id));
   app.post<Id & { Body: Record<string, unknown> }>(`${API}/circles/:id/skills`, { preHandler: requireMember }, async (req) =>
     skills.create(req.member!, req.params.id, req.body ?? {}));
-  app.put<{ Params: { id: string; skillId: string; memberUuid: string } } & { Body: { mastery?: string } }>(`${API}/circles/:id/skills/:skillId/members/:memberUuid`, { preHandler: requireMember }, async (req) =>
-    skills.setMastery(req.member!, req.params.id, req.params.skillId, req.params.memberUuid, req.body ?? {}));
+  // Older apps set a level inside a Space here; it is now the person's own (PUT /me/skills).
+  app.put(`${API}/circles/:id/skills/:skillId/members/:memberUuid`, { preHandler: requireMember }, async () => {
+    throw new IdentityError('Skills are now yours: record them in your Personal Space on your phone. Update the app if you do not see them there.', 410);
+  });
   app.get<Id>(`${API}/circles/:id/assets`, { preHandler: requireMember }, async (req) =>
     assets.list(req.member!, req.params.id));
   app.post<Id & { Body: Record<string, unknown> }>(`${API}/circles/:id/assets`, { preHandler: requireMember }, async (req) =>
@@ -575,18 +579,17 @@ document.addEventListener('click', function (e) {
   // The rule DEFINITIONS come from the stack's catalog; a binding here applies one
   // to this community, with its params. Read is through the stack's own resolver.
   app.get<{ Querystring: { did?: string } }>(`${API}/community-policy`, { preHandler: requireMember }, async (req) =>
-    policy.view(String(req.query.did ?? '')));
+    policy.viewFor(req.member!, String(req.query.did ?? '')));
   app.post<{ Body: Record<string, unknown> }>(`${API}/community-policy/bindings`, { preHandler: requireMember }, async (req) =>
     policy.setBinding(req.member!, String(req.body?.did ?? ''), {
       ruleType: String(req.body?.ruleType ?? ''),
       enabled: req.body?.enabled !== false,
       params: (req.body?.params ?? null) as Record<string, unknown> | null,
-      circleId: req.body?.circleId ? String(req.body.circleId) : null,
     }));
 
   // ── roles ───────────────────────────────────────────────────────────────
   app.get<{ Querystring: { circleId?: string; archived?: string } }>(`${API}/roles`, { preHandler: requireMember }, async (req) =>
-    roles.list({ circleId: req.query.circleId === 'org' ? null : req.query.circleId, includeArchived: req.query.archived === '1' }));
+    roles.list(req.member!, { circleId: req.query.circleId === 'org' ? null : req.query.circleId, includeArchived: req.query.archived === '1' }));
   app.post<{ Body: Record<string, unknown> }>(`${API}/roles`, { preHandler: requireMember }, async (req) => roles.create(req.member!, req.body ?? {}));
   app.get(`${API}/me/roles`, { preHandler: requireMember }, async (req) => roles.mine(req.member!));
   app.get<Id>(`${API}/roles/:id`, { preHandler: requireMember }, async (req) => roles.get(req.member!, req.params.id));
@@ -609,11 +612,11 @@ document.addEventListener('click', function (e) {
   const scopeOf = (q: Scope['Querystring']) => (q.org ? null : q.circleId || undefined);
   type Body = { Body: Record<string, unknown> };
   const auth = { preHandler: requireMember };
-  app.get<Scope>(`${API}/decisions`, auth, async (req) => decisions.list({ circleId: scopeOf(req.query), status: req.query.status }));
+  app.get<Scope>(`${API}/decisions`, auth, async (req) => decisions.list(req.member!, { circleId: scopeOf(req.query), status: req.query.status }));
   app.post<Body>(`${API}/decisions`, auth, async (req) => decisions.create(req.member!, req.body ?? {}));
   app.get<Id>(`${API}/decisions/:id`, auth, async (req) => decisions.get(req.member!, req.params.id));
   app.post<Id>(`${API}/decisions/:id/withdraw-record`, auth, async (req) => decisions.withdrawRecord(req.member!, req.params.id));
-  app.get<Id>(`${API}/decisions/:id/records`, auth, async (req) => decisions.records(req.params.id));
+  app.get<Id>(`${API}/decisions/:id/records`, auth, async (req) => decisions.records(req.member!, req.params.id));
   app.post<Id>(`${API}/decisions/:id/start`, auth, async (req) => decisions.start(req.member!, req.params.id));
   app.post<Id>(`${API}/decisions/:id/pause`, auth, async (req) => decisions.setPaused(req.member!, req.params.id, true));
   app.post<Id>(`${API}/decisions/:id/resume`, auth, async (req) => decisions.setPaused(req.member!, req.params.id, false));
@@ -744,6 +747,9 @@ document.addEventListener('click', function (e) {
   app.get(`${API}/me/assets`, { preHandler: requireMember }, async (req) => personalAssets.list(req.member!));
   app.put<{ Body: { assets?: unknown } }>(`${API}/me/assets`, { preHandler: requireMember }, async (req) => personalAssets.replace(req.member!, req.body ?? {}));
   app.post<{ Body: Record<string, unknown> }>(`${API}/me/assets`, { preHandler: requireMember }, async (req) => personalAssets.addAsset(req.member!, req.body ?? {}));
+  // Your own skills: the phone sends the set this organization may see; everyone else meets them on a Space's Skills page.
+  app.get(`${API}/me/skills`, { preHandler: requireMember }, async (req) => memberSkills.mine(req.member!));
+  app.put<{ Body: { revision?: unknown; skills?: unknown } }>(`${API}/me/skills`, { preHandler: requireMember }, async (req) => memberSkills.replace(req.member!, req.body ?? {}));
   app.get(`${API}/me/profile`, { preHandler: requireMember }, async (req) => profileMirror.list(req.member!));
   app.put<{ Body: { profiles?: unknown; names?: unknown } }>(`${API}/me/profile`, { preHandler: requireMember }, async (req) => profileMirror.replace(req.member!, req.body ?? {}));
 

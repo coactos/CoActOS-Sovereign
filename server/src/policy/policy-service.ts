@@ -22,6 +22,7 @@ import type { Db } from '../db/sqlite.js';
 import type { TrustDb } from '../trust/trust-db.js';
 import { IdentityError } from '../identity/member-identity.js';
 import type { AuthedMember } from '../identity/member-service.js';
+import { requireCircleAccess } from '../circles/circle-access.js';
 import type { GovernanceService } from '../governance/governance-service.js';
 
 export interface PolicyBindingView {
@@ -52,8 +53,6 @@ export interface SetPolicyBindingInput {
   ruleType: string;
   enabled?: boolean;
   params?: Record<string, unknown> | null;
-  /** Scope the permission check at (a Space/circle), or null for the organization. */
-  circleId?: string | null;
 }
 
 function parseParams(json: string | null): Record<string, unknown> | null {
@@ -81,6 +80,19 @@ export class PolicyService {
     const identity = await identitiesRepo.findByRealDid(this.#trust.ds, did.trim());
     if (!identity) throw new IdentityError('No such community on this instance.', 404);
     return identity;
+  }
+
+  /** The Space whose community this is, or null for the organization's own. */
+  async #circleOf(community: { uuid: string }): Promise<string | null> {
+    const r = await this.#db.query('SELECT id FROM app.circles WHERE vtc_identity_uuid = $1', [community.uuid]);
+    return r.rows[0]?.id ?? null;
+  }
+
+  /** What `view` shows, for a member: a Space's rules are for its members, the organization's for everyone. */
+  async viewFor(m: AuthedMember, did: string): Promise<CommunityPolicyView> {
+    const circleId = await this.#circleOf(await this.#community(did));
+    if (circleId) await requireCircleAccess(this.#db, m, circleId);
+    return this.view(did);
   }
 
   /** A Space's rules as the stack resolves them, plus what this node has recorded. */
@@ -127,14 +139,15 @@ export class PolicyService {
     const community = await this.#community(did);
     const ruleType = String(input.ruleType ?? '').trim();
     if (!ruleType) throw new IdentityError('A rule type is required.');
-    const circleId = input.circleId ?? null;
+    // Asked of the community being changed, never of a group the caller names.
+    const circleId = await this.#circleOf(community);
     await this.#gov.require(m, 'rules.edit', circleId);
 
     // A claim-type binding is suffixed `#<claimType>` so the UNIQUE(community,
     // rule_type) key can hold one row per type; the catalog lookup uses the base type.
     const base = ruleType.split('#')[0];
-    const known = await this.#trust.ds.get<{ type: string }>(
-      "SELECT type FROM trust_task_templates WHERE family = 'rule' AND type = ?", base,
+    const known = await this.#trust.ds.get<{ type: string; template: string | null }>(
+      "SELECT type, template FROM trust_task_templates WHERE family = 'rule' AND type = ?", base,
     );
     if (!known) {
       throw new IdentityError(
@@ -143,6 +156,17 @@ export class PolicyService {
         + 'Add the rule to the catalog first (docs/plan.md §14).',
         409,
       );
+    }
+
+    if (circleId) {
+      // Every bound rule's params land in one set of facts, so any rule carrying
+      // `min_approvals` moves the bar for petitions, not only the join rules.
+      const before = await this.#trust.ds.get<{ params: string | null }>(
+        'SELECT params FROM community_policy_bindings WHERE community_identity_uuid = ? AND rule_type = ?', community.uuid, ruleType,
+      );
+      const rule = parseParams(known.template) as { when?: { action?: string }; params?: Record<string, unknown> } | null;
+      const setsBar = [rule?.params, input.params, parseParams(before?.params ?? null)].some((p) => p && 'min_approvals' in p);
+      if (rule?.when?.action === 'request_membership' || setsBar) await this.#gov.requireMayChangeEntry(m, circleId);
     }
 
     const enabled = input.enabled !== false;

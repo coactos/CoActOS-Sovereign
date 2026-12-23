@@ -155,6 +155,46 @@ test('long polling wakes a waiting device when a message arrives', async () => {
   assert.ok(Date.now() - t0 < 5000, 'woke up early instead of waiting out the timeout');
 });
 
+test('people in a private conversation may vote there; nobody else sees it, and organization votes stay for admins', async () => {
+  // Grace is an organization admin, and not in these conversations.
+  const vera = await deviceWithVta('Vera');
+  await vera.client.useLink(joinUrl, 'Vera');
+  const g = await tok(vera); const a = await tok(alan); const admin = await tok(grace);
+  const direct = await api().startConversation(g, { kind: 'direct', did: alan.did });
+  const { vote } = await api().createVote(g, { conversationId: direct.id, title: 'Tea at four?', voteType: 'yes_no' });
+  assert.deepEqual((await api().vote(a, vote.id)).voters.map((x) => x.displayName).sort(), ['Alan', 'Vera']);
+  for (const t of [g, a]) {
+    assert.ok((await api().votes(t)).votes.some((v) => v.id === vote.id));
+    assert.ok((await api().votes(t, { circleId: null })).votes.some((v) => v.id === vote.id));
+  }
+  // Not for the organization, including its admins.
+  assert.ok(!(await api().votes(admin)).votes.some((v) => v.id === vote.id));
+  assert.ok(!(await api().votes(admin, { circleId: null })).votes.some((v) => v.id === vote.id));
+  for (const act of [() => api().vote(admin, vote.id), () => api().castVote(admin, vote.id, 'yes'), () => api().closeVote(admin, vote.id)]) {
+    await assert.rejects(act(), (e) => status(e) === 404);
+  }
+  await assert.rejects(api().createVote(g, { title: 'For everyone', voteType: 'yes_no' }), (e) => status(e) === 403, 'an organization vote still needs the rule');
+  // Someone who left can no longer start one.
+  const adhoc = await api().startConversation(g, { kind: 'adhoc', title: 'Lunch', dids: [alan.did] });
+  await api().changeConversationMembers(a, adhoc.id, { leave: true });
+  await assert.rejects(api().createVote(a, { conversationId: adhoc.id, title: 'x', voteType: 'yes_no' }), (e) => status(e) === 403);
+  assert.deepEqual((await api().createVote(g, { conversationId: adhoc.id, title: 'y', voteType: 'yes_no' })).voters.map((x) => x.displayName), ['Vera']);
+});
+
+test('a vote in a Space’s own conversation follows the Space’s rules', async () => {
+  const g = await tok(grace); const a = await tok(alan);
+  const space = (await api().createCircle(g, { name: 'Bakery', kind: 'team' })).circle.id;
+  await api().addCircleMember(g, space, alan.did);
+  const conv = (await api().conversations(a)).conversations.find((c) => c.circleId === space)!;
+  assert.equal((await api().createVote(a, { conversationId: conv.id, title: 'Rye?', voteType: 'yes_no' })).vote.circleId, space);
+  await api().setRule(g, space, 'vote.start', { actor_is_group_admin: true });
+  await assert.rejects(api().createVote(a, { conversationId: conv.id, title: 'x', voteType: 'yes_no' }), (e) => status(e) === 403);
+  // Out of the Space, out of its conversation.
+  await api().setRule(g, space, 'vote.start', null);
+  await api().removeCircleMember(g, space, alan.did);
+  await assert.rejects(api().createVote(a, { conversationId: conv.id, title: 'x', voteType: 'yes_no' }), (e) => status(e) === 403);
+});
+
 test('a vote started in a conversation is a shared record; the message only points to it', async () => {
   const { id } = await api().startConversation(await tok(grace), { kind: 'adhoc', title: 'Picnic', dids: [alan.did] });
   const v = await api().createVote(await tok(grace), { conversationId: id, title: 'Saturday?', voteType: 'yes_no' });

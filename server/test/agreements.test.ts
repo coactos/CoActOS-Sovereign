@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { InstanceClient } from '@coactos/client-core';
 import { artifactDigest, verifySignatureCredential, verifyVtaLog } from '@coactos/vta-core';
 import { deviceWithVta } from '../scripts/device-sim.ts';
-import { startInstance, type RunningInstance } from './helpers.ts';
+import { letMembersCreateGroups, startInstance, type RunningInstance } from './helpers.ts';
 import * as credentialsRepo from '@p2p-trust-stack/core/db/repositories/credentials-repo.js';
 
 let inst: RunningInstance;
@@ -32,6 +32,7 @@ before(async () => {
   alan = await deviceWithVta('Alan');
   await grace.client.useLink(joinUrl, 'Grace');
   await alan.client.useLink(joinUrl, 'Alan');
+  await letMembersCreateGroups(inst, await tok(ada));
   kitchen = (await api().createCircle(await tok(grace), { name: 'Kitchen', kind: 'team' })).circle.id;
   await api().addCircleMember(await tok(grace), kitchen, alan.did);
 });

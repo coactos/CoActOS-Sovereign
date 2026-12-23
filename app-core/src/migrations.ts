@@ -8,7 +8,7 @@
  * The SQL is stored inline (not read from disk) because the agent bundles it and
  * the device has no filesystem access to migration files at runtime.
  */
-export const APP_SCHEMA_VERSION = 5;
+export const APP_SCHEMA_VERSION = 6;
 
 export const APP_MIGRATIONS: ReadonlyArray<{ filename: string; sql: string }> = [
   {
@@ -211,6 +211,54 @@ CREATE TABLE IF NOT EXISTS space_mirror_member (
   PRIMARY KEY (space_did, member_did)
 );
 CREATE INDEX IF NOT EXISTS idx_space_mirror_member_space ON space_mirror_member(space_did);
+`,
+  },
+  {
+    filename: '0006_skills.sql',
+    sql: `
+-- The person's own skills. This is the original; each organization they joined gets a
+-- copy of the ones it may see. name_key is the name ignoring case and spacing.
+CREATE TABLE skill (
+  uuid         TEXT PRIMARY KEY,
+  name         TEXT NOT NULL,
+  name_key     TEXT NOT NULL UNIQUE,
+  description  TEXT NOT NULL DEFAULT '',
+  category     TEXT NOT NULL DEFAULT '',
+  mastery      TEXT NOT NULL CHECK (mastery IN ('learning','beginner','mid','expert')),
+  created_at   INTEGER NOT NULL,
+  updated_at   INTEGER NOT NULL
+);
+
+-- Skills are visible to every organization unless there is a row here. org is the
+-- organization's instance URL.
+CREATE TABLE skill_hidden (
+  skill_uuid  TEXT NOT NULL REFERENCES skill(uuid) ON DELETE CASCADE,
+  org         TEXT NOT NULL,
+  PRIMARY KEY (skill_uuid, org)
+);
+
+-- Grows with every change to a skill or to who may see it (milliseconds since 1970, or
+-- one more than before). An organization is up to date when it has this revision.
+CREATE TABLE skill_state (
+  id        INTEGER PRIMARY KEY CHECK (id = 1),
+  revision  INTEGER NOT NULL
+);
+INSERT INTO skill_state (id, revision) VALUES (1, 0);
+
+CREATE TABLE skill_sync (
+  org        TEXT PRIMARY KEY,
+  revision   INTEGER NOT NULL DEFAULT 0,  -- the last one this organization accepted
+  synced_at  INTEGER,
+  error      TEXT                         -- why the last attempt failed, if it did
+);
+
+-- Levels an organization had recorded for the person, once they have decided whether to
+-- take them over, so that they are not asked again.
+CREATE TABLE skill_offer_decided (
+  org       TEXT NOT NULL,
+  name_key  TEXT NOT NULL,
+  PRIMARY KEY (org, name_key)
+);
 `,
   },
 ];

@@ -8,7 +8,7 @@ import { resolveDidPeer4 } from '@p2p-trust-stack/core/did/resolve.js';
 import { extractEd25519PublicKey } from '@p2p-trust-stack/core/relationship/key-extract.js';
 import * as identitiesRepo from '@p2p-trust-stack/core/db/repositories/identities-repo.js';
 import { deviceWithVta } from '../scripts/device-sim.ts';
-import { startInstance, type RunningInstance } from './helpers.ts';
+import { letMembersCreateGroups, startInstance, type RunningInstance } from './helpers.ts';
 
 let inst: RunningInstance;
 type Dev = Awaited<ReturnType<typeof deviceWithVta>>;
@@ -29,16 +29,17 @@ before(async () => {
   alan = await deviceWithVta('Alan');
   await grace.client.useLink(inv.joinUrl, 'Grace');
   await alan.client.useLink(inv.joinUrl, 'Alan');
+  await letMembersCreateGroups(inst, await tok(ada));
 });
 after(async () => { await inst.close(); });
 
-test('any member can create an informal team; its creator is its admin', async () => {
+test('a member the rules allow can create an informal team; its creator is its admin', async () => {
   const d = await api().createCircle(await tok(grace), { name: 'Garden crew', kind: 'team', teamType: 'functional', description: 'Weekend garden' });
   assert.equal(d.circle.formality, 'informal');
   assert.equal(d.circle.vtcDid, null);
   assert.deepEqual(d.members.map((m) => [m.displayName, m.isAdmin]), [['Grace', true]]);
   assert.equal(d.history[0].kind, 'created');
-  assert.ok((await api().circles(await tok(alan))).circles.some((c) => c.name === 'Garden crew'), 'visible to all members');
+  assert.ok((await api().circles(await tok(alan))).circles.some((c) => c.name === 'Garden crew'), 'listed for everyone in the organization');
 });
 
 test('circle admins manage members; members can leave; a group keeps at least one admin', async () => {

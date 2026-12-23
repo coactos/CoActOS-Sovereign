@@ -3,7 +3,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { InstanceClient } from '@coactos/client-core';
 import { deviceWithVta } from '../scripts/device-sim.ts';
-import { startInstance, type RunningInstance } from './helpers.ts';
+import { letMembersCreateGroups, startInstance, type RunningInstance } from './helpers.ts';
 import type { PushMessage } from '../src/push/push.ts';
 
 let inst: RunningInstance;
@@ -35,6 +35,7 @@ before(async () => {
   alan = await deviceWithVta('Alan');
   await grace.client.useLink(joinUrl, 'Grace');
   await alan.client.useLink(joinUrl, 'Alan');
+  await letMembersCreateGroups(inst, await tok(ada));
   kitchen = (await api().createCircle(await tok(grace), { name: 'Kitchen', kind: 'team' })).circle.id;
   for (const d of [ada, grace, alan]) await inbox(d);
 });
@@ -65,7 +66,7 @@ test('roles: offered, accepted, declined, interest', async () => {
   const { role: r3 } = await api().createRole(await tok(grace), { circleId: kitchen, name: 'Forager' });
   await api().expressRoleInterest(await tok(alan), r3.id, 'I know the woods');
   assert.deepEqual(await inbox(grace), ['role.interest: Alan is interested in the role Forager'], 'group admin');
-  assert.deepEqual(await inbox(ada), ['role.interest: Alan is interested in the role Forager'], 'org admin');
+  assert.deepEqual(await inbox(ada), [], 'not organization admins: the role is the group’s own');
 });
 
 test('agreements: to sign on publishing, in force when ratified, and newcomers are asked', async () => {

@@ -23,6 +23,8 @@ import {
 import type { Db, DbClient } from '../db/sqlite.js';
 import { IdentityError } from '../identity/member-identity.js';
 import type { AuthedMember } from '../identity/member-service.js';
+import { requireCircleAccess } from '../circles/circle-access.js';
+import { visibleTensionSql } from '../decisions/tension-visibility.js';
 import type { GovernanceService } from '../governance/governance-service.js';
 import type { NotificationService } from '../notifications/notification-service.js';
 import type { DecisionService } from '../decisions/decision-service.js';
@@ -147,6 +149,7 @@ export class MeetingService {
 
   /** Upcoming (or past) occurrences of the meetings this member can see. */
   async occurrences(m: AuthedMember, opts: { circleId?: string | null; from?: Date; to?: Date } = {}) {
+    if (opts.circleId) await requireCircleAccess(this.#db, m, opts.circleId);
     const from = opts.from ?? new Date(Date.now() - DAY);
     const to = opts.to ?? new Date(Date.now() + 60 * DAY);
     const rows = (await this.#db.query(
@@ -269,7 +272,7 @@ export class MeetingService {
     return this.session(m, sessionId);
   }
 
-  async addAgendaItem(m: AuthedMember, sessionId: string, body: { kind?: unknown; title?: unknown; description?: unknown; minutes?: unknown; tensionId?: unknown }) {
+  async addAgendaItem(m: AuthedMember, sessionId: string, body: { kind?: unknown; title?: unknown; description?: unknown; minutes?: unknown; tensionId?: unknown }, opts: { groupTension?: boolean } = {}) {
     const s = await this.#sessionRow(sessionId);
     await this.#visible(m, s.meeting_id);
     if (s.status === 'completed' || s.status === 'cancelled') throw new IdentityError('This meeting is over.', 409);
@@ -278,7 +281,10 @@ export class MeetingService {
     let tensionId: string | null = null;
     let title = typeof body.title === 'string' ? body.title.trim() : '';
     if (typeof body.tensionId === 'string' && body.tensionId) {
-      const t = (await this.#db.query('SELECT id, title FROM app.tensions WHERE id = $1', [body.tensionId])).rows[0];
+      const t = (opts.groupTension
+        ? await this.#db.query('SELECT id, title FROM app.tensions WHERE id = $1', [body.tensionId])
+        : await this.#db.query(`SELECT t.id, t.title FROM app.tensions t WHERE t.id = $2 AND ${visibleTensionSql('t', '$1')}`, [m.identityUuid, body.tensionId])
+      ).rows[0];
       if (!t) throw new IdentityError('No such tension.', 404);
       tensionId = t.id;
       title ||= t.title;
@@ -298,13 +304,14 @@ export class MeetingService {
   async agendaFromTensions(m: AuthedMember, sessionId: string) {
     const s = await this.#sessionRow(sessionId);
     const mt = await this.#runner(m, s.meeting_id);
+    if (mt.circle_id) await requireCircleAccess(this.#db, m, mt.circle_id);
     const open = (await this.#db.query(
       `SELECT t.id, t.title, t.description FROM app.tensions t
         WHERE t.status = 'open' AND t.visibility = 'group' AND t.circle_id IS NOT DISTINCT FROM $1
           AND NOT EXISTS (SELECT 1 FROM app.meeting_agenda_items a WHERE a.session_id = $2 AND a.tension_id = t.id)
         ORDER BY t.created_at`, [mt.circle_id, sessionId],
     )).rows;
-    for (const t of open) await this.addAgendaItem(m, sessionId, { kind: 'tension', tensionId: t.id, description: t.description });
+    for (const t of open) await this.addAgendaItem(m, sessionId, { kind: 'tension', tensionId: t.id, description: t.description }, { groupTension: true });
     return this.session(m, sessionId);
   }
 
@@ -348,7 +355,7 @@ export class MeetingService {
       circleId: mt.circle_id, title: body.title ?? a.title, proposal: body.proposal ?? (a.description || a.title),
       decisionType: body.decisionType ?? 'consent', mode: 'realtime', participants: people, facilitator: undefined,
       tensionId: a.tension_id ?? undefined,
-    });
+    }, { tensionShared: true });
     await this.#decisions.start(m, d.decision.id);
     await this.#db.query("UPDATE app.meeting_agenda_items SET decision_id = $2, status = 'in_progress' WHERE id = $1", [itemId, d.decision.id]);
     return { decisionId: d.decision.id, ...(await this.session(m, a.session_id)) };

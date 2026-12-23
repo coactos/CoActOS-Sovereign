@@ -158,6 +158,9 @@ export default function Role() {
         </>
       ) : null}
 
+      {me?.isOrgAdmin && role.circleId && !can.assign && !can.define && !role.archived ? (
+        <Body muted style={{ marginTop: 12 }}>This role belongs to {role.circleName}. Its own admins offer, change and end its roles; being an organization admin isn’t enough.</Body>
+      ) : null}
       {can.define && !role.archived ? (
         <Button label="Archive this role" kind="link" onPress={() => void act((s, tok) => s.api.archiveRole(tok, id))} />
       ) : null}

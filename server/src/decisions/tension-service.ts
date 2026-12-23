@@ -10,6 +10,8 @@ import { randomBytes } from 'node:crypto';
 import type { Db } from '../db/sqlite.js';
 import { IdentityError } from '../identity/member-identity.js';
 import type { AuthedMember } from '../identity/member-service.js';
+import { requireCircleAccess } from '../circles/circle-access.js';
+import { visibleTensionSql } from './tension-visibility.js';
 import type { GovernanceService } from '../governance/governance-service.js';
 import type { DecisionService } from './decision-service.js';
 import type { NotificationService } from '../notifications/notification-service.js';
@@ -62,8 +64,9 @@ export class TensionService {
   }
 
   async list(m: AuthedMember, opts: { circleId?: string | null; includeClosed?: boolean } = {}) {
+    if (opts.circleId) await requireCircleAccess(this.#db, m, opts.circleId);
     const params: unknown[] = [m.identityUuid];
-    const where = [this.#visibleSql()];
+    const where = [visibleTensionSql('t', '$1')];
     if (opts.circleId === null) where.push('t.circle_id IS NULL');
     else if (opts.circleId) { params.push(opts.circleId); where.push(`t.circle_id = $${params.length}`); }
     if (!opts.includeClosed) where.push("t.status IN ('open', 'processing')");
@@ -81,7 +84,7 @@ export class TensionService {
       `SELECT t.*, c.name AS circle_name, r.display_name AS raised_by_name, a.display_name AS about_name
          FROM app.tensions t JOIN app.members r ON r.identity_uuid = t.raised_by
          LEFT JOIN app.members a ON a.identity_uuid = t.about LEFT JOIN app.circles c ON c.id = t.circle_id
-        WHERE t.id = $2 AND ${this.#visibleSql()}`, [m.identityUuid, id],
+        WHERE t.id = $2 AND ${visibleTensionSql('t', '$1')}`, [m.identityUuid, id],
     );
     if (!r.rowCount) throw new IdentityError('No such tension.', 404);
     const t = r.rows[0];
@@ -135,12 +138,6 @@ export class TensionService {
   }
 
   // ── helpers ─────────────────────────────────────────────────────────────
-
-  /** SQL condition: tension t is visible to member $1. */
-  #visibleSql() {
-    return `(t.raised_by = $1 OR t.about = $1 OR (t.visibility = 'group' AND (t.circle_id IS NULL
-              OR EXISTS (SELECT 1 FROM app.circle_members cm WHERE cm.circle_id = t.circle_id AND cm.identity_uuid = $1))))`;
-  }
 
   #summary(t: Record<string, any>) {
     return {

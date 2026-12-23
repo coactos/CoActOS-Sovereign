@@ -86,14 +86,16 @@ export default function SpaceScreen() {
           const token = await c.accessToken(org);
           const detail = await c.client(org).circle(token, circle);
           setCircleDetail(detail);
-          if (detail.circle.vtcDid) setPolicy(await c.client(org).communityPolicy(token, detail.circle.vtcDid));
+          setPolicy(null);
+          // Its rules and modules are for its members; its listing and petitions below are not.
+          if (detail.circle.canAccess && detail.circle.vtcDid) setPolicy(await c.client(org).communityPolicy(token, detail.circle.vtcDid));
           // The directory half: the listing anyone can read, and the petitions I may act on.
           const api = c.client(org);
           setListing(await api.spaceListing(circle).catch(() => null));
           const view = await api.spacePetitions(token, circle);
           setAccess({ member: view.youAreAMember, admin: view.youAreAnAdmin });
           setOpen(view.petitions.filter((p) => p.status === 'pending'));
-          try {
+          if (detail.circle.canAccess) try {
             const mods = await api.spaceModules(token, circle);
             setModules(new Set(mods.modules.filter((m) => m.enabled).map((m) => m.module)));
           } catch { setModules(null); }
@@ -235,7 +237,9 @@ export default function SpaceScreen() {
       </Card>
 
       <SectionTitle>Workspace</SectionTitle>
-      {base ? (
+      {circleDetail && !circleDetail.circle.canAccess ? (
+        <Body muted>You are not a member of this Space, so its workspace is not shown here. If it takes petitions, you can ask to join below.</Body>
+      ) : base ? (
         <>
           <Body muted>
             Everything a Space does lives here, on {host}. The sections a Space owns open on the Space's own scope.

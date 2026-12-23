@@ -37,7 +37,8 @@ export default function Finances() {
       s.api.finances(tok, circleId ? { circleId } : {}),
       s.api.financeTransactions(tok, circleId ? { circleId } : {}),
       s.api.financeBudgets(tok, circleId ? { circleId } : {}),
-      s.api.financeBalances(tok),
+      // Balances are the organization's, so its own rule applies to them, not the Space's.
+      circleId ? { balances: [] } : s.api.financeBalances(tok),
     ]);
     return { dash, tx: tx.transactions, budgets: budgets.budgets, balances: balances.balances };
   }, [circleId]);

@@ -70,11 +70,11 @@ export const GOVERNED_ACTIONS: readonly ActionInfo[] = [
   { action: 'org.invite', label: 'Invite people', description: 'Create invitations to join the organization.', orgOnly: true, inGroup: false },
   { action: 'group.create', label: 'Start a team or project', description: 'Create a new group (inside a group: a group within it).', orgOnly: false, inGroup: true },
   { action: 'group.edit', label: 'Edit or archive a group', description: 'Change a group’s name, purpose, status and dates, or archive it.', orgOnly: false, inGroup: true },
-  { action: 'group.members', label: 'Add and remove members', description: 'Add people to a group or remove them. Anyone may leave on their own.', orgOnly: false, inGroup: true },
-  { action: 'group.admins', label: 'Choose group admins', description: 'Make members admins of a group, or stop them being admins.', orgOnly: false, inGroup: true },
+  { action: 'group.members', label: 'Add and remove members', description: 'Add people to a Space, team or project, or remove them. Only people already in it can, organization admins included. Anyone may leave on their own.', orgOnly: false, inGroup: true },
+  { action: 'group.admins', label: 'Choose admins', description: 'Make members admins of a Space, team or project, or stop them being admins. Only people already in it can, organization admins included.', orgOnly: false, inGroup: true },
   { action: 'group.formalize', label: 'Make a group formal', description: 'Turn a group into its own verified community. Signed on the phone.', orgOnly: true, inGroup: true },
-  { action: 'role.define', label: 'Define roles', description: 'Create, edit and archive roles.', orgOnly: false, inGroup: true },
-  { action: 'role.assign', label: 'Assign roles', description: 'Offer roles to people, end others’ roles, and answer requests for a role.', orgOnly: false, inGroup: true },
+  { action: 'role.define', label: 'Define roles', description: 'Create, edit and archive roles. In a Space, team or project, only people in it can, organization admins included.', orgOnly: false, inGroup: true },
+  { action: 'role.assign', label: 'Assign roles', description: 'Offer roles to people, end others’ roles, and answer requests for a role. In a Space, team or project, only people in it can, organization admins included.', orgOnly: false, inGroup: true },
   { action: 'decision.start', label: 'Start a decision', description: 'Propose something and open a decision process (consent, advice, …).', orgOnly: false, inGroup: true },
   { action: 'vote.start', label: 'Start a quick vote', description: 'Open a quick vote (yes/no, choice, ranking).', orgOnly: false, inGroup: true },
   { action: 'tension.raise', label: 'Raise a tension', description: 'Name a gap between how things are and how they could be.', orgOnly: false, inGroup: true },
@@ -94,37 +94,46 @@ export const ACTION_INFO: Readonly<Record<GovernedAction, ActionInfo>> =
 
 export const isGovernedAction = (a: unknown): a is GovernedAction => typeof a === 'string' && a in ACTION_INFO;
 
+/** Who is in a group, its admins and its roles are up to its own admins; being an organization admin does not count. */
+const OWN_ADMINS: RuleCondition = { actor_is_group_admin: true };
 const ADMINS: RuleCondition = { any: [{ actor_is_group_admin: true }, { actor_is_org_admin: true }] };
-/** Group admins may act anywhere; ordinary members may act inside their group. */
+/** Members act inside their own group; at organization level this means organization admins. */
 const MEMBERS: RuleCondition = { any: [{ actor_is_group_member: true }, { actor_is_org_admin: true }] };
 
 /**
- * Built-in defaults: the permissions CoActOS-Sovereign had before rules were
- * configurable. Group facts are false at organization level, so "group admins
- * or organization admins" means organization admins for org-wide things.
+ * Built-in defaults: being in the organization alone gives no privileges; people
+ * act in the groups they belong to. Group facts are false at organization level,
+ * so "group members (or admins) or organization admins" means organization
+ * admins for org-wide things, until they change these rules.
  */
 export const DEFAULT_RULES: Readonly<Record<GovernedAction, RuleCondition>> = {
   'org.invite': { actor_is_org_admin: true },
-  'group.create': { actor_is_verified_member: true },
+  'group.create': MEMBERS,
   'group.edit': ADMINS,
-  'group.members': ADMINS,
-  'group.admins': ADMINS,
+  'group.members': OWN_ADMINS,
+  'group.admins': OWN_ADMINS,
   'group.formalize': { all: [{ actor_is_group_admin: true }, { actor_is_org_admin: true }] },
   'role.define': ADMINS,
   'role.assign': ADMINS,
-  'decision.start': { actor_is_verified_member: true },
-  'vote.start': { actor_is_verified_member: true },
-  'tension.raise': { actor_is_verified_member: true },
+  'decision.start': MEMBERS,
+  'vote.start': MEMBERS,
+  'tension.raise': MEMBERS,
   'agreement.manage': ADMINS,
-  'meeting.schedule': { actor_is_verified_member: true },
+  'meeting.schedule': MEMBERS,
   'purpose.edit': { actor_is_org_admin: true },
   'ai.assist': { actor_is_verified_member: true },
   'rules.edit': ADMINS,
-  'finance.view': { actor_is_verified_member: true },
+  'finance.view': MEMBERS,
   'finance.enter': MEMBERS,
   'finance.revenue': ADMINS,
   'finance.manage': MEMBERS,
 };
+
+/**
+ * Defaults that differ inside a group. Organization-wide roles are for
+ * organization admins; a group's roles are for its own.
+ */
+const GROUP_DEFAULTS: Partial<Record<GovernedAction, RuleCondition>> = { 'role.define': OWN_ADMINS, 'role.assign': OWN_ADMINS };
 
 // ── evaluation ─────────────────────────────────────────────────────────────
 
@@ -167,7 +176,8 @@ export function resolveRule(action: GovernedAction, chain: readonly RuleScope[])
       };
     }
   }
-  return { condition: DEFAULT_RULES[action], source: { kind: 'default' } };
+  const inGroup = chain.length > 0 && chain[0].groupId !== null;
+  return { condition: (inGroup ? GROUP_DEFAULTS[action] : undefined) ?? DEFAULT_RULES[action], source: { kind: 'default' } };
 }
 
 // ── validation ─────────────────────────────────────────────────────────────
@@ -213,13 +223,16 @@ export function validateRule(input: unknown): { condition: RuleCondition; roleId
 
 const LEAF_WORDS: Record<(typeof LEAVES)[number], string> = {
   actor_is_verified_member: 'any member of the organization',
-  actor_is_group_member: 'members of the group',
-  actor_is_group_admin: 'group admins',
+  actor_is_group_member: 'members of the {group}',
+  actor_is_group_admin: '{group} admins',
   actor_is_org_admin: 'organization admins',
 };
 
-/** "Group admins or organization admins", "holders of Treasurer", … */
-export function describeRule(c: RuleCondition, roleName: (id: string) => string = (id) => `role ${id}`): string {
+/** What a rule calls the circle it is about. */
+export type GroupNoun = 'group' | 'Space' | 'team' | 'project';
+
+/** "Space admins or organization admins", "holders of Treasurer", … */
+export function describeRule(c: RuleCondition, roleName: (id: string) => string = (id) => `role ${id}`, noun: GroupNoun = 'group'): string {
   const words = (x: RuleCondition, top: boolean): string => {
     if (x.any) return joinWords(x.any.map((y) => words(y, false)), 'or', top);
     if (x.all) {
@@ -229,7 +242,7 @@ export function describeRule(c: RuleCondition, roleName: (id: string) => string 
     }
     if (x.not) return `anyone except ${words(x.not, false)}`;
     if (x.actor_holds_role !== undefined) return `holders of ${roleName(x.actor_holds_role)}`;
-    for (const k of LEAVES) if (x[k]) return LEAF_WORDS[k];
+    for (const k of LEAVES) if (x[k]) return LEAF_WORDS[k].replace('{group}', noun);
     return 'nobody';
   };
   const s = words(c, true);

@@ -5,11 +5,12 @@
  * units (cents) with a 3-letter currency code. Figures are scoped to a circle
  * (team/project) or the organization (circle_id NULL), and roll up: a circle's
  * figures include its descendant circles and their roles; the organization's
- * figures include everything. A role's spending cap is a budgeted amount that
+ * figures include everything. Either way, circles the viewer may not open
+ * (circle-access.ts) are left out of what they are shown. A role's spending cap is a budgeted amount that
  * counts against the circle the role belongs to.
  *
  * Who may do what is configured through the governance rules:
- *   finance.view    — see figures (default: any verified member),
+ *   finance.view    — see figures (default: group members),
  *   finance.enter   — record expenses and balances (default: group members),
  *   finance.revenue — record revenue (default: admins / a finance role),
  *   finance.manage  — create, change and close budgets (default: group members).
@@ -17,11 +18,24 @@
 import { randomUUID } from 'node:crypto';
 import { IdentityError } from '../identity/member-identity.js';
 import type { AuthedMember } from '../identity/member-service.js';
+import { openCircleSql } from '../circles/circle-access.js';
 import type { Db } from '../db/sqlite.js';
 import type { GovernanceService } from '../governance/governance-service.js';
 import { isFinancePeriod, type FinancePeriod, type TransactionKind } from '@coactos/client-core/finances';
 
 const DEFAULT_CURRENCY = 'USD';
+
+/** Whose view, and of which circles (null: the whole organization). */
+type Scope = { m: AuthedMember; ids: string[] | null };
+
+/** SQL: rows of `alias` within the scope that its viewer may open. Adds the parameters it needs. */
+function inScope(alias: string, scope: Scope, params: unknown[]): string {
+  params.push(scope.m.identityUuid, scope.m.isOrgAdmin);
+  const open = openCircleSql(`${alias}.circle_id`, `$${params.length - 1}`, `$${params.length}`);
+  if (!scope.ids) return open;
+  params.push(scope.ids);
+  return `${open} AND ${alias}.circle_id = ANY($${params.length})`;
+}
 
 export class FinanceService {
   readonly #db: Db;
@@ -38,14 +52,14 @@ export class FinanceService {
     const circleId = opts.circleId || null;
     await this.#gov.require(m, 'finance.view', circleId);
     const circle = circleId ? await this.#circle(circleId) : null;
-    const ids = circleId ? await this.#descendants(circleId) : null;
+    const scope: Scope = { m, ids: circleId ? await this.#descendants(circleId) : null };
 
     const [revenue, expense, balance, budgetRows, roleRows] = await Promise.all([
-      this.#sum('revenue', ids),
-      this.#sum('expense', ids),
+      this.#sum('revenue', scope),
+      this.#sum('expense', scope),
       this.#balance(),
-      this.#budgetRows(ids, true),
-      this.#roleCapRows(ids),
+      this.#budgetRows(scope, true),
+      this.#roleCapRows(scope),
     ]);
 
     const spentByBudget = await this.#spentByBudget(budgetRows.map((b) => b.id as string));
@@ -95,17 +109,16 @@ export class FinanceService {
   async transactions(m: AuthedMember, opts: { circleId?: string | null; kind?: unknown } = {}) {
     const circleId = opts.circleId || null;
     await this.#gov.require(m, 'finance.view', circleId);
-    const ids = circleId ? await this.#descendants(circleId) : null;
+    const scope: Scope = { m, ids: circleId ? await this.#descendants(circleId) : null };
     const kind = opts.kind === undefined || opts.kind === null ? null : kindOf(opts.kind);
     const params: unknown[] = [];
-    const conds: string[] = [];
-    if (ids) { params.push(ids); conds.push(`t.circle_id = ANY($${params.length})`); }
+    const conds: string[] = [inScope('t', scope, params)];
     if (kind) { params.push(kind); conds.push(`t.kind = $${params.length}`); }
     const rows = await this.#db.query(
       `SELECT t.*, c.name AS circle_name, m.display_name AS recorded_by_name
          FROM app.transactions t LEFT JOIN app.circles c ON c.id = t.circle_id
          JOIN app.members m ON m.identity_uuid = t.recorded_by
-        ${conds.length ? `WHERE ${conds.join(' AND ')}` : ''}
+        WHERE ${conds.join(' AND ')}
         ORDER BY t.occurred_on DESC, t.recorded_at DESC LIMIT 300`,
       params,
     );
@@ -186,8 +199,8 @@ export class FinanceService {
   async budgets(m: AuthedMember, opts: { circleId?: string | null } = {}) {
     const circleId = opts.circleId || null;
     await this.#gov.require(m, 'finance.view', circleId);
-    const ids = circleId ? await this.#descendants(circleId) : null;
-    const rows = await this.#budgetRows(ids, false);
+    const scope: Scope = { m, ids: circleId ? await this.#descendants(circleId) : null };
+    const rows = await this.#budgetRows(scope, false);
     const spent = await this.#spentByBudget(rows.map((b) => b.id as string));
     return { budgets: rows.map((b) => this.#budgetShape(b, spent.get(b.id as string) ?? 0)) };
   }
@@ -304,12 +317,11 @@ export class FinanceService {
     return { circleId, roleId };
   }
 
-  async #sum(kind: TransactionKind, ids: string[] | null): Promise<number> {
+  async #sum(kind: TransactionKind, scope: Scope): Promise<number> {
     const params: unknown[] = [kind];
-    const cond = ids ? 'AND t.circle_id = ANY($2)' : '';
-    if (ids) params.push(ids);
+    const cond = inScope('t', scope, params);
     const r = await this.#db.query(
-      `SELECT coalesce(sum(amount_minor), 0) AS n FROM app.transactions t WHERE t.kind = $1 AND t.voided_at IS NULL ${cond}`,
+      `SELECT coalesce(sum(amount_minor), 0) AS n FROM app.transactions t WHERE t.kind = $1 AND t.voided_at IS NULL AND ${cond}`,
       params,
     );
     return Number(r.rows[0].n);
@@ -322,11 +334,11 @@ export class FinanceService {
     return r.rows[0] ?? null;
   }
 
-  async #budgetRows(ids: string[] | null, activeOnly: boolean): Promise<Record<string, any>[]> {
+  async #budgetRows(scope: Scope, activeOnly: boolean): Promise<Record<string, any>[]> {
     const params: unknown[] = [];
     const conds: string[] = ['b.archived_at IS NULL'];
     if (activeOnly) conds.push("b.status = 'active'");
-    if (ids) { params.push(ids); conds.push(`b.circle_id = ANY($${params.length})`); }
+    conds.push(inScope('b', scope, params));
     const rows = await this.#db.query(
       `SELECT b.*, c.name AS circle_name, r.name AS role_name
          FROM app.budgets b LEFT JOIN app.circles c ON c.id = b.circle_id LEFT JOIN app.roles r ON r.id = b.role_id
@@ -336,10 +348,10 @@ export class FinanceService {
     return rows.rows;
   }
 
-  async #roleCapRows(ids: string[] | null): Promise<Record<string, any>[]> {
+  async #roleCapRows(scope: Scope): Promise<Record<string, any>[]> {
     const params: unknown[] = [];
     const conds: string[] = ['r.archived_at IS NULL', 'r.spending_authority', 'r.spending_cap_minor IS NOT NULL'];
-    if (ids) { params.push(ids); conds.push(`r.circle_id = ANY($${params.length})`); }
+    conds.push(inScope('r', scope, params));
     const rows = await this.#db.query(
       `SELECT r.id, r.name, r.spending_cap_minor, r.spending_cap_period, r.spending_cap_currency, c.name AS circle_name
          FROM app.roles r LEFT JOIN app.circles c ON c.id = r.circle_id

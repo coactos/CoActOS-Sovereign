@@ -1,4 +1,4 @@
-/** Skills and Assets (D-34): Space-scoped, admin-write, member-read, VTA-keyed. */
+/** Assets (D-34): Space-scoped, admin-write, member-read, VTA-keyed. Skills: member-skills.test.ts. */
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { InstanceClient } from '@coactos/client-core';
@@ -23,23 +23,6 @@ before(async () => {
   await grace.client.useLink(inv.joinUrl, 'Grace');
 });
 after(async () => { await inst.close(); });
-
-test('skills: an admin defines them; a member reads and records their own mastery', async () => {
-  const { circle } = await api().createCircle(await tok(ada), { name: 'Skills', kind: 'team' });
-  await api().addCircleMember(await tok(ada), circle.id, grace.did);
-  const graceUuid = (await inst.env.db.query('SELECT identity_uuid FROM app.members WHERE did = $1', [grace.did])).rows[0].identity_uuid;
-
-  await assert.rejects(api().createSpaceSkill(await tok(grace), circle.id, { name: 'Facilitation' }), (e) => status(e) === 403);
-
-  const created = await api().createSpaceSkill(await tok(ada), circle.id, { name: 'Facilitation', category: 'governance' });
-  const skillId = created.skills.find((s) => s.name === 'Facilitation')!.id;
-
-  const after = await api().setSpaceSkillMastery(await tok(grace), circle.id, skillId, graceUuid, 'expert');
-  assert.equal(after.skills.find((s) => s.id === skillId)!.members[0].mastery, 'expert');
-
-  const adaUuid = (await inst.env.db.query('SELECT identity_uuid FROM app.members WHERE did = $1', [ada.did])).rows[0].identity_uuid;
-  await assert.rejects(api().setSpaceSkillMastery(await tok(grace), circle.id, skillId, adaUuid, 'mid'), (e) => status(e) === 403);
-});
 
 test('assets: a Space holds documents as a reference or pinned, with a version chain', async () => {
   const { circle } = await api().createCircle(await tok(ada), { name: 'Assets', kind: 'team' });

@@ -14,11 +14,17 @@ export default function Groups() {
   const router = useRouter();
   const { circleId } = useLocalSearchParams<{ circleId?: string }>();
   const { me } = useOrg();
-  const { data, error, session } = useLoad((s, tok) => s.api.circles(tok), []);
+  const { data, error, session } = useLoad(async (s, tok) => {
+    const [list, here] = await Promise.all([s.api.circles(tok), circleId ? s.api.circle(tok, circleId) : Promise.resolve(null)]);
+    return { ...list, here };
+  }, [circleId]);
   const base = session ? `/org/${orgParam(session.instance)}` : '';
   const circles = data?.circles ?? [];
   const byParent = (id: string | null) => circles.filter((c) => c.parentId === id);
-  const roots = circleId ? byParent(circleId) : byParent(null);
+  // A group whose parent this person cannot see stands on its own.
+  const roots = circleId ? byParent(circleId) : circles.filter((c) => !circles.some((p) => p.id === c.parentId));
+  // Inside a Space, the Space's own rules say who may add to it.
+  const canCreate = circleId ? data?.here?.can['group.create'] : me?.can['group.create'];
 
   const subtitle = (c: CircleSummary) =>
     `${c.kind === 'team' ? 'Team' : 'Project'} · ${c.formality}${c.kind === 'project' ? ` · ${c.status.replace('_', ' ')}` : ''} · ${c.memberCount} member${c.memberCount === 1 ? '' : 's'}`;
@@ -37,7 +43,7 @@ export default function Groups() {
     <Screen title="Teams & projects" onBack={() => router.back()}>
       <ErrorText error={error} />
       <Body muted>Teams and projects live inside a Space. Create one below to organize this Space's work.</Body>
-      {me?.can['group.create'] ? (
+      {canCreate ? (
         <Button label="New team or project"
           onPress={() => router.push(`${base}/new-group${circleId ? `?parentId=${encodeURIComponent(circleId)}` : ''}` as never)} />
       ) : null}
