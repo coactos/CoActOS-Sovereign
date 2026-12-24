@@ -6,4 +6,4 @@
  * Keep this in sync with the root `package.json` `version` field; the
  * `check:version` script (scripts/check-version.mjs) fails if they drift.
  */
-export const VERSION = '1.0.3';
+export const VERSION = '1.0.4';
