@@ -3,39 +3,262 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Sovereign CoActOS</title>
+<title>CoActOS Sovereign: run your community together</title>
+<meta name="description" content="Private chat, group decisions, shared work and signed agreements for communities, co-ops and teams, in one place your group owns.">
+<meta property="og:title" content="CoActOS Sovereign">
+<meta property="og:description" content="Talk, decide and get things done together, in one place your group owns.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://sovereign.coactos.com/">
+<meta property="og:image" content="https://sovereign.coactos.com/logo.png">
 <link rel="icon" href="favicon.png" sizes="48x48">
 <link rel="icon" href="icon.png" sizes="512x512">
 <link rel="apple-touch-icon" href="icon.png">
-<meta name="description" content="Self-hosted governance, decisions, teams and agreements — with verifiable digital identity.">
 <style>
-body{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;max-width:44rem;margin:0 auto;padding:3rem 1rem;line-height:1.6;color:#1a1a1a}
-h1{font-size:2rem;letter-spacing:-.02em}
-.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(16rem,1fr));gap:1rem;margin-top:2rem}
-.card{display:block;text-decoration:none;color:inherit;border:1px solid #e2e2e2;border-radius:10px;padding:1.2rem 1.4rem;background:#fff}
-.card:hover{border-color:#06c;box-shadow:0 2px 12px rgba(0,0,0,.06)}
-.card h2{margin:0 0 .4rem;font-size:1.15rem;color:#06c}
-.card p{margin:0;color:#555;font-size:.95rem}
-small{color:#777}
+/* Everything is in this file and this folder: no outside fonts, scripts or trackers. */
+:root{color-scheme:light;--violet:#5146c4;--deep:#2b2370;--ink:#1f1b3a;--soft:#5a5675;--line:#e2e0ee;--green:#7ed957;--mint:#e9f8e1;--orange:#ff8c1a;--peach:#fff1e2}
+*{box-sizing:border-box;min-width:0}
+html{scroll-behavior:smooth;scroll-padding-top:88px}
+body{margin:0;background:#fff;color:var(--ink);font:17px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:ui-rounded,"SF Pro Rounded",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;line-height:1.12;margin:0;text-wrap:balance}
+h1{font-size:clamp(2.3rem,5vw,3.5rem);letter-spacing:-.02em}
+h2{font-size:clamp(1.75rem,3.4vw,2.5rem);letter-spacing:-.015em}
+h3{font-size:1.2rem;line-height:1.3}
+p{margin:0}
+a{color:var(--violet)}
+:focus-visible{outline:3px solid var(--orange);outline-offset:3px;border-radius:6px}
+.band{padding:clamp(56px,8vw,104px) max(5vw,20px)}
+.in{max-width:1120px;margin:0 auto}
+.intro{max-width:42rem;margin-bottom:clamp(28px,4vw,48px)}
+.intro p{margin-top:14px;font-size:1.12rem;color:var(--soft)}
+
+header{position:sticky;top:0;z-index:5;background:#fff;padding:12px max(5vw,20px);border-bottom:1px solid var(--line)}
+header .in{display:flex;align-items:center;gap:28px}
+header img{display:block;width:172px;height:auto}
+nav{margin-left:auto;display:flex;align-items:center;gap:26px}
+nav a{color:var(--ink);text-decoration:none;font-size:1rem;padding:10px 0}
+nav a:hover{text-decoration:underline}
+
+.btn{display:inline-block;padding:13px 24px;border-radius:999px;font-weight:650;text-decoration:none;text-align:center;border:2px solid transparent}
+.btn.main{background:var(--green);color:#17330a}
+.btn.main:hover{background:#93e570}
+.btn.ghost{border-color:#fff;color:#fff}
+.btn.ghost:hover{background:#fff;color:var(--deep)}
+nav .btn{background:var(--violet);color:#fff;padding:9px 20px}
+nav .btn:hover{background:var(--deep);text-decoration:none}
+
+.hero{background:var(--violet);color:#fff}
+.hero .in{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,.9fr);gap:clamp(32px,6vw,80px);align-items:center}
+.hero p.lead{font-size:1.22rem;margin-top:20px;max-width:34rem}
+.acts{display:flex;flex-wrap:wrap;gap:14px;margin-top:30px}
+.hero .note{margin-top:18px;font-size:1rem;max-width:32rem;color:#e6e3ff}
+
+.phone{justify-self:center;width:100%;max-width:350px;background:#fff;color:var(--ink);border:9px solid var(--ink);border-radius:42px;padding:20px 16px;box-shadow:16px 16px 0 var(--deep);font-size:.94rem;line-height:1.45}
+.phone .top{font-weight:700;font-size:1.05rem;padding:0 4px 12px;border-bottom:1px solid var(--line);margin-bottom:14px}
+.phone .top span{display:block;font-weight:400;font-size:.84rem;color:var(--soft)}
+.msg{display:flex;gap:9px;margin-bottom:11px}
+.msg i,.who i{flex:none;width:30px;height:30px;border-radius:50%;display:grid;place-items:center;font-style:normal;font-weight:700;font-size:.82rem;color:#fff}
+.msg div{background:#f1f0f8;border-radius:4px 16px 16px 16px;padding:8px 12px}
+.b1{background:#1267c9}.b2{background:#1d7f3e}.b3{background:#7a35c4}.b4{background:#c9264f}.b5{background:#b45300}
+.prop{border:2px solid var(--violet);border-radius:18px;padding:14px;margin-top:14px}
+.prop b{display:block;font-size:1.02rem;margin:3px 0 8px}
+.prop small{font-size:.84rem;color:var(--soft)}
+.who{display:flex;gap:5px;margin-bottom:10px}
+.ok{background:var(--mint);color:#1d5a0b;border-radius:10px;padding:8px 11px;font-weight:650}
+figure{margin:0;display:grid}
+figcaption{justify-self:center;margin-top:30px;font-size:.9rem;color:#e6e3ff}
+
+.steps{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:28px}
+.steps li{border-top:6px solid var(--c);padding-top:18px}
+.steps q{display:block;quotes:none;margin:12px 0 0;font-weight:600}
+.steps p{margin-top:8px;color:var(--soft)}
+
+.inside{background:var(--peach)}
+.tools{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
+.tools article{background:#fff;border-radius:22px;padding:clamp(22px,3vw,34px)}
+.tools h3{font-size:1.45rem}
+.tools p{margin-top:8px}
+.tools ul{margin:14px 0 0;padding-left:1.15em;color:var(--soft)}
+.tools li{margin-top:5px}
+.tools li::marker{color:var(--orange)}
+.inside .more{margin-top:26px;max-width:46rem}
+
+.id{background:var(--mint)}
+.id .in{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(32px,6vw,80px);align-items:center}
+.id .text p{margin-top:16px}
+.id dl{margin:0;display:grid;gap:24px}
+.id dt{font-weight:700;font-size:1.12rem}
+.id dd{margin:4px 0 0;color:#454163}
+.card{max-width:370px;margin-top:32px;background:#fff;border-radius:20px;padding:20px 22px;box-shadow:10px 10px 0 #b9e8a2}
+.card img{width:132px;height:auto;display:block}
+.card strong{display:block;font-size:1.2rem;margin-top:16px}
+.card span{display:block;color:var(--soft);font-size:.95rem}
+
+.start{background:var(--deep);color:#fff}
+.start .intro p{color:#d9d5fa}
+.ways{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
+.ways article{background:#fff;color:var(--ink);border-radius:22px;padding:clamp(24px,3vw,38px);display:flex;flex-direction:column;align-items:flex-start}
+.ways h3{font-size:1.6rem}
+.ways p{margin-top:8px;color:var(--soft)}
+.ways ol{margin:18px 0 26px;padding-left:1.25em}
+.ways li{margin-top:7px}
+.ways .btn{margin-top:auto}
+.ways .own{background:var(--violet);color:#fff}
+.ways .own:hover{background:var(--ink)}
+code{font-size:.93em;overflow-wrap:anywhere}
+
+.faq .in{max-width:800px}
+details{border-bottom:1px solid var(--line)}
+summary{cursor:pointer;font-weight:650;font-size:1.1rem;padding:18px 0}
+summary:hover{color:var(--violet)}
+details p{padding:0 0 18px;color:#454163}
+details p+p{margin-top:-6px}
+
+footer{border-top:1px solid var(--line);padding:32px max(5vw,20px);font-size:.97rem;color:var(--soft)}
+footer .in{display:flex;flex-wrap:wrap;gap:14px 32px;align-items:center}
+footer img{width:140px;height:auto;display:block}
+footer nav{flex-wrap:wrap;gap:4px 24px}
+
+@media(max-width:900px){
+  .hero .in,.id .in{grid-template-columns:minmax(0,1fr)}
+  .steps{grid-template-columns:repeat(2,minmax(0,1fr))}
+  header nav a:not(.btn){display:none}
+}
+@media(max-width:640px){
+  .steps,.tools,.ways{grid-template-columns:minmax(0,1fr)}
+  .acts .btn{width:100%}
+  header img{width:142px}
+  footer nav{margin-left:0}
+}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
 </style>
 </head>
 <body>
-<img src="icon.png" alt="" width="72" height="72" style="display:block;border-radius:14px;margin-bottom:1.25rem">
-<h1>Sovereign CoActOS</h1>
-<p>Self-hosted governance, decisions, teams and agreements — with verifiable digital
-identity. Your organization's data stays yours.</p>
 
-<div class="cards">
-  <a class="card" href="https://control.coactos.com/launch">
-    <h2>Launch a hosted instance</h2>
-    <p>We run it for you on your own <code>…coactos.com</code> address. You claim it with the CoActOS app.</p>
-  </a>
-  <a class="card" href="https://github.com/coactos/CoActOS-Sovereign#readme">
-    <h2>Self-host</h2>
-    <p>Run CoActOS on infrastructure you own.<br>See the repository's deploy guide.</p>
-  </a>
-</div>
+<header><div class="in">
+  <a href="#top"><img src="logo.png" alt="CoActOS" width="640" height="190"></a>
+  <nav aria-label="Main">
+    <a href="#how">How it works</a>
+    <a href="#inside">What’s inside</a>
+    <a href="#identity">Your identity</a>
+    <a href="#questions">Questions</a>
+    <a class="btn" href="#start">Get started</a>
+  </nav>
+</div></header>
 
-<p><small>Built on the P2P Trust Stack.</small></p>
+<main id="top">
+<section class="hero band"><div class="in">
+  <div>
+    <h1>Run your community together, in a place you own</h1>
+    <p class="lead">CoActOS Sovereign brings your group’s private chat, decisions, shared work and agreements into one app. It belongs to your group, so no outside platform sets the rules.</p>
+    <div class="acts">
+      <a class="btn main" href="https://control.coactos.com/launch">Launch a hosted instance</a>
+      <a class="btn ghost" href="https://github.com/coactos/CoActOS-Sovereign#readme">Host it yourself</a>
+    </div>
+    <p class="note">For choirs, co-ops, clubs, neighbourhood groups, nonprofits and teams that want everyone to have a real say.</p>
+  </div>
+  <figure>
+    <div class="phone">
+      <div class="top">Northside Choir<span>Private chat, 5 members</span></div>
+      <div class="msg"><i class="b1">N</i><div>Some families can’t afford tickets to the spring concert. Any ideas?</div></div>
+      <div class="msg"><i class="b5">T</i><div>What if people pay what they can? I’ll propose it.</div></div>
+      <div class="prop">
+        <small>Decision by consent</small>
+        <b>Spring concert tickets are pay-what-you-can</b>
+        <div class="who" aria-hidden="true"><i class="b1">N</i><i class="b2">P</i><i class="b3">L</i><i class="b4">K</i><i class="b5">T</i></div>
+        <div class="ok">Decided: no objections</div>
+      </div>
+    </div>
+    <figcaption>An illustrated example</figcaption>
+  </figure>
+</div></section>
+
+<section class="band" id="how"><div class="in">
+  <div class="intro">
+    <h2>From a good idea to a finished job</h2>
+    <p>Good ideas often fade because nobody is sure who decides, or who does the work. CoActOS carries an idea all the way through.</p>
+  </div>
+  <ol class="steps">
+    <li style="--c:#1b8ef2"><h3>Raise it</h3><q>“Tickets cost too much for some families.”</q><p>Anyone can bring up a problem or an idea, and the group can see that it needs an answer.</p></li>
+    <li style="--c:#8b45d6"><h3>Decide it</h3><q>“Could we try pay-what-you-can?”</q><p>The app walks the group through a fair process, one step at a time.</p></li>
+    <li style="--c:#ff8c1a"><h3>Do it</h3><q>“Priya makes the posters. Theo sets up tickets.”</q><p>Tasks go on a shared board, and roles make clear who looks after what.</p></li>
+    <li style="--c:#5cbf35"><h3>Remember it</h3><q>“How did we price it last year?”</q><p>The decision is signed and kept, so new members can look it up.</p></li>
+  </ol>
+</div></section>
+
+<section class="inside band" id="inside"><div class="in">
+  <div class="intro">
+    <h2>What your group can do with it</h2>
+    <p>Start with the parts you need. The rest is there when you want it.</p>
+  </div>
+  <div class="tools">
+    <article><h3>Talk privately</h3><p>Message one person or a whole group.</p>
+      <ul><li>Messages are end-to-end encrypted, so only the people in a chat can read them</li><li>No phone number needed to take part</li><li>Turn a conversation into a vote</li></ul></article>
+    <article><h3>Decide fairly</h3><p>Pick the way of deciding that suits the question.</p>
+      <ul><li>Guided steps for consent, consensus, advice and more</li><li>Quick polls, ranked choices and anonymous votes</li><li>With consent, every objection is settled before a decision passes</li></ul></article>
+    <article><h3>Get things done</h3><p>Give each team or project its own space.</p>
+      <ul><li>Task boards and documents you write together</li><li>Meetings with agendas, notes and action items</li><li>Budgets, income and expenses the group can follow</li></ul></article>
+    <article><h3>Agree on how you work</h3><p>Write down what you expect of each other.</p>
+      <ul><li>Charters and codes of conduct that members sign</li><li>Roles with clear responsibilities and spending limits</li><li>Earlier versions stay on record when things change</li></ul></article>
+  </div>
+  <p class="more"><strong>There’s an optional AI helper, too.</strong> It can explain how things work and help draft proposals. Your admins choose which AI service it uses, including one running on your own computer, or leave it off.</p>
+</div></section>
+
+<section class="id band" id="identity"><div class="in">
+  <div class="text">
+    <h2>Your membership card, kept on your own phone</h2>
+    <p>On most sites, your account is a row in a company’s database. The company can lock it, lose it or sell what it knows about you.</p>
+    <p>In CoActOS, <strong>you</strong> hold your identity. The app creates it on your phone, and you use it like a membership card: show it to a group you belong to, and the group can check that it’s really you.</p>
+    <p>That’s all “digital identity” means here. You scan a code, and the app takes care of the technical part.</p>
+    <div class="card" role="img" aria-label="Example membership card: Theo Lindgren, member of Northside Choir">
+      <img src="logo.png" alt=""><strong>Theo Lindgren</strong><span>Member, Northside Choir</span><span>Example card</span>
+    </div>
+  </div>
+  <dl>
+    <div><dt>No passwords sitting on a server</dt><dd>You unlock the app on your phone with a passphrase only you know. On a computer, you sign in by scanning a code.</dd></div>
+    <div><dt>One identity for all your groups</dt><dd>You choose which profile each group gets, and what it shares.</dd></div>
+    <div><dt>Personal things stay personal</dt><dd>Documents in your Personal Space stay on your phone. Your groups never receive them.</dd></div>
+    <div><dt>Know who you’re dealing with</dt><dd>When you meet someone in person, you can scan each other’s codes. From then on you both have proof that you’ve met.</dd></div>
+    <div><dt>A way back if you lose your phone</dt><dd>Your 24 recovery words restore your identity on a new phone. A backup file, saved wherever you choose, brings back your documents and connections as well.</dd></div>
+  </dl>
+</div></section>
+
+<section class="start band" id="start"><div class="in">
+  <div class="intro">
+    <h2>Two ways to start</h2>
+    <p>Both give your group its own separate copy of CoActOS. The difference is who looks after the server, which is the computer it runs on.</p>
+  </div>
+  <div class="ways">
+    <article>
+      <h3>We host it for you</h3><p>Best if nobody in your group wants to run a server.</p>
+      <ol><li>Choose your group’s name and its address, like <code>yourgroup.coactos.com</code>.</li><li>Confirm your email address. We review each request before setting it up.</li><li>We email you when it’s ready. Claim it with the CoActOS app, then invite your members.</li></ol>
+      <a class="btn main" href="https://control.coactos.com/launch">Launch a hosted instance</a>
+    </article>
+    <article>
+      <h3>You host it yourself</h3><p>Best if someone in your group is comfortable running a server.</p>
+      <ol><li>Get the code. It’s public, so anyone can inspect it.</li><li>Follow the guide to install it on a server you control.</li><li>Claim it with the CoActOS app, then invite your members.</li></ol>
+      <a class="btn own" href="https://github.com/coactos/CoActOS-Sovereign#readme">Read the self-hosting guide</a>
+    </article>
+  </div>
+</div></section>
+
+<section class="faq band" id="questions"><div class="in">
+  <div class="intro"><h2>Good questions to ask</h2></div>
+  <details open><summary>Do our members need to be technical?</summary><p>No. Members use an app on their phone, and join by scanning a code or opening an invitation. Only self-hosting needs someone with technical skills.</p></details>
+  <details><summary>Can it replace our Signal group?</summary><p>CoActOS has the foundations to replace Signal: private one-to-one and group chat with end-to-end encryption. It then adds what a chat app leaves out, such as decisions, tasks and agreements.</p><p>Two things to know today: a single chat works with up to 200 people, and the encryption hasn’t had an independent outside review yet. If your safety depends on your messages staying secret, wait for that review.</p></details>
+  <details><summary>Who can see our information?</summary><p>Chat messages can be read only by the people in the chat. Whoever runs the server can see who is messaging whom and when, but not what they say.</p><p>Shared work such as decisions, documents and agreements is stored on your group’s server. Whoever runs that server should be someone you trust. If you want that to be you, host it yourself.</p></details>
+  <details><summary>Is the phone app in the app stores?</summary><p>Not yet. We’re preparing the iPhone and Android releases. Until then, the app can be built from the public code.</p></details>
+  <details><summary>What does it cost?</summary><p>There’s no charge for a hosted instance while CoActOS is in early development. We’ll set a price later.</p><p>Hosting it yourself is free for community and non-commercial use, apart from what you pay for your server. A <a href="https://github.com/coactos/CoActOS-Sovereign/blob/main/COMMERCIAL-LICENSE.md">commercial license</a> is available for businesses.</p></details>
+  <details><summary>What does “sovereign” mean?</summary><p>It means being in charge of your own affairs. Your group controls its own copy of CoActOS, and each person controls their own identity.</p></details>
+</div></section>
+</main>
+
+<footer><div class="in">
+  <img src="logo.png" alt="CoActOS" width="640" height="190">
+  <span>Built on the P2P Trust Stack.</span>
+  <nav aria-label="Footer">
+    <a href="https://control.coactos.com/launch">Launch a hosted instance</a>
+    <a href="https://github.com/coactos/CoActOS-Sovereign">Source code</a>
+  </nav>
+</div></footer>
 </body>
 </html>
