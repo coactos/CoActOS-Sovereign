@@ -4,6 +4,16 @@ import { openDb } from '../src/db.ts';
 import { buildApp } from '../src/app.ts';
 import { domainFor, nextPort, projectFor, slugify, validateSlug } from '../src/alloc.ts';
 
+/** Collects sent email, and finds the verify token in the latest message to someone. */
+function outbox() {
+  const sent: Array<{ to: string; subject: string; html: string }> = [];
+  return {
+    sent,
+    mailer: async (to: string, subject: string, html: string) => { sent.push({ to, subject, html }); },
+    token: (to: string) => /verify\?token=([\w-]+)/.exec(sent.filter((m) => m.to === to).at(-1)!.html)![1],
+  };
+}
+
 test('allocation helpers', () => {
   assert.equal(slugify('Acme Co-op!'), 'acme-co-op');
   assert.equal(slugify('  Trust ## Stackers  '), 'trust-stackers');
@@ -105,10 +115,11 @@ test('provisioning creates DNS and deleting removes it', async () => {
 
 test('deleting a tenant frees its signup slug', async () => {
   const db = openDb(':memory:');
-  const app = buildApp(db, { adminToken: 'admin-token', publicUrl: 'https://control.coactos.com', provisioner: async (t) => ({ domain: t.domain }) });
+  const mail = outbox();
+  const app = buildApp(db, { adminToken: 'admin-token', publicUrl: 'https://control.coactos.com', provisioner: async (t) => ({ domain: t.domain }), mailer: mail.mailer });
   const adminAuth = { authorization: 'Bearer admin-token' };
-  const s = (await app.inject({ method: 'POST', url: '/api/v1/signups', payload: { orgName: 'Delta', email: 'd@delta.dev' } })).json() as { id: string; verifyUrl: string };
-  const token = s.verifyUrl.split('token=')[1];
+  const s = (await app.inject({ method: 'POST', url: '/api/v1/signups', payload: { orgName: 'Delta', email: 'd@delta.dev' } })).json() as { id: string };
+  const token = mail.token('d@delta.dev');
   await app.inject({ method: 'GET', url: `/api/v1/signups/verify?token=${token}` });
   const approved = (await app.inject({ method: 'POST', url: `/api/v1/signups/${s.id}/approve`, headers: adminAuth })).json() as { domain: string };
   await app.inject({ method: 'DELETE', url: `/api/v1/tenants/${approved.domain}`, headers: adminAuth });
@@ -234,8 +245,11 @@ test('a scoped push token gates claimed/usage only', async () => {
 
 test('signup request → verify → approve provisions a tenant', async () => {
   const db = openDb(':memory:');
+  const mail = outbox();
   const app = buildApp(db, {
     adminToken: 'admin-token',
+    mailer: mail.mailer,
+    notifyEmail: 'ops@example.com',
     publicUrl: 'https://control.coactos.com',
     provisioner: async (t) => ({ domain: t.domain }),
   });
@@ -246,9 +260,12 @@ test('signup request → verify → approve provisions a tenant', async () => {
   assert.equal((await app.inject({ method: 'GET', url: '/launch' })).statusCode, 200);
   assert.equal((await app.inject({ method: 'GET', url: '/admin' })).statusCode, 200);
 
-  // Public signup (no auth) → returns a verification link.
-  const s = (await app.inject({ method: 'POST', url: '/api/v1/signups', payload: { orgName: 'Delta', email: 'd@delta.dev' } })).json() as { id: string; verifyUrl: string };
-  assert.ok(s.verifyUrl.startsWith('https://control.coactos.com/api/v1/signups/verify?token='));
+  // Public signup (no auth) → the verification link goes to the inbox, never to the caller.
+  const s = (await app.inject({ method: 'POST', url: '/api/v1/signups', payload: { orgName: 'Delta', email: 'd@delta.dev' } })).json() as { id: string };
+  assert.deepEqual(Object.keys(s), ['id']);
+  assert.match(mail.sent[0].html, /https:\/\/control\.coactos\.com\/api\/v1\/signups\/verify\?token=/);
+  const toOps = () => mail.sent.filter((m) => m.to === 'ops@example.com').map((m) => m.subject);
+  assert.deepEqual(toOps(), []); // nothing to review until the address is confirmed
 
   assert.equal(((await app.inject({ method: 'GET', url: '/api/v1/signups', headers: adminAuth })).json() as { signups: unknown[] }).signups.length, 1);
 
@@ -256,8 +273,10 @@ test('signup request → verify → approve provisions a tenant', async () => {
   assert.equal((await app.inject({ method: 'POST', url: `/api/v1/signups/${s.id}/approve`, headers: adminAuth })).statusCode, 409);
 
   // Verify via the link.
-  const token = s.verifyUrl.split('token=')[1];
+  const token = mail.token('d@delta.dev');
   assert.equal((await app.inject({ method: 'GET', url: `/api/v1/signups/verify?token=${token}` })).statusCode, 200);
+
+  assert.deepEqual(toOps(), ['New CoActOS request: Delta']);
 
   // Approve provisions the tenant and returns the claim link.
   const approved = (await app.inject({ method: 'POST', url: `/api/v1/signups/${s.id}/approve`, headers: adminAuth })).json() as { approved: boolean; domain: string; claimUrl: string };
@@ -265,6 +284,36 @@ test('signup request → verify → approve provisions a tenant', async () => {
   assert.equal(approved.domain, 'delta.coactos.com');
   assert.equal(approved.claimUrl, 'https://control.coactos.com/claim?domain=delta.coactos.com');
 
+  // Claiming tells the operator once, however often the instance reports it.
+  for (let i = 0; i < 2; i++) {
+    await app.inject({ method: 'POST', url: `/api/v1/tenants/${approved.domain}/claimed`, headers: adminAuth, payload: { vtnDid: 'did:x' } });
+  }
+  assert.deepEqual(toOps(), ['New CoActOS request: Delta', 'Instance claimed: Delta']);
+
+  await app.close();
+  db.close();
+});
+
+test('a confirmation email that cannot be sent leaves the address free to try again', async () => {
+  const db = openDb(':memory:');
+  let down = true;
+  const app = buildApp(db, { adminToken: 'admin-token', mailer: async () => { if (down) throw new Error('mail is down'); } });
+  const request = () => app.inject({ method: 'POST', url: '/api/v1/signups', payload: { orgName: 'Delta', email: 'd@delta.dev' } });
+  assert.equal((await request()).statusCode, 502);
+  down = false;
+  assert.equal((await request()).statusCode, 200);
+  await app.close();
+  db.close();
+});
+
+test('operator emails escape what a stranger typed', async () => {
+  const db = openDb(':memory:');
+  const mail = outbox();
+  const app = buildApp(db, { adminToken: 'admin-token', mailer: mail.mailer, notifyEmail: 'ops@example.com' });
+  await app.inject({ method: 'POST', url: '/api/v1/signups', payload: { orgName: '<a href="//x">Delta</a>', subdomain: 'delta', email: 'd@delta.dev' } });
+  await app.inject({ method: 'GET', url: `/api/v1/signups/verify?token=${mail.token('d@delta.dev')}` });
+  const notice = mail.sent.find((m) => m.to === 'ops@example.com')!;
+  assert.ok(!notice.html.includes('<a href="//x">'));
   await app.close();
   db.close();
 });

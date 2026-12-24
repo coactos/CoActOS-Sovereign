@@ -51,7 +51,7 @@ const openSetup = async (project: string, orgName: string, port: number) => {
   return (await res.json()) as { token: string; enrollUrl: string; expiresAt: string; qrSvg?: string };
 };
 
-/** Resend-backed mailer; a no-op until RESEND_API_KEY is set. */
+/** Resend-backed mailer. Until RESEND_API_KEY is set, email is written to this log instead. */
 const mailer = process.env.RESEND_API_KEY
   ? async (to: string, subject: string, html: string): Promise<void> => {
       const res = await fetch('https://api.resend.com/emails', {
@@ -61,8 +61,12 @@ const mailer = process.env.RESEND_API_KEY
       });
       if (!res.ok) throw new Error(`resend: ${res.status} ${await res.text()}`);
     }
-  : async () => {};
+  : async (to: string, subject: string, html: string): Promise<void> => {
+      console.log(`[control] email not sent (no RESEND_API_KEY) to ${to}: ${subject}\n${html}`);
+    };
 
+const notifyEmail = process.env.CONTROL_NOTIFY_EMAIL?.trim() || undefined;
+console.log(`[control] operator notices: ${notifyEmail ? 'on' : 'off (set CONTROL_NOTIFY_EMAIL)'}`);
 console.log(`[control] mailer: ${process.env.RESEND_API_KEY ? 'resend' : 'disabled'}`);
 
 const dns = process.env.CLOUDFLARE_API_TOKEN && process.env.CLOUDFLARE_ZONE_ID && process.env.CONTROL_ORIGIN_IP
@@ -121,7 +125,7 @@ const destroyer = process.env.CONTROL_INSTANCES_DIR
   : undefined;
 
 const db = openDb(dbPath);
-const app = buildApp(db, { provisioner, edgeSync, setupOpener: openSetup, mailer, upgrader, destroyer, dns, currentVersion: process.env.CONTROL_CURRENT_VERSION, publicUrl: process.env.CONTROL_PUBLIC_URL, pushToken: process.env.CONTROL_PUSH_TOKEN, adminToken: process.env.CONTROL_ADMIN_TOKEN ?? undefined });
+const app = buildApp(db, { provisioner, edgeSync, setupOpener: openSetup, mailer, notifyEmail, upgrader, destroyer, dns, currentVersion: process.env.CONTROL_CURRENT_VERSION, publicUrl: process.env.CONTROL_PUBLIC_URL, pushToken: process.env.CONTROL_PUSH_TOKEN, adminToken: process.env.CONTROL_ADMIN_TOKEN ?? undefined });
 
 const shutdown = (signal: string) => {
   console.log(`[control] ${signal}: shutting down`);

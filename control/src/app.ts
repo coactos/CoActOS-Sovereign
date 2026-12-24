@@ -3,7 +3,7 @@ import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { SIGNUP_COLUMNS, TENANT_COLUMNS, type ControlDb, type SignupRow, type TenantRow, type TenantStatus } from './db.js';
 import { domainFor, nextPort, projectFor, slugify, validateSlug } from './alloc.js';
-import { renderClaim, renderDashboard, renderLanding, renderLogin, renderVerified, renderWizard } from './render.js';
+import { esc, renderClaim, renderDashboard, renderLanding, renderLogin, renderVerified, renderWizard } from './render.js';
 import { CtlError, toView, type ControlOpts, type Provisioner, type Upgrader } from './types.js';
 
 export function buildApp(db: ControlDb, opts: ControlOpts = {}): FastifyInstance {
@@ -15,6 +15,11 @@ export function buildApp(db: ControlDb, opts: ControlOpts = {}): FastifyInstance
   const upgrader: Upgrader = opts.upgrader ?? (async () => {});
   const mailer = opts.mailer ?? (async () => {});
   const publicBaseUrl = (opts.publicUrl ?? process.env.CONTROL_PUBLIC_URL ?? 'http://localhost:8789').replace(/\/+$/, '');
+  /** Tells the operator something happened. A failed notice never fails the request behind it. */
+  const notifyOperator = (subject: string, html: string): void => {
+    if (!opts.notifyEmail) return;
+    void mailer(opts.notifyEmail, subject.replace(/[\r\n]+/g, ' '), html).catch((e) => console.error('[control] operator notice failed:', e));
+  };
   const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
 
   const get = (domain: string): TenantRow | undefined =>
@@ -105,8 +110,13 @@ export function buildApp(db: ControlDb, opts: ControlOpts = {}): FastifyInstance
 
   app.post<{ Params: { domain: string }; Body: Record<string, unknown> }>('/api/v1/tenants/:domain/claimed', { preHandler: guardPush }, async (req) => {
     const vtnDid = typeof req.body?.vtnDid === 'string' ? req.body.vtnDid : null;
+    const before = get(req.params.domain);
     const res = db.raw.prepare("UPDATE tenants SET status = 'active', vtn_did = ?, claimed_at = unixepoch() WHERE domain = ?").run(vtnDid, req.params.domain);
     if (res.changes === 0) throw new CtlError(404, 'No such tenant.');
+    if (before && !before.claimed_at) {
+      notifyOperator(`Instance claimed: ${before.org_name}`,
+        `<!doctype html><p><strong>${esc(before.org_name)}</strong> has claimed its instance at <a href="https://${before.domain}">${before.domain}</a>.</p>`);
+    }
     return toView(get(req.params.domain)!);
   });
 
@@ -238,14 +248,25 @@ export function buildApp(db: ControlDb, opts: ControlOpts = {}): FastifyInstance
     db.raw.prepare('INSERT INTO signups (id, org_name, slug, email, verify_token_hash) VALUES (?, ?, ?, ?, ?)')
       .run(id, orgName, slug, email, sha256(token));
     const verifyUrl = `${publicBaseUrl}/api/v1/signups/verify?token=${token}`;
-    void mailer(email, 'Verify your CoActOS sign-up', `<!doctype html><p>Verify your email to request a CoActOS organization:</p><p><a href="${verifyUrl}">Verify now</a></p>`).catch((e) => console.error('[control] mailer failed:', e));
-    return { id, verifyUrl };
+    // The link goes only to the inbox: returning it here would let anyone confirm an address
+    // that isn't theirs. If it can't be sent, drop the request so the person can try again.
+    try {
+      await mailer(email, 'Verify your CoActOS sign-up', `<!doctype html><p>Verify your email to request a CoActOS organization:</p><p><a href="${verifyUrl}">Verify now</a></p>`);
+    } catch (e) {
+      console.error('[control] mailer failed:', e);
+      db.raw.prepare('DELETE FROM signups WHERE id = ?').run(id);
+      throw new CtlError(502, 'We could not send the confirmation email. Check the address and try again.');
+    }
+    return { id };
   });
 
   app.get<{ Querystring: { token?: string } }>('/api/v1/signups/verify', async (req, reply) => {
     const hash = sha256(String(req.query.token ?? ''));
     const r = db.raw.prepare('UPDATE signups SET email_verified = 1 WHERE verify_token_hash = ? AND email_verified = 0').run(hash);
     if (r.changes === 0) return reply.status(404).send({ error: 'Unknown or already-verified token.' });
+    const s = db.raw.prepare(`SELECT ${SIGNUP_COLUMNS} FROM signups WHERE verify_token_hash = ?`).get(hash) as unknown as SignupRow;
+    notifyOperator(`New CoActOS request: ${s.org_name}`,
+      `<!doctype html><p><strong>${esc(s.org_name)}</strong> has asked for a hosted instance at <strong>${domainFor(s.slug, base)}</strong>.</p><p>Requested by ${esc(s.email)}, who has confirmed that address.</p><p><a href="${publicBaseUrl}/admin">Review the request</a></p>`);
     return reply.type('text/html').send(renderVerified());
   });
 

@@ -67,8 +67,10 @@ export interface ControlOpts {
   currentVersion?: string;
   /** Scoped token for instance pushes (claimed/usage). Falls back to adminToken. */
   pushToken?: string;
-  /** Sends email (verification, claim links). Absent = dev no-op. */
+  /** Sends email (verification, claim links, operator notices). Absent = no-op. */
   mailer?: (to: string, subject: string, html: string) => Promise<void>;
+  /** Where the operator hears about confirmed requests and claimed instances. Absent = no notices. */
+  notifyEmail?: string;
   /** Public base URL for building verification links (e.g. https://sovereign.coactos.com). */
   publicUrl?: string;
   adminToken?: string;

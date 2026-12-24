@@ -58,6 +58,7 @@ instance/VTA.
 | `CONTROL_ADMIN_TOKEN` | Operator token. |
 | `CONTROL_PUSH_TOKEN` | Instance push token (optional; falls back to admin). |
 | `CONTROL_CURRENT_VERSION` | Version new tenants get; default upgrade target. |
+| `RESEND_API_KEY` · `CONTROL_MAIL_FROM` · `CONTROL_NOTIFY_EMAIL` | Email: provider key, sender, and where operator notices go. |
 | `CONTROL_PUBLIC_URL` | Public base URL for verification links. |
 | `CONTROL_INSTANCES_DIR` | Set to enable real provisioning/upgrading (`instances/<tenant>/.env`). |
 | `CONTROL_COMPOSE_FILE` | Path to `deploy/docker-compose.yml`. |
@@ -68,10 +69,17 @@ instance/VTA.
 
 ## Email
 
-The `mailer` is injectable (`ControlOpts.mailer`). The default is a dev no-op that
-returns the verify link in the `POST /api/v1/signups` response (so the wizard shows a
-"verify now" link directly). Wire a real provider (Resend/Postmark/etc.) in `index.ts`
-for production.
+Sent through Resend when `RESEND_API_KEY` is set (`CONTROL_MAIL_FROM` is the sender). Without
+a key, each email is written to the log instead, which is how to get the verify link locally.
+
+| When | To |
+|---|---|
+| Someone requests an instance | them: a link to confirm their address (never shown on the page) |
+| They confirm it | the operator: a request to review |
+| The operator approves | them: the claim link |
+| The instance is claimed | the operator |
+
+Operator emails go to `CONTROL_NOTIFY_EMAIL`; leave it unset to turn them off.
 
 ## Run (local)
 

@@ -1,6 +1,6 @@
 /** Human-readable HTML for the control-plane dashboard. */
 
-function esc(s: string): string {
+export function esc(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
@@ -127,9 +127,7 @@ document.getElementById('f').addEventListener('submit', async (e) => {
   const j = await res.json().catch(() => ({}));
   r.textContent = '';
   if (!res.ok) { r.textContent = j.error || ('Error ' + res.status); return; }
-  r.appendChild(document.createTextNode('Check your email, or use this link: '));
-  const a = document.createElement('a'); a.href = j.verifyUrl; a.textContent = 'verify now';
-  r.appendChild(a);
+  r.textContent = 'Check your email and open the link we sent you. Once your address is confirmed, we will review your request.';
 });
 </script></body></html>`;
 }
