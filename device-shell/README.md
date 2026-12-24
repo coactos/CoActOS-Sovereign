@@ -41,7 +41,7 @@ protection of the identity.
 
 ```bash
 npm install                 # the two plugins
-npm run setup               # publishes the shell's deps, patches, and pins a JDK 17–21
+npm run setup               # publishes the shell's deps, patches, and pins JDK 21
 npm run build:web           # the UI that has the lock screen
 npm run android:build       # cap sync + gradle assembleDebug
 # or, on an iPad/Mac with Xcode:
@@ -63,8 +63,10 @@ enrolled simply never offers the option.
 1. **A JDK 25 breaks the Android build** — with no `JAVA_HOME` set, Gradle takes the first
    `java` on PATH, and a JDK 25 fails while *evaluating* `settings.gradle` with
    `BUG! … Unsupported class file major version 69` (69 is Java's class-file version — the
-   message says nothing about Java). AGP 8.13 accepts **17–21**. `npm run setup` now resolves
-   a supported JDK and pins it as `org.gradle.java.home`, and `npm run android:build` runs
+   message says nothing about Java). It has to be **JDK 21**: Capacitor compiles for
+   Java 21, so 17 fails too (`invalid source release: 21`). `npm run setup` finds JDK 21 and
+   pins it (`org.gradle.java.home`, and `gradle/gradle-daemon-jvm.properties`, which Android
+   Studio reads), and `npm run android:build` runs
    Gradle through `scripts/gradle.mjs`, which sets it. Override with `COACTOS_JAVA_HOME`.
 2. **`capacitor-native-biometric` cannot be used here** (it was the first candidate): it is
    CocoaPods-only, so Capacitor's SPM path silently skipped it on iOS — and giving it a
@@ -188,7 +190,7 @@ On sign-in the app asks for permission and registers the device token with the i
 ## Build (a machine with the Android SDK)
 
 ```bash
-# Toolchain (set once). AGP 8.13 needs a JDK 17–21 — NOT 25:
+# Toolchain (set once). The Android build needs JDK 21, not 17 and not 25:
 export ANDROID_HOME="$HOME/Library/Android/sdk"
 export JAVA_HOME="$(/usr/libexec/java_home -v 21)"
 

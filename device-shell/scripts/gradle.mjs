@@ -9,7 +9,7 @@
  * PATH. On a machine whose default JDK is 25 (Homebrew's, typically) the build dies while
  * evaluating `settings.gradle` — "Unsupported class file major version 69" — which looks
  * like a Gradle or plugin bug and is really just the JDK. `scripts/java-home.mjs` resolves
- * a JDK 17–21 and this runs the wrapper with it, so `npm run android:build` works whatever
+ * a JDK 21 and this runs the wrapper with it, so `npm run android:build` works whatever
  * the shell's default is. Override with `COACTOS_JAVA_HOME`.
  */
 import { execFileSync } from 'node:child_process';
@@ -27,7 +27,7 @@ if (!args.length) {
 
 const jdk = resolveJdk();
 if (!jdk) {
-  console.error(`\nNo JDK 17–21 found.\n\n${jdkAdvice()}\n`);
+  console.error(`\nNo JDK 21 found.\n\n${jdkAdvice()}\n`);
   process.exit(1);
 }
 

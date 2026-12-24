@@ -1,8 +1,8 @@
 /**
  * Which JDK the Android build may run on.
  *
- * AGP 8.13 (and Gradle 8.14's bundled Groovy) accept **JDK 17–21**. A newer JDK fails
- * while *evaluating* `settings.gradle`, with a message that says nothing about Java:
+ * It has to be **JDK 21**. Capacitor 8 compiles its Android code for Java 21, so an older
+ * JDK stops with "invalid source release: 21". A JDK 25 fails while *evaluating* `settings.gradle`, with a message that says nothing about Java:
  *
  *     BUG! exception in phase 'semantic analysis' in source unit '_BuildScript_'
  *     Unsupported class file major version 69
@@ -10,17 +10,17 @@
  * (69 is Java 25 — the class-file version, not a Gradle or plugin problem.) So rather
  * than trusting whatever `java` happens to be first on PATH, the shell resolves a JDK it
  * knows works and pins it: `scripts/gradle.mjs` runs the wrapper with it, and
- * `scripts/setup.mjs` writes it into `android/gradle.properties` as
- * `org.gradle.java.home`, so a hand-run `./gradlew` is fine too.
+ * `scripts/setup.mjs` writes it into the generated `android/` project (`pinGradleJdk`), so
+ * a hand-run `./gradlew` and Android Studio are fine too.
  *
- * Override with `COACTOS_JAVA_HOME=/path/to/jdk` (a JDK 17–21).
+ * Override with `COACTOS_JAVA_HOME=/path/to/jdk` (a JDK 21).
  */
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
-/** The majors AGP 8.13 accepts; 21 first because it is what we test against. */
-export const SUPPORTED_MAJORS = [21, 20, 19, 18, 17];
+/** The majors that can build the app. The release workflow installs the same one. */
+export const SUPPORTED_MAJORS = [21];
 
 /** Major version of a JDK home, from its `release` file (or `java -version` as a fallback). */
 export function jdkMajor(home) {
@@ -83,7 +83,7 @@ function candidates() {
 }
 
 /**
- * The JDK to build with, or null when this machine has none that AGP accepts.
+ * The JDK to build with, or null when this machine has no JDK 21.
  * Returns `{ home, major }`.
  */
 export function resolveJdk() {
@@ -98,12 +98,12 @@ export function resolveJdk() {
 /** What to tell someone whose machine has no usable JDK. */
 export function jdkAdvice() {
   return [
-    'The Android build needs a JDK 17–21 (AGP 8.13 does not accept newer; a JDK 25 fails',
-    'while evaluating settings.gradle with "Unsupported class file major version 69").',
+    'The Android build needs JDK 21: Capacitor compiles for Java 21, and a JDK 25 fails',
+    'while evaluating settings.gradle with "Unsupported class file major version 69".',
     '',
     process.platform === 'darwin'
-      ? '  brew install openjdk@21        # or point COACTOS_JAVA_HOME at an existing JDK 17–21'
-      : '  sudo apt install openjdk-21-jdk   # or point COACTOS_JAVA_HOME at an existing JDK 17–21',
+      ? '  brew install openjdk@21        # or point COACTOS_JAVA_HOME at an existing JDK 21'
+      : '  sudo apt install openjdk-21-jdk   # or point COACTOS_JAVA_HOME at an existing JDK 21',
     '',
     'Then re-run this command. `npm run setup` pins the JDK it finds into',
     'android/gradle.properties, so a plain `./gradlew` works afterwards too.',

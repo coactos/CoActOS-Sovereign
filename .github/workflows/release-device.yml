@@ -22,11 +22,11 @@ jobs:
         with:
           node-version: 24
 
-      # The device-shell build pins a JDK 17–21 (setup.mjs); give it one.
+      # Capacitor compiles its Android code for Java 21, so an older JDK cannot build it.
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
 
       # The web UI (Expo) and the agent bundler belong to the main workspace.
       - name: Install workspace deps

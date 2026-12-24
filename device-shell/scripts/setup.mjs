@@ -17,7 +17,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { jdkAdvice, resolveJdk } from './java-home.mjs';
+import { jdkAdvice, resolveJdk, SUPPORTED_MAJORS } from './java-home.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const NODE_APP = path.join(ROOT, 'www', 'nodejs');
@@ -356,11 +356,15 @@ function verify() {
 /**
  * Pin the JDK Gradle builds with, so the machine's *default* JDK cannot break the build.
  *
- * This is not cosmetic: AGP 8.13 accepts JDK 17–21, and on a machine whose default `java`
+ * This is not cosmetic: the build needs JDK 21, and on a machine whose default `java`
  * is 25 the build dies while evaluating `settings.gradle` with
  * "BUG! … Unsupported class file major version 69" — which reads like a Gradle or plugin
  * bug and is really the JDK. `scripts/gradle.mjs` sets one for `npm run android:build`;
  * writing `org.gradle.java.home` here means a hand-run `./gradlew` gets it too.
+ *
+ * Android Studio does not read that property: it uses the Java it ships with unless the
+ * project says otherwise. `gradle/gradle-daemon-jvm.properties` is Gradle's own way to say
+ * it (8.8+), and Android Studio follows it, so both are written.
  */
 async function pinGradleJdk() {
   const props = path.join(ROOT, 'android', 'gradle.properties');
@@ -369,10 +373,14 @@ async function pinGradleJdk() {
     return;
   }
   const jdk = resolveJdk();
+  fs.writeFileSync(
+    path.join(ROOT, 'android', 'gradle', 'gradle-daemon-jvm.properties'),
+    `# Written by scripts/setup.mjs: the Java version Gradle and Android Studio build with.\ntoolchainVersion=${SUPPORTED_MAJORS[0]}\n`,
+  );
   let src = fs.readFileSync(props, 'utf8').replace(/\n?# CoActOS: the JDK Gradle builds with[\s\S]*?org\.gradle\.java\.home=[^\n]*\n?/g, '\n');
   if (!jdk) {
     fs.writeFileSync(props, src);
-    console.log(`  no JDK 17–21 found — \`npm run android:build\` will stop and say so\n${jdkAdvice()}`);
+    console.log(`  no JDK 21 found — \`npm run android:build\` will stop and say so\n${jdkAdvice()}`);
     return;
   }
   if (/^org\.gradle\.java\.home=/m.test(src)) {
@@ -380,7 +388,7 @@ async function pinGradleJdk() {
     console.log(`  android/gradle.properties already pins org.gradle.java.home (found JDK ${jdk.major})`);
     return;
   }
-  src = `${src.replace(/\s*$/, '')}\n\n# CoActOS: the JDK Gradle builds with (AGP 8.13 wants 17–21; a JDK 25 fails\n# in settings.gradle with "Unsupported class file major version 69").\norg.gradle.java.home=${jdk.home}\n`;
+  src = `${src.replace(/\s*$/, '')}\n\n# CoActOS: the JDK Gradle builds with (Capacitor needs 21; a JDK 25 fails\n# in settings.gradle with "Unsupported class file major version 69").\norg.gradle.java.home=${jdk.home}\n`;
   fs.writeFileSync(props, src);
   console.log(`  pinned Gradle to JDK ${jdk.major} (${jdk.home})`);
 }
@@ -391,7 +399,7 @@ async function main() {
     ['Install www/nodejs deps + the argon2 shim', installNodeApp],
     ['Configure the Android runtime (Node 24)', configureAndroidRuntime],
     ['Pin the Android NDK for the native build', configureAndroidNdk],
-    ['Pin the JDK Gradle builds with (17–21)', pinGradleJdk],
+    ['Pin the JDK Gradle builds with (21)', pinGradleJdk],
     ['Pre-seed Google Maven lint deps (offline build)', ensureOfflineLintDeps],
     ...(iosRequested ? [['Configure the iOS runtime (Node 24 + C++20)', configureIosRuntime]] : []),
     ['Patch the Capacitor Node.js plugin (C++20)', patchPlugin],
