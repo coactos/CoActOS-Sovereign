@@ -3,14 +3,17 @@ import { useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useLoad } from '../../../../use-load';
+import { Avatar } from '../../../../avatar';
+import { DecisionsIcon } from '../../../../icons';
+import { orgParam } from '../../../../session';
 import { VOTE_STATUS, VOTE_TYPES } from '../../../../decision-words';
-import { Badge, Body, Button, Card, Checkbox, ErrorText, Screen, SectionTitle, useTheme } from '../../../../ui';
+import { Actions, Badge, Body, Button, Card, CardTitle, Checkbox, ErrorText, IconButton, Row, Screen, SectionTitle, useTheme } from '../../../../ui';
 
 export default function Vote() {
   const t = useTheme();
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { data, error, act } = useLoad((s, tok) => s.api.vote(tok, id), [id]);
+  const { data, error, act, session } = useLoad((s, tok) => s.api.vote(tok, id), [id]);
   const [multi, setMulti] = useState<string[]>([]);
   const [ranking, setRanking] = useState<string[]>([]);
   useEffect(() => {
@@ -23,6 +26,7 @@ export default function Vote() {
   if (!data) return <Screen title="Vote" onBack={() => router.back()}><ErrorText error={error} /></Screen>;
   const { vote: v, you, results } = data;
   const label = (oid: string) => (oid === 'yes' ? 'Yes' : oid === 'no' ? 'No' : v.options.find((o) => o.id === oid)?.label ?? oid);
+  const base = session ? `/org/${orgParam(session.instance)}` : '';
   const cast = (response: unknown) => void act((s, tok) => s.api.castVote(tok, id, response));
   const mine = you.response;
   const move = (i: number, by: number) => {
@@ -46,9 +50,9 @@ export default function Vote() {
         <Card>
           <Text style={{ color: t.fg, fontWeight: '600', marginBottom: 4 }}>{mine ? 'You can change your vote until it closes' : 'Your vote'}</Text>
           {v.voteType === 'yes_no' ? (
-            <View style={{ flexDirection: 'row', gap: 12 }}>
-              {['yes', 'no'].map((r) => <View key={r} style={{ flex: 1 }}><Button label={label(r)} kind={mine === r ? 'primary' : 'secondary'} onPress={() => cast(r)} /></View>)}
-            </View>
+            <Actions>
+              {['yes', 'no'].map((r) => <Button key={r} label={label(r)} kind={mine === r ? 'primary' : 'secondary'} onPress={() => cast(r)} />)}
+            </Actions>
           ) : null}
           {v.voteType === 'multiple_choice' ? v.options.map((o) => (
             <Button key={o.id} label={o.label} kind={mine === o.id ? 'primary' : 'secondary'} onPress={() => cast(o.id)} />
@@ -66,8 +70,8 @@ export default function Vote() {
               {ranking.map((oid, i) => (
                 <View key={oid} style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 4 }}>
                   <Text style={{ color: t.fg, flex: 1 }}>{i + 1}. {label(oid)}</Text>
-                  {i > 0 ? <Button label="↑" kind="link" onPress={() => move(i, -1)} /> : null}
-                  {i < ranking.length - 1 ? <Button label="↓" kind="link" onPress={() => move(i, 1)} /> : null}
+                  <IconButton label="Move up" bordered={false} disabled={i === 0} icon={<Text style={{ color: t.accent, fontSize: 18 }}>↑</Text>} onPress={() => move(i, -1)} />
+                  <IconButton label="Move down" bordered={false} disabled={i === ranking.length - 1} icon={<Text style={{ color: t.accent, fontSize: 18 }}>↓</Text>} onPress={() => move(i, 1)} />
                 </View>
               ))}
               <Button label="Vote with this ranking" onPress={() => cast(ranking)} />
@@ -87,10 +91,19 @@ export default function Vote() {
           ))}
           {results.abstained ? <Text style={{ color: t.muted }}>Abstained: {results.abstained}</Text> : null}
           {results.rounds && results.rounds.length > 1 ? (
-            <Text style={{ color: t.muted, fontSize: 13, marginTop: 4 }}>
+            <Text style={{ color: t.muted, fontSize: 14, marginTop: 4 }}>
               Instant runoff: {results.rounds.filter((r) => r.eliminated).map((r) => `${label(r.eliminated!)} eliminated`).join(', ')}.
             </Text>
           ) : null}
+        </Card>
+      ) : null}
+      {data.decision ? (
+        <Row icon={<DecisionsIcon color={t.accent} size={20} />} title={data.decision.title} subtitle="The decision this vote led to" onPress={() => router.push(`${base}/decision/${data.decision!.id}` as never)} />
+      ) : data.canBecomeDecision ? (
+        <Card>
+          <CardTitle>Make it a decision</CardTitle>
+          <Body muted>The group can then agree to it, sign it and add the tasks that follow. It is kept in the Decision Log.</Body>
+          <Button label="Turn into a decision" onPress={() => router.push(`${base}/new-decision?voteId=${id}` as never)} />
         </Card>
       ) : null}
       {data.ballots ? (
@@ -103,13 +116,21 @@ export default function Vote() {
       ) : null}
 
       <SectionTitle>Voters ({data.voters.filter((x) => x.voted).length} of {data.voters.length})</SectionTitle>
-      {data.voters.map((x) => <Text key={x.did} style={{ color: x.voted ? t.fg : t.muted }}>{x.voted ? '✓' : '○'} {x.displayName}</Text>)}
+      <Card>
+        {data.voters.map((x) => (
+          <View key={x.did} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 6 }}>
+            <Avatar did={x.did} name={x.displayName} size={32} />
+            <Text style={{ color: t.fg, fontSize: 16, flex: 1 }}>{x.displayName}</Text>
+            {x.voted ? <Badge label="Voted" tone="ok" /> : <Badge label="Not yet" />}
+          </View>
+        ))}
+      </Card>
 
       {you.isCreator && v.status === 'open' ? (
-        <View style={{ flexDirection: 'row', gap: 16, marginTop: 12 }}>
+        <Actions>
           <Button label="Close now and count" kind="link" onPress={() => void act((s, tok) => s.api.closeVote(tok, id))} />
           <Button label="Cancel vote" kind="link" onPress={() => void act((s, tok) => s.api.closeVote(tok, id, true))} />
-        </View>
+        </Actions>
       ) : null}
     </Screen>
   );

@@ -9,7 +9,7 @@ import { AGREEMENT_KINDS } from '@coactos/client-core';
 import { useLoad } from '../../../../use-load';
 import { IS_WEB, orgParam } from '../../../../session';
 import { artifactDigestHint } from '../../../../decision-client';
-import { Badge, Body, Button, Card, ErrorText, Field, Markdown, Screen, SectionTitle, useTheme } from '../../../../ui';
+import { Actions, Badge, Body, Button, Card, ErrorText, Field, Markdown, Screen, SectionTitle, useTheme } from '../../../../ui';
 
 const VERSION_WORDS: Record<string, string> = {
   draft: 'Draft', pending: 'Being signed', active: 'In force', superseded: 'Replaced', retired: 'Retired',
@@ -52,7 +52,7 @@ export default function Agreement() {
         {a.circleName ? <Badge label={a.circleName} /> : null}
         <Badge label={`v${v.version} · ${VERSION_WORDS[v.status]}`} tone={v.status === 'active' ? 'ok' : v.status === 'pending' ? 'accent' : 'muted'} />
       </View>
-      <Text style={{ color: t.muted, fontSize: 13, marginBottom: 8 }}>
+      <Text style={{ color: t.muted, fontSize: 14, marginBottom: 8 }}>
         Signed by {a.signerScope === 'group' ? `everyone in ${a.circleName}` : a.signerScope === 'org' ? 'everyone in the organization' : a.namedSigners.map((p) => p.displayName).join(', ')}
         {' · '}takes effect when {a.threshold === 'all' ? 'everyone has' : 'a majority has'} signed
       </Text>
@@ -69,7 +69,7 @@ export default function Agreement() {
         </Card>
       ) : null}
       {ratification ? (
-        <Text style={{ color: t.muted, fontSize: 13, marginBottom: 8 }}>
+        <Text style={{ color: t.muted, fontSize: 14, marginBottom: 8 }}>
           Version {focus!.version}: {ratification.signed} of {ratification.required} signed · {ratification.needed} needed to take effect
         </Text>
       ) : null}
@@ -79,16 +79,16 @@ export default function Agreement() {
           <Field label="Title" value={draftTitle} onChangeText={setDraftTitle} maxLength={200} />
           <Field label="Text" value={draftText} onChangeText={setDraftText} multiline maxLength={100000} />
           <Field label="What changed (optional)" value={note} onChangeText={setNote} maxLength={1000} />
-          <View style={{ flexDirection: 'row', gap: 12 }}>
-            <View style={{ flex: 1 }}><Button label="Save draft" onPress={() => void act((s, tok) => s.api.editAgreementDraft(tok, id, { title: draftTitle, content: draftText, changeNote: note })).then((ok) => ok && setEditing(false))} /></View>
-            <View style={{ flex: 1 }}><Button label="Cancel" kind="secondary" onPress={() => setEditing(false)} /></View>
-          </View>
+          <Actions>
+            <Button label="Save draft" onPress={() => void act((s, tok) => s.api.editAgreementDraft(tok, id, { title: draftTitle, content: draftText, changeNote: note })).then((ok) => ok && setEditing(false))} />
+            <Button label="Cancel" kind="secondary" onPress={() => setEditing(false)} />
+          </Actions>
         </Card>
       ) : (
         <Card>
-          {v.changeNote ? <Text style={{ color: t.muted, fontSize: 13, marginBottom: 6 }}>Changes: {v.changeNote}</Text> : null}
+          {v.changeNote ? <Text style={{ color: t.muted, fontSize: 14, marginBottom: 6 }}>Changes: {v.changeNote}</Text> : null}
           <Markdown text={v.content} />
-          {v.artifact ? <Text style={{ color: t.muted, fontSize: 12, marginTop: 8 }}>Fingerprint of the signed text: {artifactDigestHint(v.artifact)}</Text> : null}
+          {v.artifact ? <Text style={{ color: t.muted, fontSize: 14, marginTop: 8 }}>Fingerprint of the signed text: {artifactDigestHint(v.artifact)}</Text> : null}
         </Card>
       )}
 
@@ -124,7 +124,7 @@ export default function Agreement() {
             <>
               {!editing ? <Button label={`Edit draft (v${draft.version})`} kind="secondary" onPress={() => { setShown(draft.version); setEditing(true); }} /> : null}
               <Button label={`Publish v${draft.version} for signing`} onPress={() => void act((s, tok) => s.api.agreementAction(tok, id, 'publish'))} />
-              <Text style={{ color: t.muted, fontSize: 12, marginTop: 4 }}>Publishing freezes the text. {focus?.status === 'active' ? `Version ${focus.version} stays in force until the new one takes effect.` : ''}</Text>
+              <Text style={{ color: t.muted, fontSize: 14, marginTop: 4 }}>Publishing freezes the text. {focus?.status === 'active' ? `Version ${focus.version} stays in force until the new one takes effect.` : ''}</Text>
             </>
           ) : <Button label="Start a new version" kind="secondary" onPress={() => void act((s, tok) => s.api.agreementAction(tok, id, 'new-version'))} />}
           {confirmRetire

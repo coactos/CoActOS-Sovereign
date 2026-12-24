@@ -1,101 +1,96 @@
-/** Minimal shared UI for the Phase 3 identity screens (Phase 4 brings the full app shell). */
-import type { ReactNode } from 'react';
-import { ChevronLeftIcon, ChevronRightIcon } from './icons';
+/** The parts every screen is made of. Colours and sizes come from theme.ts. */
+import { Children, cloneElement, Fragment, isValidElement, type ReactElement, type ReactNode, type Ref } from 'react';
 import {
-  ActivityIndicator,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
+  ActivityIndicator, Pressable, ScrollView, Text, TextInput, View,
   type TextInputProps,
 } from 'react-native';
+import { Avatar } from './avatar';
+import { Bell } from './bell';
+import { ChevronLeftIcon, ChevronRightIcon } from './icons';
+import { LobbyButton } from './lobby-button';
+import { CONTROL, HEADING, PAGE_WIDTH, TOP_INSET, useTheme, WIDE_PAGE } from './theme';
 
-const LIGHT = { bg: '#f6f7f9', card: '#ffffff', fg: '#111318', muted: '#5f6b7a', border: '#e8e9ee', accent: '#4f46e5', onAccent: '#ffffff', danger: '#dc2626', ok: '#16a34a' };
-/** Kept for a follow-up light/dark toggle; the UI is light for now. */
-export const DARK = { bg: '#0d1117', card: '#161b22', fg: '#e6edf3', muted: '#8b949e', border: '#30363d', accent: '#818cf8', onAccent: '#ffffff', danger: '#f85149', ok: '#3fb950' };
-export type Theme = typeof LIGHT;
+export { useTheme, type Theme } from './theme';
 
-export function useTheme(): Theme {
-  // Light is the UI's mode. (A light/dark setting can come later; the palette above is ready.)
-  return LIGHT;
-}
+// ── page ────────────────────────────────────────────────────────────────────
 
-export function Screen({ title, onBack, children }: { title?: string; onBack?: () => void; children: ReactNode }) {
+const page = (wide?: boolean) => ({ width: '100%', maxWidth: wide ? WIDE_PAGE : PAGE_WIDTH, alignSelf: 'center', paddingHorizontal: 20 } as const);
+
+/** The bar at the top of every page: the way back (or what the page puts there) on the left, notifications on the right. */
+export function TopBar({ children, wide }: { children?: ReactNode; wide?: boolean }) {
   const t = useTheme();
   return (
-    <ScrollView style={{ backgroundColor: t.bg }} contentContainerStyle={styles.screen} keyboardShouldPersistTaps="handled">
-      {onBack ? (
-        <Pressable onPress={onBack} accessibilityRole="button" hitSlop={12} style={{ flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', marginBottom: 12 }}>
-          <ChevronLeftIcon color={t.accent} size={20} />
-          <Text style={{ color: t.accent, fontSize: 15, fontWeight: '600', marginLeft: 2 }}>Back</Text>
-        </Pressable>
-      ) : null}
-      {title ? <Text style={[styles.title, { color: t.fg }]} accessibilityRole="header">{title}</Text> : null}
-      {children}
-    </ScrollView>
+    <View style={{ backgroundColor: t.card, borderBottomWidth: 1, borderBottomColor: t.border, paddingTop: TOP_INSET, zIndex: 10 }}>
+      <View style={[page(wide), { minHeight: 52, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }]}>
+        <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center' }}>{children}</View>
+        <Bell />
+      </View>
+    </View>
   );
+}
+
+export function PageTitle({ children }: { children: ReactNode }) {
+  const t = useTheme();
+  return <Text accessibilityRole="header" style={{ color: t.deep, fontFamily: HEADING, fontSize: 28, lineHeight: 34, fontWeight: '800', letterSpacing: -0.4, marginBottom: 14 }}>{children}</Text>;
+}
+
+/**
+ * A page. `wide` is for boards; `footer` stays at the bottom (a message box);
+ * `scroller` lets the page scroll itself.
+ */
+export function Screen({ title, onBack, children, wide, footer, scroller, onContentSizeChange }: {
+  title?: string; onBack?: () => void; children: ReactNode; wide?: boolean; footer?: ReactNode;
+  scroller?: Ref<ScrollView>; onContentSizeChange?: () => void;
+}) {
+  const t = useTheme();
+  return (
+    <View style={{ flex: 1, backgroundColor: t.bg }}>
+      <TopBar wide={wide}>
+        {onBack ? (<>
+          <Pressable onPress={onBack} accessibilityRole="button" hitSlop={8} style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', height: CONTROL, paddingHorizontal: 6, opacity: pressed ? 0.6 : 1 })}>
+            <ChevronLeftIcon color={t.accent} size={22} />
+            <Text style={{ color: t.accent, fontSize: 16, fontWeight: '600', marginLeft: 2 }}>Back</Text>
+          </Pressable>
+          <LobbyButton />
+        </>) : <Text style={{ color: t.deep, fontFamily: HEADING, fontSize: 18, fontWeight: '700', marginLeft: 8 }}>CoActOS</Text>}
+      </TopBar>
+      <ScrollView ref={scroller} onContentSizeChange={onContentSizeChange} contentContainerStyle={[page(wide), { paddingTop: 22, paddingBottom: footer ? 16 : 56 }]} keyboardShouldPersistTaps="handled">
+        {title ? <PageTitle>{title}</PageTitle> : null}
+        {withActions(children)}
+      </ScrollView>
+      {footer ? <View style={{ backgroundColor: t.card, borderTopWidth: 1, borderTopColor: t.border }}><View style={[page(wide), { paddingTop: 10, paddingBottom: 14 }]}>{footer}</View></View> : null}
+    </View>
+  );
+}
+
+export function SectionTitle({ children }: { children: ReactNode }) {
+  const t = useTheme();
+  return <Text accessibilityRole="header" style={{ color: t.deep, fontFamily: HEADING, fontSize: 19, lineHeight: 25, fontWeight: '700', marginTop: 26, marginBottom: 10 }}>{children}</Text>;
+}
+
+/** The title of a card. */
+export function CardTitle({ children }: { children: ReactNode }) {
+  const t = useTheme();
+  return <Text style={{ color: t.fg, fontSize: 17, lineHeight: 23, fontWeight: '700' }}>{children}</Text>;
+}
+
+/** Supporting words: a date, who did it, where it belongs. */
+export function Note({ children, tone = 'muted' }: { children: ReactNode; tone?: 'muted' | 'ok' | 'danger' }) {
+  const t = useTheme();
+  return <Text style={{ color: tone === 'ok' ? t.ok : tone === 'danger' ? t.danger : t.muted, fontSize: 14, lineHeight: 20, marginTop: 2 }}>{children}</Text>;
 }
 
 export function Body({ children, muted, style }: { children: ReactNode; muted?: boolean; style?: object }) {
   const t = useTheme();
-  return <Text style={[styles.body, { color: muted ? t.muted : t.fg }, style]}>{children}</Text>;
+  return <Text style={[{ color: muted ? t.muted : t.fg, fontSize: 16, lineHeight: 23, marginBottom: 12 }, style]}>{children}</Text>;
 }
 
-export function Card({ children }: { children: ReactNode }) {
-  const t = useTheme();
-  return <View style={[styles.card, { backgroundColor: t.card, borderColor: t.border }]}>{children}</View>;
-}
-
-export function Button({ label, icon, onPress, kind = 'primary', busy, disabled }: {
-  label: string; icon?: ReactNode; onPress: () => void; kind?: 'primary' | 'secondary' | 'ghost' | 'link'; busy?: boolean; disabled?: boolean;
-}) {
-  const t = useTheme();
-  const off = disabled || busy;
-  if (kind === 'ghost' || kind === 'link') {
-    // A quiet, labelled chip: visibly tappable rather than a bare word-link.
-    return (
-      <Pressable onPress={onPress} disabled={off} accessibilityRole="button" accessibilityState={{ disabled: !!off }}
-        style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', paddingVertical: 10, paddingHorizontal: 16, borderWidth: 1, borderColor: t.border, borderRadius: 10, backgroundColor: t.card, marginVertical: 4, opacity: off ? 0.4 : pressed ? 0.7 : 1 })}>
-        {icon ? <View style={{ marginRight: 6 }}>{icon}</View> : null}
-        <Text style={{ color: t.fg, fontSize: 15, fontWeight: '500' }}>{label}</Text>
-      </Pressable>
-    );
-  }
-  const primary = kind === 'primary';
-  return (
-    <Pressable
-      onPress={onPress}
-      disabled={off}
-      accessibilityRole="button"
-      accessibilityState={{ disabled: !!off, busy: !!busy }}
-      style={({ pressed }) => [
-        styles.button,
-        { flexDirection: 'row', justifyContent: 'center', backgroundColor: primary ? t.accent : t.card, borderColor: primary ? t.accent : t.border, opacity: off ? 0.5 : pressed ? 0.8 : 1 },
-      ]}
-    >
-      {busy ? <ActivityIndicator color={primary ? t.onAccent : t.accent} /> : (
-        <>
-          {icon ? <View style={{ marginRight: 8 }}>{icon}</View> : null}
-          <Text style={{ color: primary ? t.onAccent : t.fg, fontWeight: '600', fontSize: 16 }}>{label}</Text>
-        </>
-      )}
-    </Pressable>
-  );
-}
-
-export function Field({ label, ...props }: TextInputProps & { label: string }) {
+/** `flush` leaves the edges to the content (a list of rows); `strong` is for the one thing to look at. */
+export function Card({ children, flush, strong }: { children: ReactNode; flush?: boolean; strong?: boolean }) {
   const t = useTheme();
   return (
-    <View style={{ marginBottom: 18 }}>
-      <Text style={{ color: t.fg, fontWeight: '600', fontSize: 14, marginBottom: 6 }}>{label}</Text>
-      <TextInput
-        placeholderTextColor={t.muted}
-        {...props}
-        accessibilityLabel={label}
-        style={[styles.input, { color: t.fg, borderColor: t.border, backgroundColor: t.card }, props.multiline && { minHeight: 96, textAlignVertical: 'top' }]}
-      />
+    <View style={{ backgroundColor: t.card, borderRadius: 18, borderWidth: strong ? 2 : 1, borderColor: strong ? t.accent : t.border, padding: flush ? 0 : 18, marginBottom: 12, overflow: flush ? 'hidden' : 'visible' }}>
+      {flush ? children : withActions(children)}
     </View>
   );
 }
@@ -103,51 +98,175 @@ export function Field({ label, ...props }: TextInputProps & { label: string }) {
 export function ErrorText({ error }: { error: string | null }) {
   const t = useTheme();
   if (!error) return null;
-  return <Text accessibilityRole="alert" style={{ color: t.danger, marginVertical: 8 }}>{error}</Text>;
+  return <Text accessibilityRole="alert" style={{ color: t.danger, backgroundColor: t.dangerTint, borderRadius: 12, overflow: 'hidden', paddingHorizontal: 14, paddingVertical: 10, fontSize: 15, lineHeight: 21, marginVertical: 8 }}>{error}</Text>;
 }
 
-export const shortDid = (did: string) => (did.length > 28 ? `${did.slice(0, 18)}…${did.slice(-6)}` : did);
-
-export const styles = StyleSheet.create({
-  screen: { paddingTop: 64, paddingHorizontal: 20, paddingBottom: 56 },
-  title: { fontSize: 28, fontWeight: '800', letterSpacing: -0.4, marginBottom: 20 },
-  body: { fontSize: 15, lineHeight: 22, marginBottom: 16 },
-  card: { borderRadius: 16, padding: 18, marginBottom: 14, borderWidth: 1, shadowColor: '#0b1020', shadowOpacity: 0.05, shadowRadius: 12, shadowOffset: { width: 0, height: 2 }, elevation: 1 },
-  button: { borderWidth: 1, borderRadius: 12, paddingVertical: 12, paddingHorizontal: 20, alignItems: 'center', alignSelf: 'flex-start', marginTop: 12 },
-  input: { borderWidth: 1, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12, fontSize: 16 },
-});
-
-export function Badge({ label, tone = 'muted' }: { label: string; tone?: 'muted' | 'accent' | 'ok' | 'danger' }) {
+/** An intentional empty state: centered icon + title + hint. */
+export function EmptyState({ icon, title, hint }: { icon?: ReactNode; title: string; hint?: string }) {
   const t = useTheme();
-  const color = tone === 'accent' ? t.accent : tone === 'ok' ? t.ok : tone === 'danger' ? t.danger : t.muted;
   return (
-    <Text style={{ color, borderColor: color, borderWidth: 1, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 1, fontSize: 12, marginRight: 6, overflow: 'hidden' }}>
-      {label}
-    </Text>
+    <View style={{ alignItems: 'center', paddingVertical: 28, paddingHorizontal: 16, borderRadius: 18, borderWidth: 1, borderStyle: 'dashed', borderColor: t.border, marginBottom: 12 }}>
+      {icon ? <View style={{ marginBottom: 10 }}>{icon}</View> : null}
+      <Text style={{ color: t.fg, fontSize: 16, fontWeight: '600', textAlign: 'center' }}>{title}</Text>
+      {hint ? <Text style={{ color: t.muted, fontSize: 14, lineHeight: 20, marginTop: 4, textAlign: 'center' }}>{hint}</Text> : null}
+    </View>
   );
 }
 
-export function Segmented<T extends string>({ label, value, options, onChange }: {
-  label: string; value: T; options: Array<[T, string]>; onChange: (v: T) => void;
+// ── buttons ─────────────────────────────────────────────────────────────────
+
+/** Buttons that belong together: side by side, wrapping onto the next line when there is no room. */
+export function Actions({ children }: { children: ReactNode }) {
+  return <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginTop: 10, marginBottom: 10 }}>{children}</View>;
+}
+
+/** Takes conditional groups (`<>…</>`) and rows of buttons apart, so what is next to each other on screen is next to each other here. */
+function flat(children: ReactNode, prefix = ''): ReactNode[] {
+  return Children.toArray(children).flatMap((c): ReactNode[] => {
+    if (!isValidElement(c)) return [c];
+    const key = `${prefix}${c.key ?? ''}`;
+    return c.type === Fragment || c.type === Actions ? flat((c as ReactElement<{ children?: ReactNode }>).props.children, key) : [cloneElement(c, { key })];
+  });
+}
+
+/** Neighbouring buttons become one row, on every page and card, without each screen arranging them. */
+export function withActions(children: ReactNode): ReactNode[] {
+  const out: ReactNode[] = [];
+  let row: ReactElement[] = [];
+  const close = () => { if (row.length) out.push(<Actions key={`actions${row[0].key}`}>{row}</Actions>); row = []; };
+  for (const c of flat(children)) {
+    if (isValidElement(c) && c.type === Button) row.push(c);
+    else { close(); out.push(c); }
+  }
+  close();
+  return out;
+}
+
+/** One size everywhere. `primary` is the thing to do here, `secondary` another way, `link`/`ghost` the quiet ones, `danger` cannot be undone. */
+export function Button({ label, icon, onPress, kind = 'primary', busy, disabled }: {
+  label: string; icon?: ReactNode; onPress: () => void; kind?: 'primary' | 'secondary' | 'ghost' | 'link' | 'danger'; busy?: boolean; disabled?: boolean;
+}) {
+  const t = useTheme();
+  const off = disabled || busy;
+  const look = {
+    primary: { bg: t.accent, line: t.accent, text: t.onAccent },
+    secondary: { bg: t.card, line: t.accent, text: t.accent },
+    ghost: { bg: t.tint, line: t.tint, text: t.deep },
+    link: { bg: t.tint, line: t.tint, text: t.deep },
+    danger: { bg: t.dangerTint, line: t.dangerTint, text: t.danger },
+  }[kind];
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={off}
+      accessibilityRole="button"
+      aria-disabled={!!off} aria-busy={!!busy}
+      style={({ pressed }) => ({
+        flexDirection: 'row', alignItems: 'center', justifyContent: 'center', alignSelf: 'flex-start', maxWidth: '100%', minHeight: CONTROL, minWidth: CONTROL,
+        paddingHorizontal: 16, paddingVertical: 8, borderRadius: CONTROL / 2, borderWidth: 1.5, backgroundColor: look.bg, borderColor: look.line, opacity: off ? 0.45 : pressed ? 0.75 : 1,
+      })}
+    >
+      {busy ? <ActivityIndicator color={look.text} /> : (
+        <>
+          {icon ? <View style={{ marginRight: 8 }}>{icon}</View> : null}
+          <Text style={{ color: look.text, fontWeight: '600', fontSize: 15, lineHeight: 20, flexShrink: 1, textAlign: 'center' }}>{label}</Text>
+        </>
+      )}
+    </Pressable>
+  );
+}
+
+/** Icon-only tappable button (chevrons, close, etc.). */
+export function IconButton({ icon, onPress, label, bordered = true, disabled }: {
+  icon: ReactNode; onPress: () => void; label: string; bordered?: boolean; disabled?: boolean;
+}) {
+  const t = useTheme();
+  const size = bordered ? CONTROL : 36;
+  return (
+    <Pressable onPress={onPress} disabled={disabled} accessibilityRole="button" accessibilityLabel={label} aria-disabled={!!disabled} hitSlop={4}
+      style={({ pressed }) => ({ width: size, height: size, alignItems: 'center', justifyContent: 'center', borderRadius: size / 2, backgroundColor: bordered ? t.tint : 'transparent', opacity: disabled ? 0.3 : pressed ? 0.6 : 1 })}>
+      {icon}
+    </Pressable>
+  );
+}
+
+// ── forms ───────────────────────────────────────────────────────────────────
+
+const labelStyle = (color: string) => ({ color, fontWeight: '600', fontSize: 15, marginBottom: 6 } as const);
+
+export function Field({ label, hint, ...props }: TextInputProps & { label: string; hint?: string }) {
+  const t = useTheme();
+  return (
+    <View style={{ marginBottom: 16 }}>
+      {label ? <Text style={labelStyle(t.fg)}>{label}</Text> : null}
+      <TextInput
+        placeholderTextColor={t.muted}
+        {...props}
+        accessibilityLabel={label || props.placeholder}
+        style={[{ borderWidth: 1, borderRadius: 14, paddingHorizontal: 14, paddingVertical: 11, minHeight: CONTROL + 4, fontSize: 16, color: t.fg, borderColor: '#b9b5d3', backgroundColor: t.card }, props.multiline && { minHeight: 96, textAlignVertical: 'top' }]}
+      />
+      {hint ? <Text style={{ color: t.muted, fontSize: 14, marginTop: 5 }}>{hint}</Text> : null}
+    </View>
+  );
+}
+
+/** Pick one of a few. They wrap, so long names and many choices still fit a phone. */
+export function Segmented<T extends string>({ label, hideLabel, value, options, onChange }: {
+  label: string; hideLabel?: boolean; value: T; options: Array<[T, string]>; onChange: (v: T) => void;
 }) {
   const t = useTheme();
   return (
-    <View style={{ marginBottom: 12 }}>
-      <Text style={{ color: t.fg, fontWeight: '600', marginBottom: 4 }}>{label}</Text>
-      <View style={{ flexDirection: 'row', borderWidth: 1, borderColor: t.border, borderRadius: 8, overflow: 'hidden' }}>
-        {options.map(([v, text]) => (
-          <Pressable
-            key={v}
-            onPress={() => onChange(v)}
-            accessibilityRole="button"
-            accessibilityState={{ selected: v === value }}
-            style={{ flex: 1, paddingVertical: 10, alignItems: 'center', backgroundColor: v === value ? t.accent : 'transparent' }}
-          >
-            <Text style={{ color: v === value ? t.onAccent : t.fg, fontWeight: v === value ? '600' : '400' }}>{text}</Text>
-          </Pressable>
-        ))}
+    <View style={{ marginBottom: 16 }}>
+      {hideLabel ? null : <Text style={labelStyle(t.fg)}>{label}</Text>}
+      <View accessibilityRole="radiogroup" accessibilityLabel={label} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+        {options.map(([v, text]) => {
+          const on = v === value;
+          return (
+            <Pressable key={v} onPress={() => onChange(v)} accessibilityRole="radio" aria-checked={on}
+              style={({ pressed }) => ({ minHeight: 40, justifyContent: 'center', paddingHorizontal: 16, borderRadius: 20, borderWidth: 1, borderColor: on ? t.accent : t.border, backgroundColor: on ? t.accent : t.card, opacity: pressed ? 0.7 : 1 })}>
+              <Text style={{ color: on ? t.onAccent : t.fg, fontSize: 15, fontWeight: on ? '600' : '500' }}>{text}</Text>
+            </Pressable>
+          );
+        })}
       </View>
     </View>
+  );
+}
+
+function Tick({ checked }: { checked: boolean }) {
+  const t = useTheme();
+  return (
+    <View style={{ width: 24, height: 24, borderRadius: 7, borderWidth: 1.5, borderColor: checked ? t.accent : '#b9b5d3', backgroundColor: checked ? t.accent : t.card, alignItems: 'center', justifyContent: 'center' }}>
+      {checked ? <Text style={{ color: t.onAccent, fontSize: 15, lineHeight: 18, fontWeight: '700' }}>✓</Text> : null}
+    </View>
+  );
+}
+
+export function Checkbox({ label, checked, onChange }: { label: string; checked: boolean; onChange: (v: boolean) => void }) {
+  const t = useTheme();
+  return (
+    <Pressable onPress={() => onChange(!checked)} accessibilityRole="checkbox" aria-checked={checked}
+      style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: CONTROL, paddingVertical: 6 }}>
+      <Tick checked={checked} />
+      <Text style={{ color: t.fg, fontSize: 16, lineHeight: 22, flexShrink: 1 }}>{label}</Text>
+    </Pressable>
+  );
+}
+
+/** Something to switch on or off, with a line about what it is. */
+export function ModuleRow({ label, description, checked, onChange }: {
+  label: string; description?: string; checked: boolean; onChange: (v: boolean) => void;
+}) {
+  const t = useTheme();
+  return (
+    <Pressable onPress={() => onChange(!checked)} accessibilityRole="checkbox" aria-checked={checked}
+      style={{ flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 11, borderBottomWidth: 1, borderBottomColor: t.border }}>
+      <Tick checked={checked} />
+      <View style={{ flex: 1 }}>
+        <Text style={{ color: t.fg, fontSize: 16, fontWeight: '600' }}>{label}</Text>
+        {description ? <Text style={{ color: t.muted, fontSize: 14, lineHeight: 19 }}>{description}</Text> : null}
+      </View>
+    </Pressable>
   );
 }
 
@@ -156,61 +275,86 @@ export function PersonPicker({ people, onPick, emptyText }: {
   people: Array<{ did: string; displayName: string }>; onPick: (did: string) => void; emptyText: string;
 }) {
   const t = useTheme();
-  if (!people.length) return <Text style={{ color: t.muted, marginVertical: 8 }}>{emptyText}</Text>;
+  if (!people.length) return <Text style={{ color: t.muted, fontSize: 15, marginVertical: 8 }}>{emptyText}</Text>;
   return (
-    <View style={{ borderWidth: 1, borderColor: t.border, borderRadius: 8, marginVertical: 8 }}>
+    <View style={{ borderWidth: 1, borderColor: t.border, borderRadius: 18, backgroundColor: t.card, overflow: 'hidden', marginVertical: 8 }}>
       {people.map((p, i) => (
         <Pressable key={p.did} onPress={() => onPick(p.did)} accessibilityRole="button"
-          style={{ padding: 12, borderTopWidth: i ? 0.5 : 0, borderColor: t.border }}>
-          <Text style={{ color: t.accent }}>{p.displayName}</Text>
+          style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 14, paddingVertical: 10, borderTopWidth: i ? 1 : 0, borderColor: t.border, backgroundColor: pressed ? t.tint : 'transparent' })}>
+          <Avatar did={p.did} name={p.displayName} size={34} still />
+          <Text style={{ color: t.fg, fontSize: 16, fontWeight: '500' }}>{p.displayName}</Text>
         </Pressable>
       ))}
     </View>
   );
 }
 
-export function SectionTitle({ children }: { children: ReactNode }) {
+// ── lists ───────────────────────────────────────────────────────────────────
+
+export function Badge({ label, tone = 'muted' }: { label: string; tone?: 'muted' | 'accent' | 'ok' | 'danger' | 'warm' }) {
   const t = useTheme();
-  return <Text style={{ color: t.muted, fontSize: 13, fontWeight: '700', letterSpacing: 0.6, textTransform: 'uppercase', marginTop: 32, marginBottom: 14 }}>{children}</Text>;
+  const [color, bg] = { muted: [t.muted, t.bubble], accent: [t.accent, t.tint], ok: [t.ok, t.okTint], danger: [t.danger, t.dangerTint], warm: [t.warm, t.warmTint] }[tone];
+  return (
+    <Text style={{ color, backgroundColor: bg, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 3, fontSize: 13, lineHeight: 18, fontWeight: '600', marginRight: 6, marginVertical: 2, overflow: 'hidden' }}>
+      {label}
+    </Text>
+  );
 }
 
-export function Checkbox({ label, checked, onChange }: { label: string; checked: boolean; onChange: (v: boolean) => void }) {
+/** Something in a list that opens its own page, with whatever it needs to show. */
+export function ListItem({ children, onPress, dim }: { children: ReactNode; onPress: () => void; dim?: boolean }) {
   const t = useTheme();
   return (
-    <Pressable onPress={() => onChange(!checked)} accessibilityRole="checkbox" accessibilityState={{ checked }}
-      style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 8 }}>
-      <View style={{ width: 22, height: 22, borderRadius: 5, borderWidth: 1.5, borderColor: checked ? t.accent : t.border,
-        backgroundColor: checked ? t.accent : 'transparent', alignItems: 'center', justifyContent: 'center', marginRight: 10 }}>
-        {checked ? <Text style={{ color: t.onAccent, fontSize: 14, fontWeight: '700' }}>✓</Text> : null}
-      </View>
-      <Text style={{ color: t.fg, fontSize: 15, flexShrink: 1 }}>{label}</Text>
+    <Pressable onPress={onPress} accessibilityRole="button"
+      style={({ pressed }) => ({ alignItems: 'flex-start', borderWidth: 1, borderColor: t.border, borderRadius: 18, paddingHorizontal: 16, paddingVertical: 13, marginBottom: 10, backgroundColor: pressed ? t.tint : t.card, opacity: dim ? 0.65 : 1 })}>
+      {children}
     </Pressable>
   );
 }
 
-/** A toggle row in a list: checkbox + label on the left, a short description on the right. */
-export function ModuleRow({ label, description, checked, onChange }: {
-  label: string; description?: string; checked: boolean; onChange: (v: boolean) => void;
+/** A full-width tappable list item: leading icon, title/subtitle, trailing affordance. */
+export function Row({ icon, title, subtitle, onPress, trailing, strong }: {
+  icon?: ReactNode; title: string; subtitle?: string; onPress: () => void; trailing?: ReactNode; strong?: boolean;
 }) {
   const t = useTheme();
   return (
-    <Pressable onPress={() => onChange(!checked)} accessibilityRole="checkbox" accessibilityState={{ checked }}
-      style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 13, borderBottomWidth: 0.5, borderBottomColor: t.border }}>
-      <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', marginRight: 14 }}>
-        <View style={{ width: 22, height: 22, borderRadius: 5, borderWidth: 1.5, borderColor: checked ? t.accent : t.border,
-          backgroundColor: checked ? t.accent : 'transparent', alignItems: 'center', justifyContent: 'center', marginRight: 12 }}>
-          {checked ? <Text style={{ color: t.onAccent, fontSize: 14, fontWeight: '700' }}>✓</Text> : null}
-        </View>
-        <Text style={{ color: t.fg, fontSize: 15, fontWeight: '600', flexShrink: 1 }}>{label}</Text>
+    <Pressable onPress={onPress} accessibilityRole="button"
+      style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 64, paddingHorizontal: 16, paddingVertical: 11, borderWidth: 1, borderColor: t.border, borderRadius: 18, backgroundColor: pressed ? t.tint : t.card, marginBottom: 10 })}>
+      {icon ? <IconDisc>{icon}</IconDisc> : null}
+      <View style={{ flex: 1 }}>
+        <Text style={{ color: t.fg, fontSize: 16, lineHeight: 22, fontWeight: strong ? '800' : '600' }}>{title}</Text>
+        {subtitle ? <Text style={{ color: t.muted, fontSize: 14, lineHeight: 19 }}>{subtitle}</Text> : null}
       </View>
-      {description ? <Text style={{ color: t.muted, fontSize: 12, lineHeight: 16, flex: 1, textAlign: 'right' }}>{description}</Text> : null}
+      {trailing ?? <ChevronRightIcon color={t.muted} size={20} />}
     </Pressable>
+  );
+}
+
+function IconDisc({ children }: { children: ReactNode }) {
+  const t = useTheme();
+  return <View style={{ width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: t.tint }}>{children}</View>;
+}
+
+/** The functions of a Space or organization, as an even grid. */
+export function Tiles({ items }: { items: Array<{ key: string; label: string; icon: (p: { color: string; size?: number }) => ReactNode; onPress: () => void }> }) {
+  const t = useTheme();
+  return (
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
+      {items.map(({ key, label, icon: Icon, onPress }) => (
+        <Pressable key={key} accessibilityRole="button" accessibilityLabel={label} onPress={onPress}
+          style={({ pressed }) => ({ width: '31%', minWidth: 98, maxWidth: 132, minHeight: 104, alignItems: 'center', justifyContent: 'center', gap: 8, paddingVertical: 12, paddingHorizontal: 6, borderWidth: 1, borderColor: t.border, borderRadius: 18, backgroundColor: pressed ? t.tint : t.card })}>
+          <IconDisc><Icon color={t.accent} size={22} /></IconDisc>
+          <Text style={{ color: t.fg, fontSize: 14, lineHeight: 18, fontWeight: '600', textAlign: 'center' }}>{label}</Text>
+        </Pressable>
+      ))}
+    </View>
   );
 }
 
 /** Light markdown for agreement texts: # and ## headings, - bullets, numbered lines, **bold**. */
 export function Markdown({ text }: { text: string }) {
   const t = useTheme();
+  const line16 = { color: t.fg, fontSize: 16, lineHeight: 24 } as const;
   const inline = (s: string, key: string) => s.split(/(\*\*[^*]+\*\*)/g).map((part, i) =>
     part.startsWith('**') && part.endsWith('**')
       ? <Text key={`${key}-${i}`} style={{ fontWeight: '700' }}>{part.slice(2, -2)}</Text>
@@ -222,59 +366,31 @@ export function Markdown({ text }: { text: string }) {
         if (!line.trim()) return <View key={key} style={{ height: 8 }} />;
         const h = /^(#{1,3})\s+(.*)$/.exec(line);
         if (h) {
-          const size = h[1].length === 1 ? 20 : h[1].length === 2 ? 17 : 15;
-          return <Text key={key} style={{ color: t.fg, fontSize: size, fontWeight: '700', marginTop: 6, marginBottom: 2 }}>{inline(h[2], key)}</Text>;
+          const size = h[1].length === 1 ? 21 : h[1].length === 2 ? 18 : 16;
+          return <Text key={key} accessibilityRole="header" style={{ color: t.deep, fontFamily: HEADING, fontSize: size, fontWeight: '700', marginTop: 8, marginBottom: 3 }}>{inline(h[2], key)}</Text>;
         }
         const b = /^\s*[-*]\s+(.*)$/.exec(line);
-        if (b) return <Text key={key} style={{ color: t.fg, fontSize: 15, lineHeight: 22, paddingLeft: 12 }}>•  {inline(b[1], key)}</Text>;
+        if (b) return <Text key={key} style={[line16, { paddingLeft: 12 }]}>•  {inline(b[1], key)}</Text>;
         const n = /^\s*(\d+)\.\s+(.*)$/.exec(line);
-        if (n) return <Text key={key} style={{ color: t.fg, fontSize: 15, lineHeight: 22, paddingLeft: 12 }}>{n[1]}.  {inline(n[2], key)}</Text>;
-        return <Text key={key} style={{ color: t.fg, fontSize: 15, lineHeight: 22 }}>{inline(line, key)}</Text>;
+        if (n) return <Text key={key} style={[line16, { paddingLeft: 12 }]}>{n[1]}.  {inline(n[2], key)}</Text>;
+        return <Text key={key} style={line16}>{inline(line, key)}</Text>;
       })}
     </View>
   );
 }
 
+// ── words ───────────────────────────────────────────────────────────────────
 
-/** Icon-only tappable button (chevrons, close, etc.), bordered so it reads as a button. */
-export function IconButton({ icon, onPress, label, bordered = true }: {
-  icon: ReactNode; onPress: () => void; label: string; bordered?: boolean;
-}) {
-  const t = useTheme();
-  return (
-    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label} hitSlop={8}
-      style={({ pressed }) => ({ padding: 9, borderRadius: 10, borderWidth: bordered ? 1 : 0, borderColor: t.border, backgroundColor: t.card, opacity: pressed ? 0.6 : 1 })}>
-      {icon}
-    </Pressable>
-  );
-}
+export const shortDid = (did: string) => (did.length > 28 ? `${did.slice(0, 18)}…${did.slice(-6)}` : did);
 
-/** A full-width tappable list item: leading icon, title/subtitle, trailing affordance. */
-export function Row({ icon, title, subtitle, onPress, trailing }: {
-  icon?: ReactNode; title: string; subtitle?: string; onPress: () => void; trailing?: ReactNode;
-}) {
-  const t = useTheme();
-  return (
-    <Pressable onPress={onPress} accessibilityRole="button"
-      style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', padding: 14, borderWidth: 1, borderColor: t.border, borderRadius: 12, backgroundColor: t.card, marginBottom: 10, opacity: pressed ? 0.7 : 1 })}>
-      {icon ? <View style={{ marginRight: 12 }}>{icon}</View> : null}
-      <View style={{ flex: 1 }}>
-        <Text style={{ color: t.fg, fontSize: 16, fontWeight: '600' }}>{title}</Text>
-        {subtitle ? <Text style={{ color: t.muted, fontSize: 12, marginTop: 2 }}>{subtitle}</Text> : null}
-      </View>
-      {trailing ?? <ChevronRightIcon color={t.muted} size={20} />}
-    </Pressable>
-  );
-}
-
-/** An intentional empty state: centered icon + title + hint. */
-export function EmptyState({ icon, title, hint }: { icon?: ReactNode; title: string; hint?: string }) {
-  const t = useTheme();
-  return (
-    <View style={{ alignItems: 'center', paddingVertical: 28, paddingHorizontal: 16 }}>
-      {icon ? <View style={{ marginBottom: 10, opacity: 0.55 }}>{icon}</View> : null}
-      <Text style={{ color: t.fg, fontSize: 15, fontWeight: '600', textAlign: 'center' }}>{title}</Text>
-      {hint ? <Text style={{ color: t.muted, fontSize: 13, marginTop: 4, textAlign: 'center' }}>{hint}</Text> : null}
-    </View>
-  );
+/** When something happened, as people say it. */
+export function ago(when: string, now = Date.now()): string {
+  const d = new Date(when);
+  const min = Math.floor((now - d.getTime()) / 60_000);
+  if (min < 1) return 'Just now';
+  if (min < 60) return `${min} min ago`;
+  const time = d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+  if (d.toDateString() === new Date(now).toDateString()) return `Today, ${time}`;
+  if (d.toDateString() === new Date(now - 86_400_000).toDateString()) return `Yesterday, ${time}`;
+  return `${d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', ...(d.getFullYear() === new Date(now).getFullYear() ? {} : { year: 'numeric' }) })}, ${time}`;
 }

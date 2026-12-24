@@ -3,13 +3,13 @@
  * role the person can see, grouped by where it belongs.
  */
 import { Fragment } from 'react';
-import { Pressable, Text } from 'react-native';
+import { Text } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useOrg } from '../../../org-context';
 import { useLoad } from '../../../use-load';
 import { orgParam } from '../../../session';
 import { circleNoun, groupRoles } from '../../../role-list';
-import { Body, Button, ErrorText, Screen, SectionTitle, useTheme } from '../../../ui';
+import { ListItem, Body, Button, ErrorText, Screen, SectionTitle, useTheme } from '../../../ui';
 
 export default function Roles() {
   const t = useTheme();
@@ -43,11 +43,10 @@ export default function Roles() {
         <Fragment key={g.id ?? 'org'}>
           {here ? null : <SectionTitle>{g.label}</SectionTitle>}
           {g.roles.map((r) => (
-            <Pressable key={r.id} accessibilityRole="button" onPress={() => router.push(`${base}/role/${r.id}` as never)}
-              style={{ paddingVertical: 10, borderBottomWidth: 0.5, borderColor: t.border }}>
-              <Text style={{ color: t.fg, fontSize: 16 }}>{r.name}</Text>
-              <Text style={{ color: t.muted, fontSize: 13 }}>{r.holders.length ? r.holders.map((h) => h.displayName).join(', ') : 'Open'}</Text>
-            </Pressable>
+            <ListItem key={r.id} onPress={() => router.push(`${base}/role/${r.id}` as never)}>
+              <Text style={{ color: t.fg, fontSize: 17, fontWeight: '700' }}>{r.name}</Text>
+              <Text style={{ color: t.muted, fontSize: 14 }}>{r.holders.length ? r.holders.map((h) => h.displayName).join(', ') : 'Open'}</Text>
+            </ListItem>
           ))}
         </Fragment>
       ))}

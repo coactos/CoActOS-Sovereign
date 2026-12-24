@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useLoad } from '../../../use-load';
-import { Body, Button, Card, ErrorText, Field, Screen, SectionTitle, useTheme } from '../../../ui';
+import { Actions, Body, Button, Card, ErrorText, Field, Screen, SectionTitle, useTheme } from '../../../ui';
 
 export default function Assets() {
   const t = useTheme();
@@ -50,16 +50,16 @@ export default function Assets() {
       {data?.assets.map((a) => (
         <Card key={a.id}>
           <Text style={{ color: t.fg, fontSize: 16, fontWeight: '600' }}>{a.name}</Text>
-          <Text style={{ color: t.muted, fontSize: 12 }} selectable>{a.kind} · {a.contentRef}</Text>
-          <Text style={{ color: t.muted, fontSize: 12 }}>version {a.version} · {a.binding === 'pinned' ? 'pinned to a digest' : 'a live reference'}{a.mime ? ` · ${a.mime}` : ''}</Text>
+          <Text style={{ color: t.muted, fontSize: 14 }} selectable>{a.kind} · {a.contentRef}</Text>
+          <Text style={{ color: t.muted, fontSize: 14 }}>version {a.version} · {a.binding === 'pinned' ? 'pinned to a digest' : 'a live reference'}{a.mime ? ` · ${a.mime}` : ''}</Text>
           {openV === a.id ? (
             <View style={{ marginTop: 8 }}>
               <Field label="New location (a link or file path)" value={vRef} onChangeText={setVRef} autoCapitalize="none" autoCorrect={false} />
               <Field label="…or a new content digest (pins the new version)" value={vDigest} onChangeText={setVDigest} autoCapitalize="none" autoCorrect={false} placeholder="sha256:…" />
-              <View style={{ flexDirection: 'row', gap: 12 }}>
-                <View style={{ flex: 1 }}><Button label="Record version" onPress={() => newVersion(a.id)} disabled={!vRef.trim() && !vDigest.trim()} /></View>
-                <View style={{ flex: 1 }}><Button label="Cancel" kind="secondary" onPress={() => { setOpenV(null); setVRef(''); setVDigest(''); }} /></View>
-              </View>
+              <Actions>
+                <Button label="Record version" onPress={() => newVersion(a.id)} disabled={!vRef.trim() && !vDigest.trim()} />
+                <Button label="Cancel" kind="secondary" onPress={() => { setOpenV(null); setVRef(''); setVDigest(''); }} />
+              </Actions>
             </View>
           ) : (
             <Button label="New version" kind="link" onPress={() => setOpenV(a.id)} />

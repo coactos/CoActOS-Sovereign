@@ -70,7 +70,7 @@ function KeptDocument({ id }: { id: string }) {
             </Body>
             {data.onPhone ? <Button label="Open the one on this phone" onPress={() => router.push(`/personal-document/${data.onPhone}` as never)} /> : null}
             {d.description ? <Text style={{ color: t.muted, fontSize: 14 }}>{d.description}</Text> : null}
-            {d.tags.length ? <Text style={{ color: t.muted, fontSize: 13 }}>{d.tags.join(', ')}</Text> : null}
+            {d.tags.length ? <Text style={{ color: t.muted, fontSize: 14 }}>{d.tags.join(', ')}</Text> : null}
             <Markdown text={d.content || '*Nothing written yet.*'} />
             {removing ? (
               <>

@@ -23,6 +23,7 @@ export type NotificationKind =
   | 'vote.opened' | 'vote.closed'
   | 'tension.about_you'
   | 'group.added'
+  | 'task.assigned'
   | 'org.applied' | 'org.accepted'
   | 'purpose.changed'
   | 'decision.final_review' | 'decision.final_review_done'
@@ -77,15 +78,17 @@ export class NotificationService {
     }
   }
 
-  async list(m: AuthedMember, opts: { before?: number; limit?: number } = {}) {
+  async list(m: AuthedMember, opts: { before?: number; limit?: number; unread?: boolean } = {}) {
     const limit = Math.min(100, Math.max(1, opts.limit ?? 50));
     const rows = (await this.#db.query(
       `SELECT n.*, a.display_name AS actor_name FROM app.notifications n LEFT JOIN app.members a ON a.identity_uuid = n.actor
-        WHERE n.identity_uuid = $1 AND ($2::bigint IS NULL OR n.id < $2) ORDER BY n.id DESC LIMIT $3`,
-      [m.identityUuid, opts.before ?? null, limit],
+        WHERE n.identity_uuid = $1 AND ($2::bigint IS NULL OR n.id < $2) ${opts.unread ? 'AND n.read_at IS NULL' : ''} ORDER BY n.id DESC LIMIT $3`,
+      [m.identityUuid, opts.before ?? null, limit + 1],
     )).rows;
     return {
-      notifications: rows.map((r) => ({
+      /** There are older ones. */
+      more: rows.length > limit,
+      notifications: rows.slice(0, limit).map((r) => ({
         id: Number(r.id), kind: r.kind as NotificationKind, title: this.#box.openOr(r.title as string), body: this.#box.openOr(r.body as string), link: r.link ? this.#box.openOr(r.link as string) : null,
         actor: r.actor_name as string | null, createdAt: r.created_at as Date, read: Boolean(r.read_at),
       })),

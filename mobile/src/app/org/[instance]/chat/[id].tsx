@@ -3,12 +3,16 @@
  * long polling while the screen is open.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ScrollView, Text, TextInput, View } from 'react-native';
+import { Pressable, type ScrollView, Text, TextInput, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import type { ChatEngine, ChatMessage, ConversationDetail } from '@coactos/client-core';
 import { useOrg } from '../../../../org-context';
 import { orgParam } from '../../../../session';
-import { Button, ErrorText, Screen, useTheme } from '../../../../ui';
+import { Avatar } from '../../../../avatar';
+import { DecisionInChat } from '../../../../decision-in-chat';
+import { CloseIcon, PlusIcon, SendIcon } from '../../../../icons';
+import { CONTROL } from '../../../../theme';
+import { Actions, ago, Body, Button, ErrorText, IconButton, Screen, useTheme } from '../../../../ui';
 
 export default function Conversation() {
   const t = useTheme();
@@ -85,53 +89,67 @@ export default function Conversation() {
     }
   };
 
+  const [menu, setMenu] = useState(false);
+  const inGroup = detail?.kind === 'group';
+  const canSend = Boolean(engine && text.trim()) && !busy;
   return (
-    <Screen title={detail?.title || 'Conversation'} onBack={() => router.back()}>
-      {detail ? (
-        <Text style={{ color: t.muted, fontSize: 13, marginBottom: 8 }}>
-          {detail.members.map((m) => m.displayName).join(', ')} · end-to-end encrypted
-        </Text>
-      ) : null}
-      <ErrorText error={error} />
-      <ScrollView ref={scroll} style={{ maxHeight: 520 }} onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: false })}>
-        {messages.length === 0 && engine ? <Text style={{ color: t.muted, marginVertical: 12 }}>No messages yet.</Text> : null}
-        {messages.map((m) => {
-          const mine = m.senderDid === me?.did;
-          return (
-            <View key={m.seq} style={{ alignSelf: mine ? 'flex-end' : 'flex-start', maxWidth: '85%', marginVertical: 4 }}>
-              {!mine ? <Text style={{ color: t.muted, fontSize: 12, marginBottom: 2 }}>{m.senderName}</Text> : null}
-              <View style={{ backgroundColor: mine ? t.accent : t.card, borderRadius: 14, paddingHorizontal: 12, paddingVertical: 8 }}>
-                {m.content === null
-                  ? <Text style={{ color: mine ? t.onAccent : t.muted, fontStyle: 'italic' }}>🔒 {m.error ?? 'Not readable on this device'}</Text>
-                  : m.content.t === 'text'
-                    ? <Text style={{ color: mine ? t.onAccent : t.fg, fontSize: 15 }}>{m.content.body}</Text>
-                    : (
-                      <View>
-                        <Text style={{ color: mine ? t.onAccent : t.fg, fontWeight: '600' }}>Vote: {m.content.title}</Text>
-                        <Text style={{ color: mine ? t.onAccent : t.accent, textDecorationLine: 'underline' }}
-                          onPress={() => router.push(`${base}/vote/${(m.content as { voteId: string }).voteId}` as never)}>Open the vote</Text>
-                      </View>
-                    )}
-              </View>
-              <Text style={{ color: t.muted, fontSize: 11, alignSelf: mine ? 'flex-end' : 'flex-start' }}>{new Date(m.sentAt).toLocaleTimeString()}</Text>
+    <Screen title={detail?.title || 'Conversation'} onBack={() => router.back()} scroller={scroll} onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: false })}
+      footer={(
+        <>
+          <ErrorText error={error} />
+          {menu ? (
+            <Actions>
+              {inGroup ? <Button label="Propose a decision" onPress={() => { setMenu(false); router.push(`${base}/new-decision?conversationId=${id}` as never); }} /> : null}
+              <Button label="Start a quick vote" kind="secondary" onPress={() => { setMenu(false); router.push(`${base}/new-vote?conversationId=${id}` as never); }} />
+              {detail?.kind === 'adhoc' ? (
+                <Button label="Leave conversation" kind="danger" onPress={() => void (async () => {
+                  await session!.api.changeConversationMembers(await session!.token(), id, { leave: true });
+                  router.back();
+                })()} />
+              ) : null}
+            </Actions>
+          ) : null}
+          <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8 }}>
+            <IconButton label={menu ? 'Close' : 'Propose a decision or start a vote'} icon={menu ? <CloseIcon color={t.accent} size={20} /> : <PlusIcon color={t.accent} size={22} />} onPress={() => setMenu(!menu)} />
+            <TextInput value={text} onChangeText={setText} placeholder="Message" accessibilityLabel="Message" placeholderTextColor={t.muted} multiline numberOfLines={1}
+              style={{ flex: 1, borderWidth: 1, borderColor: '#b9b5d3', borderRadius: CONTROL / 2, paddingHorizontal: 16, paddingVertical: 10, color: t.fg, backgroundColor: t.card, fontSize: 16, lineHeight: 22, minHeight: CONTROL, maxHeight: 130 }} />
+            <Pressable onPress={send} disabled={!canSend} accessibilityRole="button" accessibilityLabel="Send" aria-disabled={!canSend} aria-busy={busy}
+              style={({ pressed }) => ({ width: CONTROL, height: CONTROL, borderRadius: CONTROL / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: t.accent, opacity: canSend ? (pressed ? 0.75 : 1) : 0.4 })}>
+              <SendIcon color={t.onAccent} size={20} />
+            </Pressable>
+          </View>
+        </>
+      )}>
+      {detail ? <Body muted>{detail.members.length > 6 ? `${detail.members.length} members` : detail.members.map((m) => m.displayName).join(', ')}. Only people in this chat can read it.</Body> : null}
+      {messages.length === 0 && engine ? <Body muted>No messages yet.</Body> : null}
+      {messages.map((m, i) => {
+        const mine = m.senderDid === me?.did;
+        const c = m.content;
+        // The same person going on shortly after: no need to say again who it is.
+        const before = messages[i - 1];
+        const goesOn = before && before.senderDid === m.senderDid && before.content?.t === 'text' && Date.parse(m.sentAt) - Date.parse(before.sentAt) < 5 * 60_000;
+        return (
+          <View key={m.seq} style={{ flexDirection: 'row', justifyContent: mine ? 'flex-end' : 'flex-start', gap: 9, marginTop: goesOn ? 4 : 14 }}>
+            {mine ? null : goesOn ? <View style={{ width: 34 }} /> : <Avatar did={m.senderDid} name={m.senderName} size={34} />}
+            <View style={{ flexShrink: 1, maxWidth: c?.t === 'decision' ? '100%' : '82%', flexGrow: c?.t === 'decision' ? 1 : 0, alignItems: mine ? 'flex-end' : 'flex-start' }}>
+              {goesOn ? null : <Text style={{ color: t.muted, fontSize: 13, marginBottom: 3 }}>{mine ? '' : `${m.senderName}  `}{ago(m.sentAt)}</Text>}
+              {c?.t === 'decision' ? <DecisionInChat id={c.decisionId} title={c.title} /> : (
+                <View style={{ backgroundColor: mine ? t.accent : t.bubble, borderRadius: 17, borderTopLeftRadius: mine ? 17 : 5, borderTopRightRadius: mine ? 5 : 17, paddingHorizontal: 14, paddingVertical: 9 }}>
+                  {c === null ? <Text style={{ color: mine ? t.onAccent : t.muted, fontSize: 15, fontStyle: 'italic' }}>{m.error ?? 'Not readable on this device'}</Text>
+                    : c.t === 'text' ? <Text selectable style={{ color: mine ? t.onAccent : t.fg, fontSize: 16, lineHeight: 22 }}>{c.body}</Text>
+                      : c.t === 'vote' ? (
+                        <Pressable accessibilityRole="link" onPress={() => router.push(`${base}/vote/${c.voteId}` as never)}>
+                          <Text style={{ color: mine ? t.onAccent : t.muted, fontSize: 14 }}>Quick vote</Text>
+                          <Text style={{ color: mine ? t.onAccent : t.fg, fontSize: 16, fontWeight: '700' }}>{c.title}</Text>
+                          <Text style={{ color: mine ? t.onAccent : t.accent, fontSize: 15, fontWeight: '600', marginTop: 4 }}>Open the vote</Text>
+                        </Pressable>
+                      ) : <Text style={{ color: mine ? t.onAccent : t.muted, fontSize: 15 }}>Update the app to see this message.</Text>}
+                </View>
+              )}
             </View>
-          );
-        })}
-      </ScrollView>
-      <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8, marginTop: 8 }}>
-        <TextInput value={text} onChangeText={setText} placeholder="Message" placeholderTextColor={t.muted} multiline
-          style={{ flex: 1, borderWidth: 1, borderColor: t.border, borderRadius: 18, paddingHorizontal: 14, paddingVertical: 8, color: t.fg, fontSize: 16, maxHeight: 120 }} />
-        <View style={{ width: 90 }}><Button label="Send" onPress={send} busy={busy} disabled={!engine || !text.trim()} /></View>
-      </View>
-      <View style={{ flexDirection: 'row', gap: 16 }}>
-        <Button label="Start a vote here" kind="link" onPress={() => router.push(`${base}/new-vote?conversationId=${id}` as never)} />
-        {detail?.kind === 'adhoc' ? (
-          <Button label="Leave conversation" kind="link" onPress={() => void (async () => {
-            await session!.api.changeConversationMembers(await session!.token(), id, { leave: true });
-            router.back();
-          })()} />
-        ) : null}
-      </View>
+          </View>
+        );
+      })}
     </Screen>
   );
 }

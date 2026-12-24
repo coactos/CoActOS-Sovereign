@@ -78,10 +78,11 @@ export function messageKeyAt(state: SenderKeyState, n: number): Uint8Array {
 
 export interface MessageContext { conversationId: string; epoch: number; senderKeyId: string }
 
-/** What is encrypted: a text, or a pointer to a shared record (e.g. a vote). */
+/** What is encrypted: a text, or a pointer to a shared record (a vote, a decision). */
 export type ChatContent =
   | { t: 'text'; body: string }
-  | { t: 'vote'; voteId: string; title: string };
+  | { t: 'vote'; voteId: string; title: string }
+  | { t: 'decision'; decisionId: string; title: string };
 
 interface WireMessage { v: 1; n: number; nonce: string; ct: string; sig: string }
 

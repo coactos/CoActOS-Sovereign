@@ -5,7 +5,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useOrg } from '../../../../org-context';
 import { useLoad } from '../../../../use-load';
 import { IS_WEB, orgParam } from '../../../../session';
-import { Badge, Body, Button, Card, ErrorText, Field, PersonPicker, Screen, SectionTitle, useTheme } from '../../../../ui';
+import { Actions, Badge, Body, Button, Card, ErrorText, Field, PersonPicker, Screen, SectionTitle, useTheme } from '../../../../ui';
 
 const PERIOD_LABEL: Record<string, string> = { daily: 'Daily', weekly: 'Weekly', monthly: 'Monthly', quarterly: 'Quarterly', annually: 'Annually', one_time: 'One-time' };
 function fmtMoney(minor: number | null, currency: string): string {
@@ -76,10 +76,10 @@ export default function Role() {
           <Body muted style={{ marginTop: 4, marginBottom: 0 }}>
             {IS_WEB ? 'To accept, sign it in the CoActOS app on your phone.' : 'You accept by signing it with your identity.'}
           </Body>
-          <View style={{ flexDirection: 'row', gap: 12 }}>
-            {IS_WEB || !mine.ceremonyId ? null : <View style={{ flex: 1 }}><Button label="Review and sign" onPress={() => toSign(mine.ceremonyId!)} /></View>}
-            <View style={{ flex: 1 }}><Button label="Decline" kind="secondary" onPress={() => void act((s, tok) => s.api.respondToRoleOffer(tok, mine.id, false))} /></View>
-          </View>
+          <Actions>
+            {IS_WEB || !mine.ceremonyId ? null : <Button label="Review and sign" onPress={() => toSign(mine.ceremonyId!)} />}
+            <Button label="Decline" kind="secondary" onPress={() => void act((s, tok) => s.api.respondToRoleOffer(tok, mine.id, false))} />
+          </Actions>
         </Card>
       ) : null}
 
@@ -88,8 +88,8 @@ export default function Role() {
       {assignments.filter((a) => a.status === 'accepted').map((a) => (
         <View key={a.id} style={{ paddingVertical: 8, borderBottomWidth: 0.5, borderColor: t.border }}>
           <Text style={{ color: t.fg, fontSize: 16 }}>{a.displayName}{a.did === me?.did ? '  (you)' : ''}</Text>
-          <Text style={{ color: t.muted, fontSize: 13 }}>since {new Date(a.respondedAt!).toLocaleDateString()}</Text>
-          {signedBy(a).length ? <Text style={{ color: t.ok, fontSize: 13 }}>✓ Signed by {signedBy(a).join(' and ')}</Text> : null}
+          <Text style={{ color: t.muted, fontSize: 14 }}>since {new Date(a.respondedAt!).toLocaleDateString()}</Text>
+          {signedBy(a).length ? <Text style={{ color: t.ok, fontSize: 14 }}>✓ Signed by {signedBy(a).join(' and ')}</Text> : null}
           {can.assign || a.did === me?.did ? (
             <Button label={a.did === me?.did ? 'Step down' : 'End this assignment'} kind="link"
               onPress={() => void act((s, tok) => s.api.endRoleAssignment(tok, a.id))} />
@@ -107,7 +107,7 @@ export default function Role() {
             </Text>
             <View style={{ flexDirection: 'row', gap: 16 }}>
               {myTurn && !IS_WEB ? <Button label="Sign the offer" kind="link" onPress={() => toSign(a.ceremonyId!)} /> : null}
-              {myTurn && IS_WEB ? <Text style={{ color: t.muted, fontSize: 13, marginTop: 4 }}>Sign it in the CoActOS app on your phone.</Text> : null}
+              {myTurn && IS_WEB ? <Text style={{ color: t.muted, fontSize: 14, marginTop: 4 }}>Sign it in the CoActOS app on your phone.</Text> : null}
               {can.assign || a.offeredBy === me?.displayName ? (
                 <Button label="Withdraw" kind="link" onPress={() => void act((s, tok) => s.api.endRoleAssignment(tok, a.id))} />
               ) : null}
@@ -149,10 +149,10 @@ export default function Role() {
             <Card key={i.id}>
               <Text style={{ color: t.fg, fontWeight: '600' }}>{i.displayName}</Text>
               {i.message ? <Body muted style={{ marginTop: 4 }}>“{i.message}”</Body> : null}
-              <View style={{ flexDirection: 'row', gap: 16 }}>
+              <Actions>
                 <Button label="Offer the role" kind="link" onPress={() => void act((s, tok) => s.api.offerRole(tok, id, i.did))} />
                 <Button label="Decline" kind="link" onPress={() => void act((s, tok) => s.api.declineRoleInterest(tok, i.id))} />
-              </View>
+              </Actions>
             </Card>
           ))}
         </>

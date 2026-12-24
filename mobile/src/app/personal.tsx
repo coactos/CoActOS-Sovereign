@@ -6,7 +6,7 @@
 import { useCallback, useState } from 'react';
 import { Text, View } from 'react-native';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
-import { Body, Button, Card, ErrorText, Field, Screen, SectionTitle, useTheme } from '../ui';
+import { Actions, Body, Button, Card, ErrorText, Field, Screen, SectionTitle, useTheme } from '../ui';
 import { personalSpace, type Asset, type AssetVersion } from '../personal-space';
 import { IS_WEB, knownOrgs, orgParam, WEB_INSTANCE } from '../session';
 import { PERSONAL_PLACE } from '../place';
@@ -156,23 +156,23 @@ export default function Personal() {
       {assets.map((a) => (
         <Card key={a.uuid}>
           <Text style={{ color: t.fg, fontSize: 16, fontWeight: '600' }}>{a.name}</Text>
-          <Text style={{ color: t.muted, fontSize: 12 }} selectable>{a.kind} · {a.contentRef}</Text>
-          <Text style={{ color: t.muted, fontSize: 12 }}>
+          <Text style={{ color: t.muted, fontSize: 14 }} selectable>{a.kind} · {a.contentRef}</Text>
+          <Text style={{ color: t.muted, fontSize: 14 }}>
             version {a.version} · {a.binding === 'pinned' ? 'pinned to a digest' : 'a live reference'}
           </Text>
           {a.attestationUuid
-            ? <Text style={{ color: t.muted, fontSize: 12 }}>attested{a.contentDigest ? ` · ${a.contentDigest.slice(0, 24)}…` : ''}</Text>
+            ? <Text style={{ color: t.muted, fontSize: 14 }}>attested{a.contentDigest ? ` · ${a.contentDigest.slice(0, 24)}…` : ''}</Text>
             : null}
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 16, marginTop: 8 }}>
+          <Actions>
             <Button label={a.attestationUuid ? 'Attest again' : 'Attest'} kind="link" onPress={() => attest(a)} busy={busy} />
             <Button label="Share" kind="link" onPress={() => share(a)} />
             <Button label="Stop sharing" kind="link" onPress={() => unshare(a)} />
             <Button label="Versions" kind="link" onPress={() => showVersions(a)} />
-          </View>
+          </Actions>
           {openChain === a.uuid ? (
             <View style={{ marginTop: 8 }}>
               {(chain[a.uuid] ?? []).map((v) => (
-                <Text key={v.uuid} style={{ color: t.muted, fontSize: 12 }}>
+                <Text key={v.uuid} style={{ color: t.muted, fontSize: 14 }}>
                   v{v.version} · {v.binding === 'pinned' ? 'pinned' : 'reference'}
                   {v.contentDigest ? ` · ${v.contentDigest.slice(0, 20)}…` : ''}
                   {v.attestationUuid ? ' · attested' : ''}{v.note ? ` · ${v.note}` : ''}
@@ -181,7 +181,7 @@ export default function Personal() {
               <Field label="New version: content digest" value={vDigest} onChangeText={setVDigest} autoCapitalize="none" autoCorrect={false} placeholder="sha256:…" />
               <Field label="…or a new location" value={vRef} onChangeText={setVRef} autoCapitalize="none" autoCorrect={false} />
               <Button label="Record a new version" kind="secondary" onPress={() => newVersion(a)} busy={busy} disabled={!vDigest.trim() && !vRef.trim()} />
-              <Body muted style={{ fontSize: 12 }}>
+              <Body muted style={{ fontSize: 14 }}>
                 A new version supersedes the current one; the old version keeps the attestation made against it.
               </Body>
             </View>

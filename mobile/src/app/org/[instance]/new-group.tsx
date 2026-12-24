@@ -71,7 +71,7 @@ export default function NewGroup() {
             <Checkbox key={i} label={`${r.name}${r.purpose ? ` — ${r.purpose}` : ''}`} checked={r.create}
               onChange={(v) => setRoles(roles.map((x, j) => (j === i ? { ...x, create: v } : x)))} />
           ))}
-          <Body muted style={{ fontSize: 13 }}>Ticked roles are created in the project; you can edit them or offer them to people afterwards.</Body>
+          <Body muted style={{ fontSize: 14 }}>Ticked roles are created in the project; you can edit them or offer them to people afterwards.</Body>
         </>
       ) : null}
       <ErrorText error={error} />

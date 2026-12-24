@@ -5,7 +5,7 @@ import { useRouter } from 'expo-router';
 import type { PurposeValue, PurposeVersion } from '@coactos/client-core';
 import { useLoad } from '../../../use-load';
 import { orgParam } from '../../../session';
-import { Body, Button, Card, ErrorText, Field, Screen, SectionTitle, useTheme } from '../../../ui';
+import { Actions, Body, Button, Card, ErrorText, Field, Screen, SectionTitle, useTheme } from '../../../ui';
 import { DraftWithAssistant, useDraft } from '../../../ai-drafts';
 
 export default function Purpose() {
@@ -23,7 +23,7 @@ export default function Purpose() {
       {data && !p ? <Body muted>No purpose written yet.{data.you.canEdit ? '' : ' An admin can write it.'}</Body> : null}
       {p && !editing ? <PurposeText p={p} /> : null}
       {p && !editing ? (
-        <Text style={{ color: t.muted, fontSize: 12, marginBottom: 8 }}>
+        <Text style={{ color: t.muted, fontSize: 14, marginBottom: 8 }}>
           Version {p.version} · {p.changedBy} · {new Date(p.createdAt).toLocaleDateString()}{p.changeReason ? ` · ${p.changeReason}` : ''}
         </Text>
       ) : null}
@@ -41,7 +41,7 @@ export default function Purpose() {
             <View key={h.version} style={{ borderBottomWidth: 0.5, borderColor: t.border, paddingVertical: 6 }}>
               <Button kind="link" label={`Version ${h.version} · ${h.changedBy} · ${new Date(h.createdAt).toLocaleDateString()}`}
                 onPress={() => setOpen(open === h.version ? null : h.version)} />
-              {h.changeReason ? <Text style={{ color: t.muted, fontSize: 13 }}>{h.changeReason}</Text> : null}
+              {h.changeReason ? <Text style={{ color: t.muted, fontSize: 14 }}>{h.changeReason}</Text> : null}
               {open === h.version ? <PurposeText p={h} /> : null}
             </View>
           ))}
@@ -55,7 +55,7 @@ function PurposeText({ p }: { p: PurposeVersion }) {
   const t = useTheme();
   const block = (label: string, text: string) => text ? (
     <View style={{ marginBottom: 10 }}>
-      <Text style={{ color: t.muted, fontSize: 12 }}>{label}</Text>
+      <Text style={{ color: t.muted, fontSize: 14 }}>{label}</Text>
       <Text style={{ color: t.fg, fontSize: 17, lineHeight: 24 }} selectable>{text}</Text>
     </View>
   ) : null;
@@ -65,7 +65,7 @@ function PurposeText({ p }: { p: PurposeVersion }) {
       {block('VISION', p.vision)}
       {p.values.length ? (
         <View>
-          <Text style={{ color: t.muted, fontSize: 12 }}>VALUES</Text>
+          <Text style={{ color: t.muted, fontSize: 14 }}>VALUES</Text>
           {p.values.map((v) => (
             <Text key={v.name} style={{ color: t.fg, fontSize: 15, marginTop: 4 }}>
               <Text style={{ fontWeight: '600' }}>{v.name}</Text>{v.description ? ` — ${v.description}` : ''}
@@ -73,7 +73,7 @@ function PurposeText({ p }: { p: PurposeVersion }) {
           ))}
         </View>
       ) : null}
-      {p.keywords.length ? <Text style={{ color: t.muted, fontSize: 13, marginTop: 8 }}>{p.keywords.join(' · ')}</Text> : null}
+      {p.keywords.length ? <Text style={{ color: t.muted, fontSize: 14, marginTop: 8 }}>{p.keywords.join(' · ')}</Text> : null}
     </Card>
   );
 }
@@ -106,20 +106,20 @@ function Editor({ current, onSave, onCancel }: {
           <View style={{ flex: 3 }}><Field label="What it means" value={v.description} onChangeText={(description) => setValue(i, { description })} maxLength={500} /></View>
         </View>
       ))}
-      <View style={{ flexDirection: 'row', gap: 16 }}>
+      <Actions>
         {values.length < 20 ? <Button label="Add a value" kind="link" onPress={() => setValues([...values, { name: '', description: '' }])} /> : null}
         {values.length > 1 ? <Button label="Remove the last" kind="link" onPress={() => setValues(values.slice(0, -1))} /> : null}
-      </View>
+      </Actions>
       <Field label="Keywords (comma-separated)" value={keywords} onChangeText={setKeywords} autoCapitalize="none" />
       {current ? <Field label="Why the change (kept in the history)" value={reason} onChangeText={setReason} maxLength={1000} /> : null}
-      <Body muted style={{ fontSize: 13 }}>Everyone in the organization is told, and the earlier version stays readable.</Body>
+      <Body muted style={{ fontSize: 14 }}>Everyone in the organization is told, and the earlier version stays readable.</Body>
       <View style={{ flexDirection: 'row', gap: 12 }}>
         <View style={{ flex: 1 }}>
           <Button label="Save" onPress={() => void onSave({
             mission, vision, values: values.filter((v) => v.name.trim()), keywords: keywords.split(',').map((k) => k.trim()).filter(Boolean), changeReason: reason,
           })} />
         </View>
-        <View style={{ flex: 1 }}><Button label="Cancel" kind="secondary" onPress={onCancel} /></View>
+        <Button label="Cancel" kind="secondary" onPress={onCancel} />
       </View>
     </Card>
   );

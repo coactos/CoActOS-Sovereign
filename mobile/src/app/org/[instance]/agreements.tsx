@@ -1,11 +1,11 @@
 /** Agreements in the organization or one group. */
-import { Pressable, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { AGREEMENT_KINDS } from '@coactos/client-core';
 import { useOrg } from '../../../org-context';
 import { useLoad } from '../../../use-load';
 import { orgParam } from '../../../session';
-import { Badge, Body, Button, ErrorText, Screen, useTheme } from '../../../ui';
+import { EmptyState, ListItem, Badge, Button, ErrorText, Screen, useTheme } from '../../../ui';
 
 export default function Agreements() {
   const t = useTheme();
@@ -19,10 +19,9 @@ export default function Agreements() {
     <Screen title="Agreements" onBack={() => router.back()}>
       <ErrorText error={error} />
       {circleId || me?.can['agreement.manage'] ? <Button label="New agreement" onPress={() => router.push(`${base}/new-agreement${circleId ? `?circleId=${circleId}` : ''}` as never)} /> : null}
-      {data && !list.length ? <Body muted style={{ marginTop: 12 }}>No agreements yet.</Body> : null}
+      {data && !list.length ? <EmptyState title="No agreements yet" hint="Write down what you expect of each other, and sign it together." /> : null}
       {list.map((a) => (
-        <Pressable key={a.id} accessibilityRole="button" onPress={() => router.push(`${base}/agreement/${a.id}` as never)}
-          style={{ paddingVertical: 10, borderBottomWidth: 0.5, borderColor: t.border, opacity: a.retired ? 0.6 : 1 }}>
+        <ListItem key={a.id} dim={a.retired} onPress={() => router.push(`${base}/agreement/${a.id}` as never)}>
           <Text style={{ color: t.fg, fontSize: 16, fontWeight: '600' }}>{a.title}</Text>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginTop: 4, alignItems: 'center' }}>
             <Badge label={AGREEMENT_KINDS[a.kind]} />
@@ -31,9 +30,9 @@ export default function Agreements() {
               : a.pendingVersion ? <Badge label="Being signed" tone="accent" /> : <Badge label="Draft" />}
             {a.pendingVersion && a.activeVersion ? <Badge label={`v${a.pendingVersion} being signed`} tone="accent" /> : null}
             {a.youNeedToSign ? <Badge label="Waiting for you" tone="danger" /> : null}
-            {a.circleName && !circleId ? <Text style={{ color: t.muted, fontSize: 13 }}>{a.circleName}</Text> : null}
+            {a.circleName && !circleId ? <Text style={{ color: t.muted, fontSize: 14 }}>{a.circleName}</Text> : null}
           </View>
-        </Pressable>
+        </ListItem>
       ))}
     </Screen>
   );

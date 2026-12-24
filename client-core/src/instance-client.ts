@@ -4,11 +4,11 @@ import type { AgreementKind, RatifyThreshold, SignerScope } from './agreements.j
 import type { AgendaItemKind, MeetingKind, Recurrence, Rsvp } from './meetings.js';
 import type { DecisionType, Position, PositionKind, ProcessMode, VoteOption, VoteResults, VoteType } from './decisions.js';
 import type { SpaceModuleState } from './space-modules.js';
-import type { Task, TaskInput, Workboard, WorkboardColumn } from './workboards.js';
+import type { DecisionLog, DecisionTask, DecisionTaskInput, Task, TaskInput, Workboard, WorkboardColumn } from './workboards.js';
 import type { DocumentDetail, DocumentEvent, DocumentSummary } from './documents.js';
 import type { FinanceBalance, FinanceBudget, FinanceDashboard, FinancePeriod, FinanceTransaction, NewBalance, NewBudget, NewTransaction, TransactionKind } from './finances.js';
 import type { SharedSkill, SkillLevel, SkillSnapshot } from './skills.js';
-import type { MyOrgProfile, ProfileSend, SharedProfile } from './profiles.js';
+import type { MemberIcon, MyOrgProfile, ProfileSend, SharedProfile } from './profiles.js';
 
 /** What the governance rules let the signed-in member do in a scope. */
 export type Permissions = Record<GovernedAction, boolean>;
@@ -82,6 +82,8 @@ export interface Me {
   displayName: string;
   isOrgAdmin: boolean;
   joinedAt: string;
+  /** Absent on servers from before icons. */
+  icon?: MemberIcon;
   org: { name: string; vtnDid: string; domain: string };
   signedInWith: 'coactos-key' | 'linked-browser';
   can: Permissions;
@@ -221,6 +223,8 @@ type Person = { did: string; displayName: string };
 export interface DecisionSummary {
   id: string; title: string; decisionType: DecisionType; mode: ProcessMode; status: DecisionStatus;
   circleId: string | null; circleName: string | null; proposedBy: string; currentStep: string | null; createdAt: string; completedAt: string | null;
+  /** It is at the step where people answer and this person has not (absent from older servers). */
+  answerWanted?: boolean;
 }
 
 export interface DecisionDetail {
@@ -228,6 +232,8 @@ export interface DecisionDetail {
     id: string; title: string; decisionType: DecisionType; mode: ProcessMode; status: DecisionStatus;
     circleId: string | null; circleName: string | null; proposal: string; currentProposal: string;
     proposedBy: Person; facilitator: Person | null; tensionId: string | null; createdAt: string; startedAt: string | null; completedAt: string | null;
+    /** The chat it was proposed in (only for people in that chat) and the quick vote it settles. */
+    conversationId?: string | null; voteId?: string | null; voteTitle?: string | null;
   };
   steps: Array<{
     id: string; position: number; type: string; title: string; description: string; guidance: string; participation: 'all' | 'proposer';
@@ -242,13 +248,21 @@ export interface DecisionDetail {
     outcome: string; rationale: string; recordsDigest: string; record: Record<string, any>; ceremony: CeremonyView; createdAt: string;
     /** The AI summary kept when it was finalized (not part of the signed record). */
     aiSummary: DecisionAiSummary | null;
+    /** Created in the Decision Log once the record is signed. */
+    plannedTasks?: DecisionTaskInput[];
   } | null;
+  /** The tasks that follow from it, wherever they are now. */
+  tasks?: DecisionTask[];
   you: { isRunner: boolean; isProposer: boolean; isParticipant: boolean; position: Position | null; canFinalize: boolean; finalizeBlockers: string[] };
 }
 
 export interface NewDecision {
   circleId?: string | null; title: string; proposal: string; decisionType: DecisionType; mode?: ProcessMode;
   participants?: string[]; facilitator?: string; tensionId?: string;
+  /** Propose it in the chat of a group; its members take part. */
+  conversationId?: string;
+  /** The finished quick vote it settles. */
+  voteId?: string;
 }
 
 export interface VoteSummary {
@@ -262,6 +276,8 @@ export interface VoteDetail {
     id: string; circleId: string | null; title: string; description: string; voteType: VoteType; options: VoteOption[];
     allowAbstain: boolean; anonymous: boolean; deadline: string | null; status: VoteSummary['status']; createdBy: Person; createdAt: string; closedAt: string | null;
   };
+  decision?: { id: string; title: string } | null;
+  canBecomeDecision?: boolean;
   voters: Array<Person & { voted: boolean }>;
   results: VoteResults | null;
   ballots: Array<{ displayName: string; response: unknown }> | null;
@@ -582,6 +598,7 @@ export interface MemberSummary {
   displayName: string;
   isOrgAdmin: boolean;
   joinedAt: string;
+  icon?: MemberIcon;
   /** The profile they chose for this organization; absent on servers that do not share profiles yet. */
   profile?: SharedProfile | null;
   /** The skills they do not hide from this organization. */
@@ -695,6 +712,19 @@ export class InstanceClient {
 
   member(token: string, did: string) {
     return this.#call<MemberSummary>('GET', `/api/v1/org/members/${encodeURIComponent(did)}`, { token });
+  }
+
+  /** Everyone's name and icon. */
+  people(token: string) {
+    return this.#call<{ people: Array<{ did: string; displayName: string; icon: MemberIcon }> }>('GET', '/api/v1/org/people', { token });
+  }
+  /** Your icon here: `data` is a base64 PNG or JPEG, `url` a link to a picture. */
+  setIcon(token: string, body: { color?: string; data?: string; url?: string; removePicture?: boolean }) {
+    return this.#call<{ icon: MemberIcon }>('PUT', '/api/v1/me/icon', { token, body });
+  }
+  /** Show your membership card: a link that confirms it for a few minutes. */
+  presentCard(token: string) {
+    return this.#call<{ url: string; expiresAt: string }>('POST', '/api/v1/me/card', { token, body: {} });
   }
 
   updateProfile(token: string, body: { displayName: string }) {
@@ -1025,8 +1055,8 @@ export class InstanceClient {
   setSuggestionStatus(token: string, commentId: string, status: 'integrated' | 'declined' | 'pending') {
     return this.#call<DecisionDetail>('POST', `/api/v1/decision-comments/${encodeURIComponent(commentId)}/suggestion`, { token, body: { status } });
   }
-  finalizeDecision(token: string, id: string, outcome: string, rationale = '') {
-    return this.#call<DecisionDetail>('POST', `/api/v1/decisions/${encodeURIComponent(id)}/finalize`, { token, body: { outcome, rationale } });
+  finalizeDecision(token: string, id: string, outcome: string, rationale = '', tasks: DecisionTaskInput[] = []) {
+    return this.#call<DecisionDetail>('POST', `/api/v1/decisions/${encodeURIComponent(id)}/finalize`, { token, body: { outcome, rationale, ...(tasks.length ? { tasks } : {}) } });
   }
   /** Take back an unsigned decision record so it can be corrected. */
   withdrawDecisionRecord(token: string, id: string) {
@@ -1355,6 +1385,18 @@ export class InstanceClient {
   createTask(token: string, circleId: string, body: TaskInput) {
     return this.#call<{ task: Task }>('POST', `/api/v1/circles/${encodeURIComponent(circleId)}/tasks`, { token, body });
   }
+  /** The Decision Log of a circle, or of the organization (`ORG_SCOPE`). */
+  decisionLog(token: string, circleId: string) {
+    return this.#call<DecisionLog>('GET', `/api/v1/circles/${encodeURIComponent(circleId)}/decision-log`, { token });
+  }
+  /** Every ordinary board of the circles you are in. */
+  myWorkboards(token: string) {
+    return this.#call<{ workboards: Array<{ id: string; name: string; circleId: string; circleName: string }> }>('GET', '/api/v1/me/workboards', { token });
+  }
+  /** Take a task off its board and put it on another, in the same circle or another one. */
+  moveTaskToBoard(token: string, circleId: string, taskId: string, to: { circleId: string; workboardId: string }) {
+    return this.#call<{ task: Task }>('POST', `/api/v1/circles/${encodeURIComponent(circleId)}/tasks/${encodeURIComponent(taskId)}/board`, { token, body: to });
+  }
   updateTask(token: string, circleId: string, taskId: string, body: Partial<TaskInput>) {
     return this.#call<{ task: Task }>('PATCH', `/api/v1/circles/${encodeURIComponent(circleId)}/tasks/${encodeURIComponent(taskId)}`, { token, body });
   }
@@ -1420,8 +1462,9 @@ export class InstanceClient {
 
   // ── notifications ───────────────────────────────────────────────────────
 
-  notifications(token: string, before?: number) {
-    return this.#call<{ notifications: Notification[]; unread: number }>('GET', `/api/v1/notifications${before ? `?before=${before}` : ''}`, { token });
+  notifications(token: string, opts: { before?: number; unread?: boolean } = {}) {
+    const q = [opts.before ? `before=${opts.before}` : '', opts.unread ? 'unread=1' : ''].filter(Boolean).join('&');
+    return this.#call<{ notifications: Notification[]; unread: number; more?: boolean }>('GET', `/api/v1/notifications${q ? `?${q}` : ''}`, { token });
   }
   markNotificationsRead(token: string, body: { ids?: number[]; all?: boolean }) {
     return this.#call<{ unread: number }>('POST', '/api/v1/notifications/read', { token, body });

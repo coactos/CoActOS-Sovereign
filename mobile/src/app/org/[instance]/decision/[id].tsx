@@ -11,7 +11,10 @@ import { useOrg } from '../../../../org-context';
 import { useLoad } from '../../../../use-load';
 import { IS_WEB, orgParam } from '../../../../session';
 import { COMMENT_KINDS, DECISION_STATUS } from '../../../../decision-words';
-import { Badge, Body, Button, Card, ErrorText, Field, Screen, SectionTitle, Segmented, useTheme } from '../../../../ui';
+import { Actions, ago, Badge, Body, Button, Card, CardTitle, ErrorText, Field, Note, Row, Screen, SectionTitle, Segmented, useTheme } from '../../../../ui';
+import { Avatar } from '../../../../avatar';
+import { day } from '../../../../board-columns';
+import { BoardIcon, CheckIcon } from '../../../../icons';
 import { AssistantCard } from '../../../../assistant-card';
 import { useAiEnabled } from '../../../../ai-drafts';
 import type { FinalizeCheck } from '@coactos/client-core';
@@ -46,48 +49,36 @@ export default function Decision() {
   const positionKind = steps.find((s) => s.positions)?.positions ?? null;
   const open = objections.filter((o) => o.status === 'raised' || o.status === 'resolving');
 
+  const tasks = data.tasks ?? [];
+  const planned = data.record?.plannedTasks ?? [];
   return (
     <Screen title={d.title} onBack={() => router.back()}>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginBottom: 8 }}>
-        <Badge label={template.name} />
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
         <Badge label={DECISION_STATUS[d.status]} tone={d.status === 'completed' ? 'ok' : d.status === 'active' ? 'accent' : 'muted'} />
+        <Badge label={template.name} />
         {d.mode === 'realtime' ? <Badge label="Live session" tone="accent" /> : null}
         {d.circleName ? <Badge label={d.circleName} /> : null}
       </View>
-      <Text style={{ color: t.muted, fontSize: 13, marginBottom: 8 }}>
-        Proposed by {d.proposedBy.displayName}{d.facilitator ? ` · facilitated by ${d.facilitator.displayName}` : ''}
-      </Text>
+      <Body muted style={{ marginTop: 6 }}>
+        Proposed by {d.proposedBy.displayName}{d.facilitator ? `, facilitated by ${d.facilitator.displayName}` : ''}{d.voteTitle ? `, after the vote “${d.voteTitle}”` : ''}
+      </Body>
       <ErrorText error={error} />
-
-      <Proposal data={data} act={act} />
-
-      <AssistantCard decisionId={id} status={d.status} hasComments={comments.length > 0} onDraft={onDraft} />
 
       {data.record ? <Record data={data} base={base} onSign={(cid) => router.push(`${base}/sign/${cid}` as never)}
         onWithdraw={() => void act((s, tok) => s.api.withdrawDecisionRecord(tok, id))} /> : null}
-
-      <SectionTitle>Steps</SectionTitle>
-      {steps.map((s) => (
-        <StepRow key={s.id} step={s} current={s.id === data.currentStepId} canReopen={you.isRunner && running && current !== null && s.position < current.position}
-          onReopen={(reason) => void act((api, tok) => api.api.reopenDecisionStep(tok, id, s.id, reason))} />
-      ))}
-
-      {you.isRunner && ['draft', 'active', 'paused'].includes(d.status) ? <RunnerControls data={data} isLast={isLast} act={act} suggestedOutcome={draft} /> : null}
+      <Proposal data={data} act={act} />
+      {d.conversationId ? <Button label="Open the chat" kind="link" onPress={() => router.push(`${base}/chat/${d.conversationId}` as never)} /> : null}
 
       {positionsOpen && you.isParticipant && positionKind ? (
-        <Card>
-          <Text style={{ color: t.fg, fontWeight: '600', marginBottom: 4 }}>Your position</Text>
-          <Text style={{ color: t.muted, fontSize: 13 }}>
-            {you.position ? `You said: ${POSITION_WORDS[you.position]}.` : positionKind === 'consent' ? 'Silence counts as consent, but saying so helps.' : 'Everyone states a position.'}
-          </Text>
-          <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
+        <Card strong>
+          <CardTitle>{you.position ? `You said: ${POSITION_WORDS[you.position]}` : 'What do you say?'}</CardTitle>
+          <Note>{you.position ? 'You can change your answer until it is decided.' : positionKind === 'consent' ? 'Silence counts as consent, but saying so helps.' : 'Everyone states a position.'}</Note>
+          <Actions>
             {POSITIONS[positionKind].map((p: Position) => (
-              <View key={p} style={{ flexGrow: 1 }}>
-                <Button label={POSITION_WORDS[p]} kind={you.position === p ? 'primary' : 'secondary'}
-                  onPress={() => void act((api, tok) => api.api.setPosition(tok, id, p))} />
-              </View>
+              <Button key={p} label={POSITION_WORDS[p]} kind={(you.position ?? POSITIONS[positionKind][0]) === p ? 'primary' : 'secondary'}
+                onPress={() => void act((api, tok) => api.api.setPosition(tok, id, p))} />
             ))}
-          </View>
+          </Actions>
           <ObjectionForm onRaise={(text) => act((api, tok) => api.api.raiseObjection(tok, id, text))} label={positionKind === 'consent' ? 'I have an objection' : 'Explain a concern'} />
         </Card>
       ) : null}
@@ -97,12 +88,13 @@ export default function Decision() {
           <SectionTitle>Objections ({open.length} open)</SectionTitle>
           {objections.map((o) => (
             <Card key={o.id}>
-              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                <Text style={{ color: t.fg, fontWeight: '600', flex: 1 }}>{o.raisedBy.displayName}</Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                <Avatar did={o.raisedBy.did} name={o.raisedBy.displayName} size={32} />
+                <Text style={{ color: t.fg, fontSize: 16, fontWeight: '600', flex: 1 }}>{o.raisedBy.displayName}</Text>
                 <Badge label={o.status} tone={o.status === 'resolved' ? 'ok' : o.status === 'withdrawn' ? 'muted' : 'danger'} />
               </View>
-              <Body style={{ marginTop: 4, marginBottom: 0 }}>{o.text}</Body>
-              {o.resolution ? <Text style={{ color: t.ok, fontSize: 13, marginTop: 4 }}>Resolved: {o.resolution}</Text> : null}
+              <Body style={{ marginTop: 8, marginBottom: 0 }}>{o.text}</Body>
+              {o.resolution ? <Note tone="ok">Resolved: {o.resolution}</Note> : null}
               {running && (o.status === 'raised' || o.status === 'resolving') ? (
                 <ObjectionActions mine={o.raisedBy.did === me?.did} runner={you.isRunner} resolving={o.status === 'resolving'}
                   act={(action, resolution) => act((api, tok) => api.api.updateObjection(tok, o.id, action, resolution))} />
@@ -112,13 +104,57 @@ export default function Decision() {
         </>
       ) : null}
 
+      {you.isRunner && ['draft', 'active', 'paused'].includes(d.status) ? <RunnerControls data={data} isLast={isLast} act={act} suggestedOutcome={draft} /> : null}
+
+      {d.status === 'finalizing' && planned.length ? (
+        <>
+          <SectionTitle>Tasks</SectionTitle>
+          <Card>
+            <Note>These go to the Decision Log once the record is signed.</Note>
+            {planned.map((x, i) => <Text key={i} style={{ color: t.fg, fontSize: 16, lineHeight: 24 }}>• {x.name}{x.dueDate ? `, due ${day(x.dueDate)}` : ''}</Text>)}
+          </Card>
+        </>
+      ) : null}
+      {tasks.length || d.status === 'completed' ? (
+        <>
+          <SectionTitle>Tasks</SectionTitle>
+          {tasks.map((x) => (
+            <Row key={x.id} icon={x.isCompleted ? <CheckIcon color={t.ok} size={20} /> : <BoardIcon color={t.accent} size={20} />} title={x.name}
+              subtitle={[x.onLog ? 'Decision Log' : x.board, x.status, x.assignees.map((p) => p.displayName).join(', '), x.dueDate ? `due ${day(x.dueDate)}` : ''].filter(Boolean).join(' · ')}
+              onPress={() => router.push(`${base}/task/${x.id}?circleId=${x.circleId ?? 'org'}` as never)} />
+          ))}
+          {d.status === 'completed' ? (
+            <>
+              <Button label="Add a task" kind={tasks.length ? 'secondary' : 'primary'} onPress={() => router.push(`${base}/task/new?circleId=${d.circleId ?? 'org'}&decisionId=${id}` as never)} />
+              <Button label="Decision Log" kind="link" onPress={() => router.push(`${base}/decision-log${d.circleId ? `?circleId=${d.circleId}` : ''}` as never)} />
+            </>
+          ) : null}
+        </>
+      ) : null}
+
+      <SectionTitle>Steps</SectionTitle>
+      <Card>
+        {steps.map((s) => (
+          <StepRow key={s.id} step={s} current={s.id === data.currentStepId} canReopen={you.isRunner && running && current !== null && s.position < current.position}
+            onReopen={(reason) => void act((api, tok) => api.api.reopenDecisionStep(tok, id, s.id, reason))} />
+        ))}
+      </Card>
+
+      <AssistantCard decisionId={id} status={d.status} hasComments={comments.length > 0} onDraft={onDraft} />
+
       <SectionTitle>People</SectionTitle>
-      {participants.map((p) => (
-        <View key={p.did} style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 4 }}>
-          <Text style={{ color: t.fg, flex: 1 }}>{p.displayName}{p.did === me?.did ? ' (you)' : ''}{p.role !== 'participant' ? ` · ${p.role}` : ''}</Text>
-          {p.position ? <Badge label={POSITION_WORDS[p.position]} tone={p.position === 'block' ? 'danger' : 'ok'} /> : null}
-        </View>
-      ))}
+      <Card>
+        {participants.map((p) => (
+          <View key={p.did} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 6 }}>
+            <Avatar did={p.did} name={p.displayName} size={34} />
+            <View style={{ flex: 1 }}>
+              <Text style={{ color: t.fg, fontSize: 16 }}>{p.displayName}{p.did === me?.did ? ' (you)' : ''}</Text>
+              {p.role !== 'participant' ? <Text style={{ color: t.muted, fontSize: 14 }}>{p.role[0].toUpperCase() + p.role.slice(1)}</Text> : null}
+            </View>
+            {p.position ? <Badge label={POSITION_WORDS[p.position]} tone={p.position === 'block' ? 'danger' : 'ok'} /> : null}
+          </View>
+        ))}
+      </Card>
 
       <Discussion comments={comments} canComment={you.isParticipant && ['draft', 'active', 'paused'].includes(d.status)} isProposer={you.isProposer}
         act={act} decisionId={id} defaultKind={current?.type === 'seek_advice' || current?.type === 'reactions' ? 'advice' : current?.type === 'clarifying_questions' ? 'clarification' : 'discussion'} />
@@ -138,27 +174,27 @@ function Proposal({ data, act }: { data: DecisionDetail; act: Act }) {
   const canEdit = you.isProposer && ['draft', 'active', 'paused'].includes(d.status);
   return (
     <Card>
-      <Text style={{ color: t.muted, fontSize: 12 }}>PROPOSAL{proposalVersions.length > 1 ? ` · version ${proposalVersions.length}` : ''}</Text>
+      <CardTitle>Proposal{proposalVersions.length > 1 ? ` (version ${proposalVersions.length})` : ''}</CardTitle>
       {editing ? (
         <>
           <Field label="Proposal" value={text} onChangeText={setText} multiline maxLength={20000} />
           <Field label="What changed (optional)" value={note} onChangeText={setNote} maxLength={500} />
-          <Body muted style={{ fontSize: 13 }}>Positions already stated are cleared: people restate them on the new text.</Body>
-          <View style={{ flexDirection: 'row', gap: 12 }}>
-            <View style={{ flex: 1 }}><Button label="Save" onPress={() => void act((s, tok) => s.api.amendProposal(tok, d.id, text, note)).then((ok) => ok && setEditing(false))} /></View>
-            <View style={{ flex: 1 }}><Button label="Cancel" kind="secondary" onPress={() => setEditing(false)} /></View>
-          </View>
+          <Body muted style={{ fontSize: 14 }}>Positions already stated are cleared: people restate them on the new text.</Body>
+          <Actions>
+            <Button label="Save" onPress={() => void act((s, tok) => s.api.amendProposal(tok, d.id, text, note)).then((ok) => ok && setEditing(false))} />
+            <Button label="Cancel" kind="secondary" onPress={() => setEditing(false)} />
+          </Actions>
         </>
       ) : (
         <>
           <Text style={{ color: t.fg, fontSize: 16, lineHeight: 23, marginTop: 4 }} selectable>{d.currentProposal}</Text>
-          <View style={{ flexDirection: 'row', gap: 16 }}>
+          <Actions>
             {canEdit ? <Button label="Amend" kind="link" onPress={() => { setText(d.currentProposal); setEditing(true); }} /> : null}
             {proposalVersions.length > 1 ? <Button label={history ? 'Hide history' : 'History'} kind="link" onPress={() => setHistory(!history)} /> : null}
-          </View>
+          </Actions>
           {history ? proposalVersions.map((v) => (
             <View key={v.version} style={{ borderTopWidth: 0.5, borderColor: t.border, paddingTop: 6, marginTop: 6 }}>
-              <Text style={{ color: t.muted, fontSize: 12 }}>v{v.version} · {v.editedBy} · {new Date(v.editedAt).toLocaleString()}{v.note ? ` · ${v.note}` : ''}</Text>
+              <Text style={{ color: t.muted, fontSize: 14 }}>v{v.version} · {v.editedBy} · {new Date(v.editedAt).toLocaleString()}{v.note ? ` · ${v.note}` : ''}</Text>
               <Text style={{ color: t.fg, fontSize: 14 }}>{v.text}</Text>
             </View>
           )) : null}
@@ -185,8 +221,8 @@ function StepRow({ step, current, canReopen, onReopen }: {
       {current || open ? (
         <View style={{ marginLeft: 22 }}>
           <Text style={{ color: t.fg, fontSize: 14 }}>{step.description}</Text>
-          {open ? <Text style={{ color: t.muted, fontSize: 13, marginTop: 4 }}>{step.guidance}</Text> : <Button label="How this step works" kind="link" onPress={() => setOpen(true)} />}
-          {step.reopenReason ? <Text style={{ color: t.muted, fontSize: 12 }}>Reopened: {step.reopenReason}</Text> : null}
+          {open ? <Text style={{ color: t.muted, fontSize: 14, marginTop: 4 }}>{step.guidance}</Text> : <Button label="How this step works" kind="link" onPress={() => setOpen(true)} />}
+          {step.reopenReason ? <Text style={{ color: t.muted, fontSize: 14 }}>Reopened: {step.reopenReason}</Text> : null}
         </View>
       ) : null}
       {canReopen ? (
@@ -209,11 +245,13 @@ function RunnerControls({ data, isLast, act, suggestedOutcome }: { data: Decisio
   const [outcomeEdited, setOutcomeEdited] = useState(false);
   useEffect(() => { if (!outcomeEdited) setOutcome(d.currentProposal); }, [d.currentProposal, outcomeEdited]);
   const [rationale, setRationale] = useState('');
+  const [tasks, setTasks] = useState<DraftTask[]>([]);
   const [confirmCancel, setConfirmCancel] = useState(false);
   const ai = useAiEnabled();
   const [check, setCheck] = useState<FinalizeCheck | null>(null);
   const [checking, setChecking] = useState(false);
-  const finalize = () => act((s, tok) => s.api.finalizeDecision(tok, d.id, outcome, rationale)).then((ok) => { if (ok) setCheck(null); });
+  const finalize = () => act((s, tok) => s.api.finalizeDecision(tok, d.id, outcome, rationale,
+    tasks.filter((x) => x.name.trim()).map((x) => ({ name: x.name.trim(), assignees: x.who ? [x.who] : [], dueDate: x.due.trim() || null })))).then((ok) => { if (ok) setCheck(null); });
   // As in CoActOS: with the assistant set up, finalizing first checks the decision.
   const tryFinalize = async () => {
     if (!ai) return void finalize();
@@ -234,10 +272,10 @@ function RunnerControls({ data, isLast, act, suggestedOutcome }: { data: Decisio
       {d.status === 'draft' ? <Button label="Start the process" onPress={() => run('start')} /> : null}
       {d.status === 'paused' ? <Button label="Resume" onPress={() => run('resume')} /> : null}
       {d.status === 'active' && !isLast ? (
-        <View style={{ flexDirection: 'row', gap: 12 }}>
-          <View style={{ flex: 2 }}><Button label="Next step" onPress={() => run('advance')} /></View>
-          <View style={{ flex: 1 }}><Button label="Skip" kind="secondary" onPress={() => run('advance', { skip: true })} /></View>
-        </View>
+        <Actions>
+          <Button label="Next step" onPress={() => run('advance')} />
+          <Button label="Skip" kind="secondary" onPress={() => run('advance', { skip: true })} />
+        </Actions>
       ) : null}
       {d.status === 'active' && isLast ? (
         <>
@@ -246,32 +284,33 @@ function RunnerControls({ data, isLast, act, suggestedOutcome }: { data: Decisio
             <Button label="Use the assistant’s draft outcome" kind="link" onPress={() => { setOutcome(suggestedOutcome); setOutcomeEdited(true); }} />
           ) : null}
           <Field label="Why (optional)" value={rationale} onChangeText={setRationale} multiline maxLength={8000} />
-          {you.finalizeBlockers.map((b) => <Text key={b} style={{ color: t.danger, fontSize: 13 }}>• {b}</Text>)}
+          <TaskDrafts tasks={tasks} onChange={setTasks} people={data.participants} />
+          {you.finalizeBlockers.map((b) => <Text key={b} style={{ color: t.danger, fontSize: 14 }}>• {b}</Text>)}
           <Button label={checking ? 'The assistant is checking the decision…' : 'Finalize decision'} disabled={!you.canFinalize || !outcome.trim() || checking}
             busy={checking} onPress={() => void tryFinalize()} />
           {check ? (
             <View style={{ marginTop: 8 }}>
-              {check.aiError ? <Text style={{ color: t.muted, fontSize: 12 }}>The assistant could not be reached ({check.aiError}); you can finalize without its summary.</Text> : null}
+              {check.aiError ? <Text style={{ color: t.muted, fontSize: 14 }}>The assistant could not be reached ({check.aiError}); you can finalize without its summary.</Text> : null}
               {check.reason ? <Text style={{ color: check.canFinalize ? t.fg : t.danger, fontSize: 14, marginBottom: 4 }}>{check.reason}</Text> : null}
               {check.needsFinalReview && check.analysis?.result.proposalAnalysis?.flaggedSections?.length ? (
                 <>
-                  <Text style={{ color: t.muted, fontSize: 12 }}>Not discussed (AI-generated):</Text>
+                  <Text style={{ color: t.muted, fontSize: 14 }}>Not discussed (AI-generated):</Text>
                   {check.analysis.result.proposalAnalysis.flaggedSections.map((f: string, i: number) => <Text key={i} style={{ color: t.fg, fontSize: 14 }}>• {f}</Text>)}
                 </>
               ) : null}
-              {check.warnings.map((w, i) => <Text key={i} style={{ color: t.fg, fontSize: 13 }}>• {w}</Text>)}
+              {check.warnings.map((w, i) => <Text key={i} style={{ color: t.fg, fontSize: 14 }}>• {w}</Text>)}
               {check.needsFinalReview ? (
                 <Button label="Ask everyone to review the final proposal" onPress={() => void act((s, tok) => s.api.requestFinalReview(tok, d.id)).then((ok) => ok && setCheck(null))} />
               ) : null}
               {check.canFinalize ? (
-                <View style={{ flexDirection: 'row', gap: 12 }}>
-                  <View style={{ flex: 1 }}><Button label="Finalize anyway" onPress={() => void finalize()} /></View>
-                  <View style={{ flex: 1 }}><Button label="Go back" kind="secondary" onPress={() => setCheck(null)} /></View>
-                </View>
+                <Actions>
+                  <Button label="Finalize anyway" onPress={() => void finalize()} />
+                  <Button label="Go back" kind="secondary" onPress={() => setCheck(null)} />
+                </Actions>
               ) : <Button label="Close" kind="link" onPress={() => setCheck(null)} />}
             </View>
           ) : null}
-          <Text style={{ color: t.muted, fontSize: 12, marginTop: 4 }}>
+          <Text style={{ color: t.muted, fontSize: 14, marginTop: 4 }}>
             The record is then signed by {TEMPLATE_BY_TYPE[d.decisionType].attester === 'decider' ? 'the decider' : 'the facilitator (or the proposer if there is none)'} on their phone.
           </Text>
         </>
@@ -283,6 +322,29 @@ function RunnerControls({ data, isLast, act, suggestedOutcome }: { data: Decisio
           : <Button label="Cancel decision" kind="link" onPress={() => setConfirmCancel(true)} />
       ) : null}
     </Card>
+  );
+}
+
+interface DraftTask { name: string; who: string; due: string }
+
+/** The tasks that follow, written down while everyone still knows what was meant. */
+function TaskDrafts({ tasks, onChange, people }: { tasks: DraftTask[]; onChange: (t: DraftTask[]) => void; people: DecisionDetail['participants'] }) {
+  const t = useTheme();
+  const set = (i: number, change: Partial<DraftTask>) => onChange(tasks.map((x, j) => (j === i ? { ...x, ...change } : x)));
+  return (
+    <View style={{ marginBottom: 6 }}>
+      <Text style={{ color: t.fg, fontWeight: '600', fontSize: 15 }}>Tasks that follow (optional)</Text>
+      <Note>They land in the Decision Log once the record is signed. From there they can move to a workboard.</Note>
+      {tasks.map((x, i) => (
+        <View key={i} style={{ backgroundColor: t.bubble, borderRadius: 14, padding: 14, marginTop: 10 }}>
+          <Field label={`Task ${i + 1}`} value={x.name} onChangeText={(name) => set(i, { name })} placeholder="Make the posters" maxLength={200} />
+          <Segmented label="Who does it" value={x.who} onChange={(who) => set(i, { who })} options={[['', 'Open'], ...people.map((p): [string, string] => [p.did, p.displayName])]} />
+          <Field label="Due date (optional)" value={x.due} onChangeText={(due) => set(i, { due })} placeholder="YYYY-MM-DD" />
+          <Button label="Remove" kind="link" onPress={() => onChange(tasks.filter((_, j) => j !== i))} />
+        </View>
+      ))}
+      <Actions><Button label={tasks.length ? 'Add another task' : 'Add a task'} kind="secondary" onPress={() => onChange([...tasks, { name: '', who: '', due: '' }])} /></Actions>
+    </View>
   );
 }
 
@@ -305,11 +367,11 @@ function ObjectionActions({ mine, runner, resolving, act }: {
   const [resolvingOpen, setResolvingOpen] = useState(false);
   return (
     <View>
-      <View style={{ flexDirection: 'row', gap: 16 }}>
+      <Actions>
         {mine ? <Button label="Withdraw" kind="link" onPress={() => void act('withdraw')} /> : null}
         {runner && !resolving ? <Button label="Working on it" kind="link" onPress={() => void act('resolving')} /> : null}
         {runner ? <Button label="Mark resolved" kind="link" onPress={() => setResolvingOpen(true)} /> : null}
-      </View>
+      </Actions>
       {resolvingOpen ? (
         <>
           <Field label="How was it resolved?" value={resolution} onChangeText={setResolution} multiline maxLength={4000} />
@@ -336,13 +398,14 @@ function Discussion({ comments, canComment, isProposer, act, decisionId, default
   const one = (c: Comment, depth: number) => (
     <View key={c.id} style={{ marginLeft: depth * 16, paddingVertical: 6, borderTopWidth: depth ? 0 : 0.5, borderColor: t.border }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap' }}>
-        <Text style={{ color: t.fg, fontWeight: '600', marginRight: 6 }}>{c.author.displayName}</Text>
+        <View style={{ marginRight: 9 }}><Avatar did={c.author.did} name={c.author.displayName} size={28} /></View>
+        <Text style={{ color: t.fg, fontSize: 16, fontWeight: '600', marginRight: 8 }}>{c.author.displayName}</Text>
         {c.kind !== 'discussion' ? <Badge label={COMMENT_KINDS[c.kind] ?? c.kind} tone={c.kind === 'suggestion' ? 'accent' : 'muted'} /> : null}
         {c.suggestionStatus && c.suggestionStatus !== 'pending' ? <Badge label={c.suggestionStatus} tone={c.suggestionStatus === 'integrated' ? 'ok' : 'muted'} /> : null}
-        <Text style={{ color: t.muted, fontSize: 12 }}>{new Date(c.createdAt).toLocaleString()}</Text>
+        <Text style={{ color: t.muted, fontSize: 14 }}>{ago(c.createdAt)}</Text>
       </View>
       <Text style={{ color: t.fg, fontSize: 15, marginTop: 2 }}>{c.content}</Text>
-      <View style={{ flexDirection: 'row', gap: 16 }}>
+      <Actions>
         {canComment && depth === 0 ? <Button label="Reply" kind="link" onPress={() => setReplyTo(c)} /> : null}
         {isProposer && c.suggestionStatus === 'pending' ? (
           <>
@@ -350,7 +413,7 @@ function Discussion({ comments, canComment, isProposer, act, decisionId, default
             <Button label="Decline" kind="link" onPress={() => void act((s, tok) => s.api.setSuggestionStatus(tok, c.id, 'declined'))} />
           </>
         ) : null}
-      </View>
+      </Actions>
       {replies(c.id).map((r) => one(r, depth + 1))}
     </View>
   );
@@ -362,7 +425,7 @@ function Discussion({ comments, canComment, isProposer, act, decisionId, default
       {canComment ? (
         <View style={{ marginTop: 8 }}>
           {replyTo ? (
-            <Text style={{ color: t.muted, fontSize: 13 }}>Replying to {replyTo.author.displayName} · <Text style={{ color: t.accent }} onPress={() => setReplyTo(null)}>cancel</Text></Text>
+            <Text style={{ color: t.muted, fontSize: 14 }}>Replying to {replyTo.author.displayName} · <Text style={{ color: t.accent }} onPress={() => setReplyTo(null)}>cancel</Text></Text>
           ) : (
             <Segmented label="Add" value={k} onChange={setKind}
               options={[['discussion', 'Comment'], ['clarification', 'Question'], ['suggestion', 'Suggestion'], ['advice', 'Advice']]} />
@@ -386,39 +449,39 @@ function Record({ data, onSign, onWithdraw }: { data: DecisionDetail; base: stri
     if (!session) return;
     try {
       const r = await session.api.decisionRecords(await session.token(), data.decision.id);
-      setCheck(r.unchanged ? '✓ Unchanged since the decision was recorded.' : '⚠ Changed since the decision was recorded.');
+      setCheck(r.unchanged ? 'Unchanged since the decision was recorded.' : 'Changed since the decision was recorded.');
     } catch (e) {
-      setCheck(`⚠ ${(e as Error).message}`);
+      setCheck((e as Error).message);
     }
   };
   return (
-    <Card>
-      <Text style={{ color: t.muted, fontSize: 12 }}>DECISION RECORD</Text>
-      <Text style={{ color: t.fg, fontSize: 16, fontWeight: '600', marginTop: 4 }}>{rec.outcome}</Text>
+    <Card strong>
+      <Text style={{ color: t.muted, fontSize: 14 }}>{signer?.signedAt ? 'Decided' : 'To be signed'}</Text>
+      <Text style={{ color: t.fg, fontSize: 18, lineHeight: 25, fontWeight: '700', marginTop: 2 }}>{rec.outcome}</Text>
       {rec.rationale ? <Text style={{ color: t.fg, fontSize: 14, marginTop: 4 }}>{rec.rationale}</Text> : null}
       {signer?.signedAt ? (
-        <Text style={{ color: t.ok, fontSize: 13, marginTop: 8 }}>✓ Signed by {signer.displayName} on {new Date(signer.signedAt).toLocaleString()}</Text>
+        <Text style={{ color: t.ok, fontSize: 14, marginTop: 8 }}>Signed by {signer.displayName} on {new Date(signer.signedAt).toLocaleString()}</Text>
       ) : (
-        <Text style={{ color: t.muted, fontSize: 13, marginTop: 8 }}>Waiting for {signer?.displayName}’s signature.</Text>
+        <Text style={{ color: t.muted, fontSize: 14, marginTop: 8 }}>Waiting for {signer?.displayName}’s signature.</Text>
       )}
-      <Text style={{ color: t.muted, fontSize: 12, marginTop: 4 }}>Fingerprint: {artifactDigestHint(rec.record)}</Text>
+      <Text style={{ color: t.muted, fontSize: 14, marginTop: 4 }}>Fingerprint: {artifactDigestHint(rec.record)}</Text>
       {rec.aiSummary ? (
         <View style={{ marginTop: 10, paddingTop: 8, borderTopWidth: 0.5, borderColor: t.border }}>
-          <Text style={{ color: t.muted, fontSize: 12 }}>SUMMARY · AI-generated ({rec.aiSummary.model}), not part of the signed record</Text>
+          <Text style={{ color: t.muted, fontSize: 14 }}>Summary, AI-generated ({rec.aiSummary.model}), not part of the signed record</Text>
           {rec.aiSummary.summary ? <Text style={{ color: t.fg, fontSize: 14, marginTop: 4 }}>{rec.aiSummary.summary}</Text> : null}
           {rec.aiSummary.keyDiscussionPoints?.length ? (
             <View style={{ marginTop: 4 }}>
-              <Text style={{ color: t.muted, fontSize: 12 }}>Key discussion points</Text>
+              <Text style={{ color: t.muted, fontSize: 14 }}>Key discussion points</Text>
               {rec.aiSummary.keyDiscussionPoints.map((x, i) => <Text key={i} style={{ color: t.fg, fontSize: 14 }}>• {x}</Text>)}
             </View>
           ) : null}
           {rec.aiSummary.integratedSuggestions?.length ? (
             <View style={{ marginTop: 4 }}>
-              <Text style={{ color: t.muted, fontSize: 12 }}>Suggestions taken in</Text>
+              <Text style={{ color: t.muted, fontSize: 14 }}>Suggestions taken in</Text>
               {rec.aiSummary.integratedSuggestions.map((x, i) => <Text key={i} style={{ color: t.fg, fontSize: 14 }}>• {x}</Text>)}
             </View>
           ) : null}
-          <Text style={{ color: t.muted, fontSize: 12, marginTop: 4 }}>{rec.aiSummary.participantCount} people took part · {rec.aiSummary.commentCount} comments</Text>
+          <Text style={{ color: t.muted, fontSize: 14, marginTop: 4 }}>{rec.aiSummary.participantCount} people took part · {rec.aiSummary.commentCount} comments</Text>
         </View>
       ) : null}
       {myTurn ? (IS_WEB
@@ -428,7 +491,7 @@ function Record({ data, onSign, onWithdraw }: { data: DecisionDetail; base: stri
       {signer?.signedAt ? (
         <>
           <Button label="Check the recorded positions and objections" kind="link" onPress={() => void verify()} />
-          {check ? <Text style={{ color: check.startsWith('✓') ? t.ok : t.danger, fontSize: 13 }}>{check}</Text> : null}
+          {check ? <Text style={{ color: check.startsWith('Unchanged') ? t.ok : t.danger, fontSize: 14 }}>{check}</Text> : null}
         </>
       ) : null}
     </Card>

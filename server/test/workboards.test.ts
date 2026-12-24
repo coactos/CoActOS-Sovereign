@@ -53,6 +53,7 @@ test('a board lives on a circle; admins edit structure, members move tasks', asy
   const { workboards } = await api().workboards(await tok(grace), circle.id);
   const board = workboards[0];
   assert.equal(board.taskPositions.length, 1);
+  assert.equal(board.taskPositions[0].task.assignees[0].displayName, 'Grace'); // a board names its people too
   assert.equal(board.taskPositions[0].columnId, 'todo');
   assert.equal(board.taskPositions[0].task.id, task.id, 'the board carries each task’s id');
 

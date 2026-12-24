@@ -4,7 +4,7 @@ import { Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import type { AiProvider, AiProviderKind } from '@coactos/client-core';
 import { useLoad } from '../../../use-load';
-import { Badge, Body, Button, Card, Checkbox, ErrorText, Field, Screen, SectionTitle, Segmented, useTheme } from '../../../ui';
+import { Actions, Badge, Body, Button, Card, Checkbox, ErrorText, Field, Screen, SectionTitle, Segmented, useTheme } from '../../../ui';
 
 const KIND_WORDS: Record<AiProviderKind, string> = { anthropic: 'Anthropic (Claude)', openai: 'OpenAI', 'openai-compatible': 'Local / compatible server' };
 
@@ -41,13 +41,13 @@ export default function AiSettings() {
           <SectionTitle>Use</SectionTitle>
           {data.usage.byMonth.map((u) => (
             <View key={`${u.month}${u.providerKind}${u.model}`} style={{ flexDirection: 'row', paddingVertical: 3, borderBottomWidth: 0.5, borderColor: t.border }}>
-              <Text style={{ color: t.fg, flex: 1, fontSize: 13 }}>{u.month} · {u.model}</Text>
-              <Text style={{ color: t.fg, fontSize: 13 }}>
+              <Text style={{ color: t.fg, flex: 1, fontSize: 14 }}>{u.month} · {u.model}</Text>
+              <Text style={{ color: t.fg, fontSize: 14 }}>
                 {u.calls} calls{u.failed ? ` (${u.failed} failed)` : ''} · {(u.inputTokens + u.outputTokens).toLocaleString()} tokens
               </Text>
             </View>
           ))}
-          <Text style={{ color: t.muted, fontSize: 12, marginTop: 6 }}>
+          <Text style={{ color: t.muted, fontSize: 14, marginTop: 6 }}>
             Last 30 days: {data.usage.last30Days.map((f) => `${f.feature.replace('decision.', '')} ${f.calls}`).join(' · ')}
           </Text>
         </>
@@ -68,18 +68,18 @@ function ProviderRow({ p, first, last, test, act, onTest }: { p: AiProvider; fir
         <Text style={{ color: t.fg, fontWeight: '600', fontSize: 16, flex: 1 }}>{p.label || KIND_WORDS[p.kind]}</Text>
         {!p.enabled ? <Badge label="Off" /> : null}
       </View>
-      <Text style={{ color: t.muted, fontSize: 13 }}>
+      <Text style={{ color: t.muted, fontSize: 14 }}>
         {KIND_WORDS[p.kind]} · {p.model}{p.baseUrl ? ` · ${p.baseUrl}` : ''}{p.hasKey ? ` · key ${p.keyHint}` : ' · no key'}
       </Text>
-      {test ? <Text style={{ color: test.startsWith('✓') ? t.ok : test.startsWith('⚠') ? t.danger : t.muted, fontSize: 13, marginTop: 4 }}>{test}</Text> : null}
+      {test ? <Text style={{ color: test.startsWith('✓') ? t.ok : test.startsWith('⚠') ? t.danger : t.muted, fontSize: 14, marginTop: 4 }}>{test}</Text> : null}
       <Checkbox label="Use this provider" checked={p.enabled} onChange={(v) => void update({ enabled: v })} />
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 14 }}>
+      <Actions>
         <Button label="Test" kind="link" onPress={onTest} />
         {!first ? <Button label="↑ Try earlier" kind="link" onPress={() => void update({ move: 'up' })} /> : null}
         {!last ? <Button label="↓ Try later" kind="link" onPress={() => void update({ move: 'down' })} /> : null}
         <Button label={p.hasKey ? 'Replace the key' : 'Add a key'} kind="link" onPress={() => setKey(key === null ? '' : null)} />
         <Button label="Remove" kind="link" onPress={() => void act((s, tok) => s.api.removeAiProvider(tok, p.id))} />
-      </View>
+      </Actions>
       {key !== null ? (
         <>
           <Field label="API key" value={key} onChangeText={setKey} secureTextEntry autoCapitalize="none" autoCorrect={false} />
@@ -107,20 +107,20 @@ function AddProvider({ defaults, onDone, act }: { defaults?: Record<AiProviderKi
         <>
           <Field label="Server address" value={baseUrl} onChangeText={setBaseUrl} autoCapitalize="none" autoCorrect={false} keyboardType="url"
             placeholder="http://localhost:11434/v1" />
-          <Body muted style={{ fontSize: 12 }}>
+          <Body muted style={{ fontSize: 14 }}>
             As seen from the instance. With Docker Compose on the same machine as Ollama, use http://host.docker.internal:11434/v1.
           </Body>
         </>
       ) : null}
       <Field label={local ? 'API key (if the server needs one)' : 'API key'} value={apiKey} onChangeText={setApiKey} secureTextEntry autoCapitalize="none" autoCorrect={false} />
-      <Body muted style={{ fontSize: 12 }}>The key is stored encrypted on the instance and never shown again.</Body>
+      <Body muted style={{ fontSize: 14 }}>The key is stored encrypted on the instance and never shown again.</Body>
       <View style={{ flexDirection: 'row', gap: 12 }}>
         <View style={{ flex: 1 }}>
           <Button label="Add" onPress={() => void act((s, tok) => s.api.addAiProvider(tok, {
             kind, label: label.trim() || undefined, model: model.trim() || undefined, baseUrl: baseUrl.trim() || undefined, apiKey: apiKey.trim() || undefined,
           })).then((ok) => ok && onDone())} />
         </View>
-        <View style={{ flex: 1 }}><Button label="Cancel" kind="secondary" onPress={onDone} /></View>
+        <Button label="Cancel" kind="secondary" onPress={onDone} />
       </View>
     </Card>
   );

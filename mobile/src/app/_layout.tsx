@@ -1,7 +1,9 @@
 import { Stack, router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { Pressable, ScrollView, Text, View } from 'react-native';
-import { useTheme } from '../ui';
+import { useState } from 'react';
+import { ScrollView, Text } from 'react-native';
+import { Actions, Body, Button, Card, PageTitle, useTheme } from '../ui';
+import { PAGE_WIDTH, TOP_INSET } from '../theme';
 import { runProbe } from '../probe';
 
 // Test hook: run the device probe at launch (results go to the Metro log).
@@ -24,26 +26,18 @@ export default function RootLayout() {
  */
 export function ErrorBoundary({ error, retry }: { error: Error; retry: () => Promise<void> }) {
   const t = useTheme();
+  const [details, setDetails] = useState(false);
+  // A screen that errors while loading its own data fails again on every retry, so there is also a way back.
   return (
-    <View style={{ flex: 1, backgroundColor: t.bg }}>
-      <ScrollView contentContainerStyle={{ padding: 24, paddingTop: 72 }}>
-        <Text style={{ color: t.fg, fontSize: 20, fontWeight: '700' }}>Something went wrong</Text>
-        <Text style={{ color: t.muted, marginTop: 6 }}>This screen hit an error. The details below are what the app reported.</Text>
-        <View style={{ backgroundColor: t.card, borderRadius: 10, padding: 12, marginTop: 16 }}>
-          <Text selectable style={{ color: t.fg, fontFamily: 'Courier', fontSize: 13 }}>
-            {String(error?.message ?? error)}
-          </Text>
-          {error?.stack ? <Text selectable style={{ color: t.muted, fontFamily: 'Courier', fontSize: 11, marginTop: 8 }}>{String(error.stack).split('\n').slice(0, 12).join('\n')}</Text> : null}
-        </View>
-        <Pressable onPress={() => void retry()} accessibilityRole="button" style={{ marginTop: 20 }}>
-          <Text style={{ color: t.accent, fontWeight: '600' }}>Try again</Text>
-        </Pressable>
-        {/* A screen that errors while loading its own data fails again on every retry, which
-            leaves quitting the app as the only way out. This is the way back instead. */}
-        <Pressable onPress={() => router.replace('/')} accessibilityRole="button" style={{ marginTop: 14 }}>
-          <Text style={{ color: t.muted, fontWeight: '600' }}>Back to the app</Text>
-        </Pressable>
-      </ScrollView>
-    </View>
+    <ScrollView style={{ backgroundColor: t.bg }} contentContainerStyle={{ width: '100%', maxWidth: PAGE_WIDTH, alignSelf: 'center', padding: 20, paddingTop: TOP_INSET + 20 }}>
+      <PageTitle>Something went wrong</PageTitle>
+      <Body muted>This page could not be shown. Nothing you saved is lost.</Body>
+      <Actions>
+        <Button label="Try again" onPress={() => void retry()} />
+        <Button label="Back to the start" kind="secondary" onPress={() => router.replace('/')} />
+        <Button label={details ? 'Hide details' : 'Show details'} kind="link" onPress={() => setDetails(!details)} />
+      </Actions>
+      {details ? <Card><Text selectable style={{ fontFamily: 'Courier', fontSize: 14 }}>{[String(error?.message ?? error), ...String(error?.stack ?? '').split('\n').slice(0, 12)].join('\n')}</Text></Card> : null}
+    </ScrollView>
   );
 }

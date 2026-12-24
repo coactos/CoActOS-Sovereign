@@ -87,7 +87,7 @@ export default function ConnectMember() {
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
             <View style={{ flexShrink: 1 }}>
               <Text style={{ color: t.fg, fontWeight: '600' }}>{m.displayName}{m.isOrgAdmin ? ' · admin' : ''}</Text>
-              <Text style={{ color: t.muted, fontSize: 11 }} selectable>{shortDid(m.did)}</Text>
+              <Text style={{ color: t.muted, fontSize: 14 }} selectable>{shortDid(m.did)}</Text>
             </View>
             <Button label="Connect" kind="secondary" onPress={() => void initiate(m.did)} busy={busy} />
           </View>

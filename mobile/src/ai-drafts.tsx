@@ -61,7 +61,7 @@ export function DraftWithAssistant({ kind, context }: { kind: AiConversationKind
   for (const [k, v] of Object.entries(context)) if (v) q.set(k, v);
   return (
     <Card>
-      <Text style={{ color: t.muted, fontSize: 13 }}>{PITCH[kind]}</Text>
+      <Text style={{ color: t.muted, fontSize: 14 }}>{PITCH[kind]}</Text>
       <Button label="Draft it with the assistant" kind="link" onPress={() => router.push(`/org/${orgParam(session.instance)}/ai-draft?${q}` as never)} />
     </Card>
   );

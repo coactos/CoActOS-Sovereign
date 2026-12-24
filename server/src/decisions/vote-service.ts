@@ -134,6 +134,7 @@ export class VoteService {
       this.#db.query('SELECT did, display_name FROM app.members WHERE identity_uuid = $1', [v.created_by]),
     ]);
     const closed = v.status !== 'open';
+    const decision = (await this.#db.query("SELECT id, title FROM app.decisions WHERE vote_id = $1 AND status <> 'cancelled' LIMIT 1", [id])).rows[0];
     const mine = responses.rows.find((r) => r.identity_uuid === m.identityUuid);
     return {
       vote: {
@@ -142,6 +143,10 @@ export class VoteService {
         status: v.status, createdBy: { did: creator.rows[0].did, displayName: creator.rows[0].display_name },
         createdAt: v.created_at, closedAt: v.closed_at,
       },
+      /** The decision made from it, and whether one can be. */
+      decision: decision ? { id: decision.id as string, title: decision.title as string } : null,
+      canBecomeDecision: closed && v.status !== 'cancelled' && !decision && !(v.conversation_id && !v.circle_id)
+        && (v.created_by === m.identityUuid || voters.rows.some((x) => x.identity_uuid === m.identityUuid)),
       voters: voters.rows.map((x) => ({
         did: x.did, displayName: x.display_name, voted: responses.rows.some((r) => r.identity_uuid === x.identity_uuid),
       })),

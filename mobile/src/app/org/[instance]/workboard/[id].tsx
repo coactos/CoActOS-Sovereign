@@ -1,22 +1,18 @@
 /** One workboard: kanban columns with task cards, movable by buttons (works on web + mobile). */
 import { useState } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import type { Task, Workboard, WorkboardColumn } from '@coactos/client-core';
+import type { Workboard, WorkboardColumn } from '@coactos/client-core';
 import { useLoad } from '../../../../use-load';
+import { BoardColumns } from '../../../../board-columns';
 import { useOrg } from '../../../../org-context';
 import { orgParam } from '../../../../session';
-import { Badge, Body, Button, ErrorText, Field, IconButton, Screen, useTheme } from '../../../../ui';
-
-const PRIORITY_TONE: Record<string, 'muted' | 'accent' | 'ok' | 'danger'> = {
-  low: 'muted', medium: 'accent', high: 'ok', urgent: 'danger',
-};
+import { Body, Button, ErrorText, Field, IconButton, Screen, useTheme } from '../../../../ui';
 
 export default function Board() {
-  const t = useTheme();
   const router = useRouter();
   const { id, circleId } = useLocalSearchParams<{ id: string; circleId: string }>();
-  const { data, error, act, session } = useLoad(async (s, tok) => {
+  const { data, error, act, session, reload } = useLoad(async (s, tok) => {
     const [wb, detail] = await Promise.all([s.api.workboard(tok, circleId, id), s.api.circle(tok, circleId)]);
     return { ...wb, can: detail.can };
   }, [id, circleId]);
@@ -25,68 +21,16 @@ export default function Board() {
 
   if (!data) return <Screen title="Board" onBack={() => router.back()}><ErrorText error={error} /></Screen>;
   const board = data.workboard as Workboard;
-  const columns = [...board.columns].sort((a, b) => a.order - b.order);
-  const byColumn = (cId: string) => board.taskPositions
-    .filter((p) => p.columnId === cId)
-    .sort((a, b) => a.position - b.position);
-  const colIndex = (cId: string) => columns.findIndex((c) => c.id === cId);
-
-  const move = (taskId: string, columnId: string, position: number) =>
-    void act((s, tok) => s.api.moveTaskOnBoard(tok, circleId, id, taskId, columnId, position));
-
-  const card = (column: WorkboardColumn, tsk: Task, pos: number) => {
-    const total = byColumn(column.id).length;
-    const i = colIndex(column.id);
-    const left = i > 0 ? columns[i - 1] : null;
-    const right = i < columns.length - 1 ? columns[i + 1] : null;
-    return (
-      <View key={tsk.id} style={{ borderRadius: 10, borderWidth: 1, borderColor: t.border, backgroundColor: t.card, padding: 10, marginBottom: 8 }}>
-        <Pressable accessibilityRole="button" onPress={() => router.push(`${base}/task/${tsk.id}?circleId=${circleId}&boardId=${id}&columnId=${column.id}` as never)}>
-          <Text style={{ color: t.fg, fontSize: 14, fontWeight: '600' }}>{tsk.name}</Text>
-        </Pressable>
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', marginTop: 6, gap: 4 }}>
-          <Badge label={tsk.priority} tone={PRIORITY_TONE[tsk.priority]} />
-          {tsk.dueDate ? <Text style={{ color: t.muted, fontSize: 12 }}>due {tsk.dueDate.slice(0, 10)}</Text> : null}
-        </View>
-        {tsk.assignees.length ? (
-          <Text style={{ color: t.muted, fontSize: 12, marginTop: 4 }}>{tsk.assignees.map((a) => a.displayName).join(', ')}</Text>
-        ) : null}
-        <View style={{ flexDirection: 'row', gap: 2, marginTop: 8 }}>
-          <IconButton label="Move left" bordered={false} icon={<Text style={{ color: left ? t.fg : t.border, fontSize: 16 }}>‹</Text>}
-            onPress={() => left && move(tsk.id, left.id, byColumn(left.id).length)} />
-          <IconButton label="Move up" bordered={false} icon={<Text style={{ color: pos > 0 ? t.fg : t.border, fontSize: 14 }}>▲</Text>}
-            onPress={() => pos > 0 && move(tsk.id, column.id, pos - 1)} />
-          <IconButton label="Move down" bordered={false} icon={<Text style={{ color: pos < total - 1 ? t.fg : t.border, fontSize: 14 }}>▼</Text>}
-            onPress={() => pos < total - 1 && move(tsk.id, column.id, pos + 1)} />
-          <IconButton label="Move right" bordered={false} icon={<Text style={{ color: right ? t.fg : t.border, fontSize: 16 }}>›</Text>}
-            onPress={() => right && move(tsk.id, right.id, byColumn(right.id).length)} />
-        </View>
-      </View>
-    );
-  };
-
-  if (editing) return <ColumnEditor board={board} circleId={circleId} onDone={() => setEditing(false)} />;
+  if (editing) return <ColumnEditor board={board} circleId={circleId} onDone={() => { setEditing(false); void reload(); }} />;
 
   return (
-    <Screen title={board.name} onBack={() => router.back()}>
+    <Screen title={board.name} onBack={() => router.back()} wide>
       <ErrorText error={error} />
-      {data.can['group.edit'] ? (
-        <Button label="Edit columns" kind="secondary" onPress={() => setEditing(true)} />
-      ) : null}
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: 16 }} contentContainerStyle={{ paddingRight: 40 }}>
-        {columns.map((col) => (
-          <View key={col.id} style={{ width: 280, marginRight: 12 }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 6 }}>
-              <Text style={{ color: t.fg, fontWeight: '700' }}>{col.name}</Text>
-              <Button label="+ Task" kind="link" onPress={() => router.push(`${base}/task/new?circleId=${circleId}&boardId=${id}&columnId=${col.id}` as never)} />
-            </View>
-            <View style={{ borderRadius: 12, padding: 8, borderWidth: 0.5, borderColor: t.border, minHeight: 120 }}>
-              {byColumn(col.id).map((p, i) => card(col, p.task, i))}
-              {byColumn(col.id).length === 0 ? <Text style={{ color: t.muted, fontSize: 12, padding: 8 }}>No tasks</Text> : null}
-            </View>
-          </View>
-        ))}
-      </ScrollView>
+      {data.can['group.edit'] ? <Button label="Edit columns" kind="secondary" onPress={() => setEditing(true)} /> : null}
+      <BoardColumns board={board}
+        openTask={(taskId, columnId) => router.push(`${base}/task/${taskId}?circleId=${circleId}&boardId=${id}&columnId=${columnId}` as never)}
+        move={(taskId, columnId, position) => void act((s, tok) => s.api.moveTaskOnBoard(tok, circleId, id, taskId, columnId, position))}
+        addTo={(columnId) => <Button label="Add a task" kind="link" onPress={() => router.push(`${base}/task/new?circleId=${circleId}&boardId=${id}&columnId=${columnId}` as never)} />} />
     </Screen>
   );
 }

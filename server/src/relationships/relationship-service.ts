@@ -141,7 +141,7 @@ export class RelationshipService {
     if (s.method === 'relayed') {
       await this.#notifications.notify([s.responder], {
         kind: 'relationship.requested', title: `${m.displayName} says you know each other`,
-        body: 'Confirm on your phone if you know them: you will each hold a signed credential of it.', link: `connection/${id}`, actor: m.identityUuid,
+        body: 'Confirm on your phone if you know them: you will each hold a signed credential of it.', link: 'connect-member', actor: m.identityUuid,
       });
     }
     return this.get(m, id);
@@ -158,7 +158,7 @@ export class RelationshipService {
     });
     await this.#db.query("UPDATE app.relationship_sessions SET accept = $2, status = 'accepted' WHERE id = $1", [id, JSON.stringify(body.signed)]);
     await this.#notifications.notify([s.initiator], {
-      kind: 'relationship.accepted', title: `${m.displayName} confirmed you know each other`, body: 'Open it on your phone to finish.', link: `connection/${id}`, actor: m.identityUuid,
+      kind: 'relationship.accepted', title: `${m.displayName} confirmed you know each other`, body: 'Open it on your phone to finish.', link: 'connect-member', actor: m.identityUuid,
     });
     return this.get(m, id);
   }

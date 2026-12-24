@@ -12,13 +12,13 @@
  * itself; on Android and in a browser the preview sits inside this screen.
  */
 import { useEffect, useRef, useState } from 'react';
-import { ScrollView, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { SvgXml } from 'react-native-svg';
 import QRCode from 'qrcode';
 import { ConnectionCeremony, type Role } from '../connection-ceremony';
 import { realCeremonyActions } from '../relationship-ceremony';
-import { Body, Button, Card, ErrorText, SectionTitle, useTheme } from '../ui';
+import { Body, Button, Card, ErrorText, Screen, SectionTitle, useTheme } from '../ui';
 import { QrScanner } from '../qr-scanner';
 import { usingNativeScanner } from '../native-qr';
 
@@ -125,28 +125,25 @@ export default function ConnectInPerson() {
 
   if (!role) {
     return (
-      <ScrollView style={{ backgroundColor: t.bg }} contentContainerStyle={{ padding: 20, paddingTop: 72 }}>
-        <Text accessibilityRole="header" style={{ fontSize: 28, fontWeight: '800', color: t.fg, marginBottom: 8 }}>Connect in person</Text>
+      <Screen title="Connect in person" onBack={() => router.back()}>
         <Body muted>Meet, exchange codes, and each sign that you know the other. One of you goes first, the other second.</Body>
         <SectionTitle>Who goes first?</SectionTitle>
-        <Button label="I'll show first (I start)" onPress={() => void begin('initiator')} busy={busy} />
-        <Button label="I'll scan first (they start)" kind="secondary" onPress={() => void begin('responder')} busy={busy} />
+        <Button label="I’ll show first" onPress={() => void begin('initiator')} busy={busy} />
+        <Button label="I’ll scan first" kind="secondary" onPress={() => void begin('responder')} busy={busy} />
         <ErrorText error={error} />
-        <Button label="Cancel" kind="ghost" onPress={() => router.back()} />
-      </ScrollView>
+      </Screen>
     );
   }
 
   return (
-    <ScrollView style={{ backgroundColor: t.bg }} contentContainerStyle={{ padding: 20, paddingTop: 72 }}>
-      <Text accessibilityRole="header" style={{ fontSize: 24, fontWeight: '800', color: t.fg, marginBottom: 8 }}>{step === 'done' ? 'Connected' : 'Connect in person'}</Text>
+    <Screen title={step === 'done' ? 'Connected' : 'Connect in person'} onBack={() => router.back()}>
       <Body muted>{STEP_TEXT[step] ?? step}</Body>
       <ErrorText error={error} />
 
       {step.startsWith('show-') && svgs[frameIndex] ? (
         <Card>
-          <Body muted style={{ fontSize: 13 }}>
-            Showing code {frameIndex + 1} of {frames.length}{frames.length > 1 ? ' — it cycles on its own; hold the screen steady and let them scan, or tap “Next code”.' : '.'}
+          <Body muted style={{ fontSize: 14 }}>
+            Showing code {frameIndex + 1} of {frames.length}{frames.length > 1 ? '. It changes on its own. Hold the screen steady and let them scan, or tap “Next code”.' : '.'}
           </Body>
           <View style={{ backgroundColor: '#fff', padding: 12, borderRadius: 12, alignSelf: 'center', marginTop: 12 }}>
             <SvgXml xml={svgs[frameIndex]} width={240} height={240} />
@@ -157,7 +154,7 @@ export default function ConnectInPerson() {
               <Button label={paused ? 'Resume cycling' : 'Pause cycling'} kind="link" onPress={() => setPaused((v) => !v)} />
             </>
           ) : null}
-          <Button label="They're done scanning — continue" kind="secondary" onPress={() => void advance()} busy={busy} />
+          <Button label="They’ve scanned it, continue" kind="secondary" onPress={() => void advance()} busy={busy} />
         </Card>
       ) : null}
 
@@ -181,9 +178,9 @@ export default function ConnectInPerson() {
         )
       ) : null}
 
-      {step === 'done' ? <Card><Body style={{ fontWeight: '600' }}>You are connected — verified in person.</Body></Card> : null}
+      {step === 'done' ? <Card><Body style={{ fontWeight: '600' }}>You are connected, and you checked each other in person.</Body></Card> : null}
 
-      <Button label="Done" kind="ghost" onPress={() => router.back()} />
-    </ScrollView>
+      {step === 'done' ? <Button label="Done" onPress={() => router.back()} /> : null}
+    </Screen>
   );
 }

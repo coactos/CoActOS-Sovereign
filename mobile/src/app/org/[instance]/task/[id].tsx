@@ -1,22 +1,29 @@
-/** Create or edit a task: description, goals, definition of done, priority, assignees, dates. */
+/** Create or edit a task: what needs doing, who does it and by when. Also where it lives, and the decision it follows from. */
 import { useEffect, useState } from 'react';
-import { View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import type { Task, TaskInput, TaskPriority } from '@coactos/client-core';
-import { PRIORITIES } from '@coactos/client-core';
+import { ORG_SCOPE, PRIORITIES } from '@coactos/client-core';
+import { BoardIcon, DecisionsIcon } from '../../../../icons';
+import { orgParam } from '../../../../session';
 import { useLoad } from '../../../../use-load';
-import { Body, Button, Checkbox, ErrorText, Field, Screen, SectionTitle, Segmented } from '../../../../ui';
+import { Actions, Body, Button, Card, Checkbox, ErrorText, Field, Row, Screen, SectionTitle, Segmented, useTheme } from '../../../../ui';
 
 export default function TaskScreen() {
+  const t = useTheme();
   const router = useRouter();
-  const { id, circleId, boardId, columnId } = useLocalSearchParams<{ id: string; circleId: string; boardId: string; columnId?: string }>();
+  const { id, circleId: scopeParam, boardId, columnId, decisionId } = useLocalSearchParams<{ id: string; circleId?: string; boardId?: string; columnId?: string; decisionId?: string }>();
+  const circleId = scopeParam || ORG_SCOPE;
   const isNew = id === 'new';
 
-  const { data, error, act } = useLoad(async (s, tok) => {
-    const detail = await s.api.circle(tok, circleId);
-    const existing = isNew ? null : (await s.api.task(tok, circleId, id)).task;
-    return { members: detail.members, meDid: (await s.api.me(tok)).did, existing };
+  const { data, error, act, session } = useLoad(async (s, tok) => {
+    const [members, me, existing] = await Promise.all([
+      circleId === ORG_SCOPE ? s.api.members(tok).then((m) => m.members) : s.api.circle(tok, circleId).then((c) => c.members),
+      s.api.me(tok),
+      isNew ? null : s.api.task(tok, circleId, id).then((r) => r.task),
+    ]);
+    return { members, meDid: me.did, existing };
   }, [id, circleId]);
+  const base = session ? `/org/${orgParam(session.instance)}` : '';
 
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
@@ -27,66 +34,110 @@ export default function TaskScreen() {
   const [dueDate, setDueDate] = useState('');
   const [tags, setTags] = useState('');
   const [assignees, setAssignees] = useState<string[]>([]);
+  const [more, setMore] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
-    const e = data?.existing as Task | undefined;
+    const e = data?.existing as Task | null | undefined;
     if (!e) return;
     setName(e.name); setDescription(e.description); setGoals(e.goals); setDefinitionOfDone(e.definitionOfDone);
     setPriority(e.priority); setEstimatedHours(e.estimatedHours?.toString() ?? '');
     setDueDate(e.dueDate?.slice(0, 10) ?? ''); setTags(e.tags.join(', ')); setAssignees(e.assignees.map((a) => a.did));
+    setMore(Boolean(e.goals || e.definitionOfDone || e.estimatedHours || e.tags.length));
   }, [data?.existing]);
 
   const toggle = (did: string) => setAssignees((xs) => (xs.includes(did) ? xs.filter((x) => x !== did) : [...xs, did]));
 
-  const build = (): TaskInput | null => {
-    const trimmed = name.trim();
-    if (!trimmed) return null;
-    const num = (s: string) => (s.trim() ? Number(s) : null);
-    const tagList = tags.split(',').map((s) => s.trim()).filter(Boolean);
-    return {
-      name: trimmed,
-      description: description.trim(), goals: goals.trim(), definitionOfDone: definitionOfDone.trim(),
-      priority, assignees, estimatedHours: num(estimatedHours), dueDate: dueDate.trim() || null, tags: tagList,
-      ...(isNew ? { workboardId: boardId, columnId: columnId as string | undefined } : {}),
-    };
-  };
-
   const save = () => {
-    const body = build();
-    if (!body) return Promise.resolve(false);
+    const body: TaskInput = {
+      name: name.trim(), description: description.trim(), goals: goals.trim(), definitionOfDone: definitionOfDone.trim(),
+      priority, assignees, estimatedHours: estimatedHours.trim() ? Number(estimatedHours) : null, dueDate: dueDate.trim() || null,
+      tags: tags.split(',').map((s) => s.trim()).filter(Boolean),
+      ...(isNew && boardId ? { workboardId: boardId, columnId } : {}),
+      ...(isNew && decisionId ? { decisionId } : {}),
+    };
     return act((s, tok) => (isNew ? s.api.createTask(tok, circleId, body) : s.api.updateTask(tok, circleId, id, body)))
-      .then((ok) => { if (ok) router.back(); return ok; });
+      .then((ok) => { if (ok) router.back(); });
   };
   const archive = () => act((s, tok) => s.api.setTaskArchived(tok, circleId, id, true)).then((ok) => ok && router.back());
-  const remove = () => act((s, tok) => s.api.deleteTask(tok, circleId, id)).then((ok) => ok && router.back());
+  const remove = async () => {
+    if (!session) return;
+    // Not through `act`: there is nothing left to load afterwards.
+    const ok = await act(async (s, tok) => { await s.api.deleteTask(tok, circleId, id); router.back(); });
+    if (!ok) setDeleting(false);
+  };
+  const existing = data?.existing as Task | null | undefined;
 
   return (
     <Screen title={isNew ? 'New task' : 'Task'} onBack={() => router.back()}>
       <ErrorText error={error} />
-      <Field label="Name" value={name} onChangeText={setName} placeholder="What needs doing?" />
-      <Field label="Description" value={description} onChangeText={setDescription} placeholder="Details" multiline />
-      <Field label="Goals" value={goals} onChangeText={setGoals} placeholder="What this task aims to achieve" multiline />
-      <Field label="Definition of done" value={definitionOfDone} onChangeText={setDefinitionOfDone} placeholder="How you know it is finished" multiline />
-      <Segmented label="Priority" value={priority} options={PRIORITIES.map((p) => [p, p[0].toUpperCase() + p.slice(1)] as [TaskPriority, string])} onChange={setPriority} />
-      <Field label="Estimated hours" value={estimatedHours} onChangeText={setEstimatedHours} keyboardType="numeric" placeholder="2" />
+      {existing?.decisionId ? (
+        <Row icon={<DecisionsIcon color={t.accent} size={20} />} title="From a decision" subtitle="Open what was decided" onPress={() => router.push(`${base}/decision/${existing.decisionId}` as never)} />
+      ) : null}
+      <Field label="What needs doing?" value={name} onChangeText={setName} placeholder="Make the posters" />
+      <Field label="Details" value={description} onChangeText={setDescription} multiline />
       <Field label="Due date" value={dueDate} onChangeText={setDueDate} placeholder="YYYY-MM-DD" />
-      <Field label="Tags (comma-separated)" value={tags} onChangeText={setTags} placeholder="docs, governance" />
-
-      <SectionTitle>Assignees</SectionTitle>
+      <Segmented label="Priority" value={priority} options={PRIORITIES.map((p) => [p, p[0].toUpperCase() + p.slice(1)] as [TaskPriority, string])} onChange={setPriority} />
+      <SectionTitle>Who does it</SectionTitle>
       {data?.members.length ? (
-        data.members.map((m) => (
-          <Checkbox key={m.did} label={`${m.displayName}${m.did === data.meDid ? ' (you)' : ''}`} checked={assignees.includes(m.did)} onChange={() => toggle(m.did)} />
-        ))
+        <Card>
+          {data.members.map((m) => (
+            <Checkbox key={m.did} label={`${m.displayName}${m.did === data.meDid ? ' (you)' : ''}`} checked={assignees.includes(m.did)} onChange={() => toggle(m.did)} />
+          ))}
+        </Card>
       ) : <Body muted>No members to assign.</Body>}
-
-      <Button label={isNew ? 'Create task' : 'Save changes'} onPress={save} disabled={!name.trim()} />
-      {!isNew ? (
+      {more ? (
         <>
-          <Button label="Archive task" kind="link" onPress={archive} />
-          <Button label="Delete task" kind="link" onPress={remove} />
+          <SectionTitle>More detail</SectionTitle>
+          <Field label="Goals" value={goals} onChangeText={setGoals} placeholder="What this task aims to achieve" multiline />
+          <Field label="Definition of done" value={definitionOfDone} onChangeText={setDefinitionOfDone} placeholder="How you know it is finished" multiline />
+          <Field label="Estimated hours" value={estimatedHours} onChangeText={setEstimatedHours} keyboardType="numeric" placeholder="2" />
+          <Field label="Tags (comma-separated)" value={tags} onChangeText={setTags} placeholder="posters, printing" />
         </>
       ) : null}
-      <View style={{ height: 24 }} />
+      <Button label={isNew ? 'Create task' : 'Save changes'} onPress={save} disabled={!name.trim()} />
+      {more ? null : <Button label="Add more detail" kind="link" onPress={() => setMore(true)} />}
+      {!isNew ? (
+        <>
+          <MoveToBoard circleId={circleId} taskId={id} boardId={boardId} onMoved={() => router.back()} />
+          <SectionTitle>Put it away</SectionTitle>
+          {deleting ? (
+            <Card>
+              <Body>Delete this task for everyone? It cannot be brought back.</Body>
+              <Actions>
+                <Button label="Delete" kind="danger" onPress={() => void remove()} />
+                <Button label="Keep it" kind="link" onPress={() => setDeleting(false)} />
+              </Actions>
+            </Card>
+          ) : (
+            <>
+              <Button label="Archive" kind="link" onPress={archive} />
+              <Button label="Delete" kind="danger" onPress={() => setDeleting(true)} />
+            </>
+          )}
+        </>
+      ) : null}
     </Screen>
+  );
+}
+
+/** Any board of a group the person is in; a task in the Decision Log starts its way here. */
+function MoveToBoard({ circleId, taskId, boardId, onMoved }: { circleId: string; taskId: string; boardId?: string; onMoved: () => void }) {
+  const t = useTheme();
+  const { data, error, act } = useLoad((s, tok) => s.api.myWorkboards(tok), []);
+  const [open, setOpen] = useState(false);
+  // The boards of the task's own group first.
+  const boards = (data?.workboards ?? []).filter((w) => w.id !== boardId).sort((a, b) => Number(b.circleId === circleId) - Number(a.circleId === circleId));
+  if (!data) return <ErrorText error={error} />;
+  return (
+    <>
+      <SectionTitle>Move to a board</SectionTitle>
+      <ErrorText error={error} />
+      {!boards.length ? <Body muted>{boardId ? 'There is no other board you can move it to.' : 'None of your Spaces, teams or projects has a workboard yet. The task can stay in the Decision Log.'}</Body>
+        : open ? boards.map((w) => (
+          <Row key={w.id} icon={<BoardIcon color={t.accent} size={20} />} title={w.name} subtitle={w.circleName}
+            onPress={() => void act((s, tok) => s.api.moveTaskToBoard(tok, circleId, taskId, { circleId: w.circleId, workboardId: w.id })).then((ok) => { if (ok) onMoved(); })} />
+        )) : <Button label="Choose a board" kind="secondary" onPress={() => setOpen(true)} />}
+    </>
   );
 }

@@ -2,8 +2,8 @@
 import type { Me } from '@coactos/client-core';
 
 export type OrgFunctionKey =
-  | 'members' | 'profile' | 'skills' | 'chats' | 'meetings' | 'notifications' | 'membership' | 'devices'
-  | 'purpose' | 'roles' | 'decisions' | 'votes' | 'tensions' | 'agreements' | 'rules' | 'metrics' | 'finances'
+  | 'members' | 'profile' | 'skills' | 'chats' | 'meetings' | 'membership' | 'devices'
+  | 'purpose' | 'roles' | 'decisions' | 'decisionLog' | 'votes' | 'tensions' | 'agreements' | 'rules' | 'metrics' | 'finances'
   | 'applications' | 'landing' | 'ai' | 'audit';
 
 export interface OrgFunction { key: OrgFunctionKey; label: string; /** Under `/org/<instance>`. */ path: string }
@@ -17,18 +17,18 @@ const admin = (me: Viewer) => me.isOrgAdmin;
 const ENTRIES: Record<OrgFunctionGroup, Entry[]> = {
   Organization: [
     { key: 'members', label: 'Members', path: 'members' },
-    { key: 'profile', label: 'My profile', path: 'my-profile' },
+    { key: 'profile', label: 'My card', path: 'my-profile' },
     { key: 'skills', label: 'My skills', path: 'skills' },
     { key: 'chats', label: 'Chat', path: 'chats' },
     { key: 'meetings', label: 'Meetings', path: 'meetings' },
-    { key: 'notifications', label: 'Notifications', path: 'notifications' },
-    { key: 'membership', label: 'My membership', path: '' },
+    { key: 'membership', label: 'For you', path: '' },
     { key: 'devices', label: 'Signed-in computers', path: 'devices' },
   ],
   Governance: [
     { key: 'purpose', label: 'Purpose', path: 'purpose' },
     { key: 'roles', label: 'Roles', path: 'roles' },
     { key: 'decisions', label: 'Decisions', path: 'decisions' },
+    { key: 'decisionLog', label: 'Decision Log', path: 'decision-log' },
     { key: 'votes', label: 'Quick votes', path: 'votes' },
     { key: 'tensions', label: 'Tensions', path: 'tensions' },
     { key: 'agreements', label: 'Agreements', path: 'agreements' },

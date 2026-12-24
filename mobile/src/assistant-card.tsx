@@ -8,7 +8,7 @@ import { useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
 import type { AnalysisKind, AssistantView, FinalReview } from '@coactos/client-core';
 import { useLoad } from './use-load';
-import { Badge, Body, Button, Card, ErrorText, Field, useTheme } from './ui';
+import { Actions, Badge, Body, Button, Card, ErrorText, Field, useTheme } from './ui';
 
 const ASK: Record<AnalysisKind, string> = {
   proposal: 'Review the proposal',
@@ -46,8 +46,8 @@ export function AssistantCard({ decisionId, status, hasComments, onDraft }: {
     <>
     {review ? <FinalReviewBox fr={review} respond={(approved, feedback) => act((s, tok) => s.api.respondFinalReview(tok, decisionId, approved, feedback))} /> : null}
     <Card>
-      <Text style={{ color: t.muted, fontSize: 12 }}>AI ASSISTANT</Text>
-      <Text style={{ color: t.muted, fontSize: 12, marginBottom: 4 }}>
+      <Text style={{ color: t.muted, fontSize: 14 }}>AI assistant</Text>
+      <Text style={{ color: t.muted, fontSize: 14, marginBottom: 4 }}>
         AI-generated and can be wrong. It sees this decision (not chat), with names replaced before anything leaves this instance.
       </Text>
       <ErrorText error={error} />
@@ -55,12 +55,12 @@ export function AssistantCard({ decisionId, status, hasComments, onDraft }: {
       {data.analyses.suggestions ? <Suggestions a={data.analyses.suggestions} /> : null}
       {data.analyses.finalize ? <Finalize a={data.analyses.finalize} /> : null}
       {data.canUse ? (
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 14 }}>
+        <Actions>
           {kinds.map((k) => (
             <Button key={k} kind="link" label={busy === k ? 'Thinking…' : data.analyses[k] ? `${ASK[k]} again` : ASK[k]}
               disabled={busy !== null} onPress={() => ask(k)} />
           ))}
-        </View>
+        </Actions>
       ) : null}
     </Card>
     </>
@@ -75,37 +75,37 @@ function FinalReviewBox({ fr, respond }: { fr: FinalReview; respond: (approved: 
   return (
     <Card>
       <Text style={{ color: t.fg, fontSize: 16, fontWeight: '600' }}>Final review of the proposal</Text>
-      <Text style={{ color: t.muted, fontSize: 13, marginTop: 2 }}>
+      <Text style={{ color: t.muted, fontSize: 14, marginTop: 2 }}>
         {fr.requestedBy} asked everyone to confirm the final proposal: it contains content that was not discussed.
       </Text>
       {fr.flaggedSections.length ? (
         <View style={{ marginTop: 6 }}>
-          <Text style={{ color: t.muted, fontSize: 12 }}>Not discussed (AI-generated)</Text>
+          <Text style={{ color: t.muted, fontSize: 14 }}>Not discussed (AI-generated)</Text>
           {fr.flaggedSections.map((f, i) => <Text key={i} style={{ color: t.fg, fontSize: 14 }}>• {f}</Text>)}
         </View>
       ) : null}
       <View style={{ marginTop: 6 }}>
         {fr.responses.map((r) => (
-          <Text key={r.did} style={{ color: t.fg, fontSize: 13 }}>
+          <Text key={r.did} style={{ color: t.fg, fontSize: 14 }}>
             {r.displayName}: {r.approved === null ? 'not yet' : r.approved ? 'approved' : `asked for changes — ${r.feedback}`}
           </Text>
         ))}
-        {waiting ? <Text style={{ color: t.muted, fontSize: 12 }}>Waiting for {waiting}.</Text> : null}
+        {waiting ? <Text style={{ color: t.muted, fontSize: 14 }}>Waiting for {waiting}.</Text> : null}
       </View>
       {fr.you.mustRespond ? (
         asking ? (
           <>
             <Field label="What should change?" value={feedback} onChangeText={setFeedback} multiline maxLength={2000} />
-            <View style={{ flexDirection: 'row', gap: 12 }}>
-              <View style={{ flex: 1 }}><Button label="Send" disabled={!feedback.trim()} onPress={() => void respond(false, feedback.trim())} /></View>
-              <View style={{ flex: 1 }}><Button label="Cancel" kind="secondary" onPress={() => setAsking(false)} /></View>
-            </View>
+            <Actions>
+              <Button label="Send" disabled={!feedback.trim()} onPress={() => void respond(false, feedback.trim())} />
+              <Button label="Cancel" kind="secondary" onPress={() => setAsking(false)} />
+            </Actions>
           </>
         ) : (
-          <View style={{ flexDirection: 'row', gap: 12 }}>
-            <View style={{ flex: 1 }}><Button label="I approve it" onPress={() => void respond(true, '')} /></View>
-            <View style={{ flex: 1 }}><Button label="Ask for changes" kind="secondary" onPress={() => setAsking(true)} /></View>
-          </View>
+          <Actions>
+            <Button label="I approve it" onPress={() => void respond(true, '')} />
+            <Button label="Ask for changes" kind="secondary" onPress={() => setAsking(true)} />
+          </Actions>
         )
       ) : null}
     </Card>
@@ -117,7 +117,7 @@ type Analysis = NonNullable<AssistantView['analyses'][AnalysisKind]>;
 function Meta({ a }: { a: Analysis }) {
   const t = useTheme();
   return (
-    <Text style={{ color: t.muted, fontSize: 11, marginTop: 2 }}>
+    <Text style={{ color: t.muted, fontSize: 14, marginTop: 2 }}>
       Asked by {a.askedBy} · {new Date(a.createdAt).toLocaleString()} · {a.model}
     </Text>
   );
@@ -128,7 +128,7 @@ function List({ title, items }: { title: string; items: string[] }) {
   if (!items?.length) return null;
   return (
     <View style={{ marginTop: 6 }}>
-      <Text style={{ color: t.muted, fontSize: 12 }}>{title}</Text>
+      <Text style={{ color: t.muted, fontSize: 14 }}>{title}</Text>
       {items.map((x, i) => <Text key={i} style={{ color: t.fg, fontSize: 14 }}>• {x}</Text>)}
     </View>
   );
@@ -166,7 +166,7 @@ function Suggestions({ a }: { a: Analysis }) {
       {(r.suggestions ?? []).map((s: { text: string; alreadyInProposal: boolean; basedOn: Array<{ author: string }> }, i: number) => (
         <Text key={i} style={{ color: t.fg, fontSize: 14, marginTop: 4 }}>
           • {s.text}
-          <Text style={{ color: t.muted, fontSize: 12 }}>
+          <Text style={{ color: t.muted, fontSize: 14 }}>
             {s.basedOn?.length ? ` — from ${[...new Set(s.basedOn.map((b) => b.author))].join(', ')}` : ''}{s.alreadyInProposal ? ' · already in the proposal' : ''}
           </Text>
         </Text>

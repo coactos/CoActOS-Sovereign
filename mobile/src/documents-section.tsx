@@ -77,7 +77,7 @@ function KeptByOrganization({ org, orgName, onCopied }: { org: string; orgName: 
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   };
 
-  if (error && !there) return <Body muted style={{ fontSize: 13 }}>{error}</Body>;
+  if (error && !there) return <Body muted style={{ fontSize: 14 }}>{error}</Body>;
   if (!there || (!there.documents && !there.assets)) return null;
   return (
     <Card>

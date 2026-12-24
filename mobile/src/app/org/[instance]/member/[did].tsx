@@ -1,69 +1,47 @@
-/** A member's profile within this organization. */
-import { useEffect, useState } from 'react';
+/** A member's organization card. */
+import { useState } from 'react';
 import { Text } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { SKILL_LEVEL_LABELS, type MemberSummary } from '@coactos/client-core';
 import { useOrg } from '../../../../org-context';
-import { SharedProfileView } from '../../../../profile-choice';
-import { Body, Button, Card, ErrorText, Screen, SectionTitle, useTheme } from '../../../../ui';
-import { IS_WEB, orgParam } from '../../../../session';
-import { getDevice } from '../../../../device';
+import { MemberCard } from '../../../../member-card';
+import { orgParam } from '../../../../session';
+import { useLoad } from '../../../../use-load';
+import { Button, Card, ErrorText, Note, Screen, useTheme } from '../../../../ui';
 
 export default function MemberProfile() {
   const t = useTheme();
   const router = useRouter();
   const { did } = useLocalSearchParams<{ did: string }>();
-  const { session, me } = useOrg();
-  const [member, setMember] = useState<MemberSummary | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!session || !did) return;
-    void (async () => {
-      try {
-        setMember(await session.api.member(await session.token(), decodeURIComponent(did)));
-      } catch (e) {
-        setError((e as Error).message);
-      }
-    })();
-  }, [session, did]);
+  const { me } = useOrg();
+  const { data: member, error, act, session } = useLoad((s, tok) => s.api.member(tok, decodeURIComponent(did)), [did]);
+  const [showId, setShowId] = useState(false);
+  const base = session ? `/org/${orgParam(session.instance)}` : '';
+  const you = member !== null && member.did === me?.did;
 
   return (
-    <Screen title={member?.displayName ?? 'Member'} onBack={() => router.back()}>
+    <Screen title="Organization card" onBack={() => router.back()}>
       <ErrorText error={error} />
-      {member ? (
-        <Card>
-          <Text style={{ color: t.fg, fontSize: 15 }}>{member.isOrgAdmin ? 'Organization admin' : 'Member'}{member.did === me?.did ? ' · you' : ''}</Text>
-          <Text style={{ color: t.muted, fontSize: 13, marginTop: 4 }}>Joined {new Date(member.joinedAt).toLocaleDateString()}</Text>
-          <Text style={{ color: t.muted, fontSize: 12, marginTop: 12 }}>Identity (VTA)</Text>
-          <Text style={{ color: t.fg, fontSize: 12 }} selectable>{member.did}</Text>
-        </Card>
-      ) : null}
-      {member ? (
+      {member && me ? (
         <>
-          <SectionTitle>Profile</SectionTitle>
-          {member.profile ? <Card><SharedProfileView profile={member.profile} /></Card> : <Body muted>No profile shown here yet.</Body>}
-          <SectionTitle>Skills</SectionTitle>
-          {member.skills?.length ? null : <Body muted>No skills shown here yet.</Body>}
-          {member.skills?.map((s) => (
-            <Card key={s.uuid}>
-              <Text style={{ color: t.fg, fontSize: 16, fontWeight: '600' }}>{s.name} · {SKILL_LEVEL_LABELS[s.mastery]}</Text>
-              {s.category ? <Text style={{ color: t.muted, fontSize: 13 }}>{s.category}</Text> : null}
-              {s.description ? <Text style={{ color: t.muted, fontSize: 13 }}>{s.description}</Text> : null}
-            </Card>
-          ))}
+          <MemberCard member={member} orgName={me.org.name} you={you} />
+          {you ? (
+            <>
+              <Button label="Show my card" onPress={() => router.push(`${base}/my-card` as never)} />
+              <Button label="Edit" kind="secondary" onPress={() => router.push(`${base}/my-profile` as never)} />
+            </>
+          ) : (
+            <>
+              <Button label="Message" onPress={() => void act(async (s, tok) => {
+                const { id } = await s.api.startConversation(tok, { kind: 'direct', did: member.did });
+                router.push(`${base}/chat/${id}` as never);
+              })} />
+              <Button label="Connect" kind="secondary" onPress={() => router.push(`${base}/connect-member` as never)} />
+            </>
+          )}
+          <Button label={showId ? 'Hide identity' : 'Show identity'} kind="link" onPress={() => setShowId(!showId)} />
+          {showId ? <Card><Note>The identity {you ? 'you use' : `${member.displayName} uses`} here. It proves that messages and signatures are really {you ? 'yours' : 'theirs'}.</Note><Text style={{ color: t.fg, fontSize: 14, marginTop: 6 }} selectable>{member.did}</Text></Card> : null}
         </>
       ) : null}
-      {member && member.did !== me?.did ? (
-        <Card>
-          <Body muted>
-            To connect with someone in person — meet and exchange codes — use Connections on this
-            device. Connections are between the two of you; this organization does not broker them.
-          </Body>
-          <Button label="Open Connections" kind="secondary" onPress={() => router.push('/connections')} />
-        </Card>
-      ) : null}
-      <Body muted>Someone’s teams, projects and roles are not shown here yet.</Body>
     </Screen>
   );
 }

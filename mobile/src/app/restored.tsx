@@ -121,7 +121,7 @@ function OrgToSettle({ org }: { org: SavedInstance }) {
             <>
               <Button label="Bring it back to this phone" busy={busy} onPress={() => void choose('theirs')} />
               <Button label="Use what is on this phone instead" kind="ghost" disabled={busy} onPress={() => setReplacing(true)} />
-              <Body muted style={{ fontSize: 12 }}>Bringing it back shows no organization more than it sees now: skills it does not have stay hidden from it.</Body>
+              <Body muted style={{ fontSize: 14 }}>Bringing it back shows no organization more than it sees now: skills it does not have stay hidden from it.</Body>
             </>
           )}
         </>

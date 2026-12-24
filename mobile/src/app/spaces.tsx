@@ -8,12 +8,12 @@ import { useCallback, useEffect, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { DEFAULT_SPACE_MODULES, SPACE_MODULES, type CircleSummary, type InstanceClient, type Me, type Petition } from '@coactos/client-core';
-import { Body, Button, Card, EmptyState, ErrorText, Field, ModuleRow, SectionTitle, shortDid, useTheme } from '../ui';
+import { Actions, Body, Button, Card, CardTitle, EmptyState, ErrorText, Field, IconButton, ModuleRow, Row, SectionTitle, shortDid, useTheme } from '../ui';
 import { TabScreen } from '../tabs';
 import { OrgTiles } from '../org-tiles';
 import { homeOf, placeFor } from '../place';
 import { spaces, petitions, type Invitation, type JoinRequest, type Space } from '../spaces';
-import { ChevronRightIcon, PlusIcon, ScanIcon, SparkIcon } from '../icons';
+import { GroupsIcon, InfoIcon, PlusIcon, ScanIcon, SparkIcon } from '../icons';
 import { connections, type Relationship } from '../connections';
 import { profile } from '../profile';
 import { inDeviceShell } from '../device-bridge';
@@ -339,7 +339,7 @@ export default function Lobby() {
         api = c.client(o.url);
       }
       const { circle } = await api.createCircle(token, { name, kind: 'team' });
-      // Persist the module selection made at founding (the rest stay off).
+      // Persist the module selection made at founding.
       const selected = selectedModules[o.url] ?? new Set<string>(DEFAULT_SPACE_MODULES);
       await api.setSpaceModules(token, circle.id, SPACE_MODULES.map((m) => ({ module: m.key, enabled: selected.has(m.key) })));
       setNewNames((m) => ({ ...m, [o.url]: '' }));
@@ -374,56 +374,35 @@ export default function Lobby() {
       <ErrorText error={error} />
       {message ? <Body>{message}</Body> : null}
 
-      <View style={{ flexDirection: 'row', gap: 10, alignItems: 'stretch' }}>
-        <View style={{ flex: 1 }}>
-          <Button label="New Space" icon={<PlusIcon color={t.onAccent} size={18} />}
-            onPress={() => { setFound((f) => !f); setError(null); }} disabled={orgs.length === 0} />
-        </View>
-        {!IS_WEB ? (
-          <View style={{ flex: 1 }}>
-            <Button label="Scan a code" kind="secondary" icon={<ScanIcon color={t.accent} size={18} />} onPress={() => router.push('/add' as never)} />
-          </View>
-        ) : null}
-        {activeUrl && activeMeta?.ai ? (
-          <Pressable
-            onPress={() => router.push(`/org/${orgParam(activeUrl)}/assistant` as never)}
-            accessibilityRole="button"
-            accessibilityLabel="Ask the AI assistant"
-            style={({ pressed }) => ({ width: 48, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: t.border, borderRadius: 12, backgroundColor: t.card, opacity: pressed ? 0.6 : 1 })}
-          >
-            <SparkIcon color={t.accent} size={22} />
-          </Pressable>
-        ) : null}
-      </View>
+      <Button label="New Space" icon={<PlusIcon color={t.onAccent} size={18} />}
+        onPress={() => { setFound((f) => !f); setError(null); }} disabled={orgs.length === 0} />
+      {!IS_WEB ? <Button label="Scan a code" kind="secondary" icon={<ScanIcon color={t.accent} size={18} />} onPress={() => router.push('/add' as never)} /> : null}
+      {activeUrl && activeMeta?.ai ? <Button label="Ask the assistant" kind="link" icon={<SparkIcon color={t.accent} size={18} />} onPress={() => router.push(`/org/${orgParam(activeUrl)}/assistant` as never)} /> : null}
       {orgs.length === 0 ? (
-        <Body muted style={{ fontSize: 12 }}>
+        <Body muted style={{ fontSize: 14 }}>
           A Space lives in an organization, which needs a CoActOS server. Connect to one first (Profile → Connect to an
           organization) to found a Space.
         </Body>
       ) : null}
       {found ? (
         <Card>
-          <Body muted>Founding a Space creates it on one of your organizations' servers.</Body>
           {orgs.filter((o) => o.url === activeUrl).map((o) => (
             <View key={o.url} style={{ marginTop: 10 }}>
-              <Text style={{ color: t.fg, fontWeight: '600' }}>{o.orgName}</Text>
               <Field
-                label="Space name"
+                label={`Name of the new Space in ${o.orgName}`}
                 value={newNames[o.url] ?? ''}
                 onChangeText={(v) => setNewNames((m) => ({ ...m, [o.url]: v }))}
               />
-              <Body muted style={{ fontSize: 13, marginTop: 4 }}>
-                Modules this Space starts with (others stay off until an admin turns them on):
-              </Body>
-              <View style={{ borderWidth: 1, borderColor: t.border, borderRadius: 12, marginTop: 8, paddingHorizontal: 14, backgroundColor: t.card }}>
+              <CardTitle>What it can do</CardTitle>
+              <Body muted>Everything is on. Uncheck what this Space doesn’t need; an admin can switch it on later.</Body>
+              <View style={{ marginBottom: 6 }}>
                 {SPACE_MODULES.map((m) => (
                   <ModuleRow key={m.key} label={m.label} description={m.description}
                     checked={selectFor(o.url).has(m.key)} onChange={(v) => toggleModule(o.url, m.key, v)} />
                 ))}
               </View>
               <Button
-                label={`Found in ${o.orgName}`}
-                kind="secondary"
+                label="Create Space"
                 onPress={() => foundSpace(o)}
                 busy={busy}
                 disabled={!(newNames[o.url] ?? '').trim()}
@@ -433,24 +412,15 @@ export default function Lobby() {
         </Card>
       ) : null}
 
-      {activeUrl && activeMeta ? <OrgTiles me={activeMeta.me} instance={activeUrl} groups={['Organization']} /> : null}
-      {activeUrl && unreachable ? (
-        <Body muted>Could not reach {orgs.find((o) => o.url === activeUrl)?.orgName ?? 'this organization'}, so what it offers is not shown: {unreachable}</Body>
-      ) : null}
-
-      <SectionTitle>Invitations</SectionTitle>
-      {activeUrl && activeMeta?.me.can['org.invite'] ? (
-        <Button label="Invite people" kind="secondary" onPress={() => router.push(`/org/${orgParam(activeUrl)}` as never)} />
-      ) : null}
-      {invites.length === 0 ? <EmptyState title="No invitations" hint="When someone invites you to a Space, it appears here." /> : null}
+      {invites.length ? <SectionTitle>Invitations to you</SectionTitle> : null}
       {invites.map((inv) => (
         <Card key={inv.uuid}>
           <Text style={{ color: t.fg, fontSize: 16, fontWeight: '600' }}>{inv.communityName ?? 'A Space'}</Text>
           <Body muted>Accepting joins you to this Space.</Body>
-          <View style={{ flexDirection: 'row', gap: 16, marginTop: 8 }}>
+          <Actions>
             <Button label="Accept" kind="secondary" onPress={() => accept(inv)} busy={busy} />
             <Button label="Decline" kind="ghost" onPress={() => decline(inv)} />
-          </View>
+          </Actions>
         </Card>
       ))}
 
@@ -460,7 +430,7 @@ export default function Lobby() {
           {visiblePending.map((p) => (
             <Card key={`draft-${p.instance}-${p.circleId}`}>
               <Text style={{ color: t.fg, fontWeight: '600' }}>{p.name}</Text>
-              <Text style={{ color: t.muted, fontSize: 12 }}>{p.orgName} · ready to claim</Text>
+              <Text style={{ color: t.muted, fontSize: 14 }}>{p.orgName} · ready to claim</Text>
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 8 }}>
                 {IS_WEB
                   ? <Body muted>Claim this Space from your phone.</Body>
@@ -473,13 +443,11 @@ export default function Lobby() {
 
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
         <SectionTitle>Your Spaces</SectionTitle>
-        <Pressable onPress={() => setShowOrgs((v) => !v)} hitSlop={12} accessibilityRole="button" accessibilityLabel="Where Spaces and their organizations come from">
-          <Text style={{ color: t.accent, fontSize: 18, fontWeight: '700' }}>?</Text>
-        </Pressable>
+        <IconButton label="About Spaces" bordered={false} icon={<InfoIcon color={t.accent} size={20} />} onPress={() => setShowOrgs((v) => !v)} />
       </View>
       {showOrgs ? (
         <Card>
-          <Body muted style={{ fontSize: 13, marginBottom: 8 }}>
+          <Body muted style={{ fontSize: 14, marginBottom: 8 }}>
             A Space is a group with its own rules, and it belongs to an organization: created through that organization,
             it lives there. A member invites people — someone they know personally, or someone known by name or address —
             and a Space open to join requests decides those by its own rules. Accepting an invitation makes you a member.
@@ -489,46 +457,36 @@ export default function Lobby() {
             <View key={o.url} style={{ marginTop: 8 }}>
               <Text style={{ color: t.fg }}>{o.orgName}</Text>
               {(orgSpaces[o.url] ?? []).filter((c) => !twins.matched.has(c.id)).map((c) => (
-                <Text key={c.id} style={{ color: t.muted, fontSize: 12 }}>· {c.name}</Text>
+                <Text key={c.id} style={{ color: t.muted, fontSize: 14 }}>· {c.name}</Text>
               ))}
             </View>
           ))}
         </Card>
       ) : null}
-      {visibleMine.length === 0 && visibleServerSpaces.length === 0 ? <EmptyState title="No Spaces yet" hint="Found a Space, scan an invitation, or accept one above." /> : null}
-      {visibleMine.map((s) => (
+      {visibleMine.length === 0 && visibleServerSpaces.length === 0 ? <EmptyState title="No Spaces yet" hint="Create one, or scan an invitation." /> : null}
+      {visibleMine.map((s) => (IS_WEB ? (
+        <Row key={s.uuid} icon={<GroupsIcon color={t.accent} size={20} />} title={s.name}
+          onPress={() => router.push(`/org/${orgParam(WEB_INSTANCE)}/group/${encodeURIComponent(twins.circleOfSpace[s.uuid]?.circleId ?? s.uuid)}` as never)} />
+      ) : (
         <Card key={s.uuid}>
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-            <View style={{ flexShrink: 1 }}>
-              <Text style={{ color: t.fg, fontSize: 16, fontWeight: '600' }}>{s.name}</Text>
-              {s.myRole ?? s.role ? <Text style={{ color: t.muted, fontSize: 12 }}>{s.myRole ?? s.role}</Text> : null}
-              {twins.circleOfSpace[s.uuid]
-                ? <Text style={{ color: t.muted, fontSize: 11 }}>hosted by {twins.circleOfSpace[s.uuid].orgName}</Text>
-                : null}
-            </View>
-            <View style={{ flexDirection: 'row', gap: 12, alignItems: 'center' }}>
-              <Pressable
-                onPress={() => {
-                  const twin = twins.circleOfSpace[s.uuid];
-                  if (IS_WEB) {
-                    router.push(`/org/${orgParam(WEB_INSTANCE)}/group/${encodeURIComponent(twin?.circleId ?? s.uuid)}` as never);
-                    return;
-                  }
-                  router.push(
-                    (twin
-                      ? `/space/${s.uuid}?org=${orgParam(twin.instance)}&circle=${encodeURIComponent(twin.circleId)}`
-                      : `/space/${s.uuid}`) as never,
-                  );
-                }}
-                accessibilityRole="button"
-                accessibilityLabel={`Open ${s.name}`}
-                hitSlop={12}
-                style={({ pressed }) => ({ padding: 8, borderRadius: 8, borderWidth: 1, borderColor: t.border, opacity: pressed ? 0.6 : 1 })}
-              >
-                <ChevronRightIcon color={t.accent} size={20} />
-              </Pressable>
-              {IS_WEB ? null : <Button label="Invite" kind="secondary" onPress={() => { setInviteTarget(s); setInviteOobi(null); setError(null); }} />}
-            </View>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+            <Pressable
+              onPress={() => {
+                const twin = twins.circleOfSpace[s.uuid];
+                router.push(
+                  (twin
+                    ? `/space/${s.uuid}?org=${orgParam(twin.instance)}&circle=${encodeURIComponent(twin.circleId)}`
+                    : `/space/${s.uuid}`) as never,
+                );
+              }}
+              accessibilityRole="button"
+              accessibilityLabel={`Open ${s.name}`}
+              style={({ pressed }) => ({ flex: 1, minHeight: 44, justifyContent: 'center', opacity: pressed ? 0.6 : 1 })}
+            >
+              <CardTitle>{s.name}</CardTitle>
+              {s.myRole ?? s.role ? <Text style={{ color: t.muted, fontSize: 14 }}>{s.myRole ?? s.role}</Text> : null}
+            </Pressable>
+            <Button label="Invite" kind="link" onPress={() => { setInviteTarget(s); setInviteOobi(null); setError(null); }} />
           </View>
           {inviteTarget?.uuid === s.uuid ? (
             <View style={{ marginTop: 8 }}>
@@ -554,47 +512,37 @@ export default function Lobby() {
               {petitionRows(s).map((r) => (
                 <View key={r.id} style={{ marginTop: 8 }}>
                   <Text style={{ color: t.fg }}>{r.name}</Text>
-                  <Text style={{ color: t.muted, fontSize: 12 }}>
+                  <Text style={{ color: t.muted, fontSize: 14 }}>
                     {r.count} endorsement(s){r.threshold ? ` of ${r.threshold}` : ''}{r.message ? ` · “${r.message}”` : ''}
                   </Text>
-                  <View style={{ flexDirection: 'row', gap: 16, marginTop: 6 }}>
+                  <Actions>
                     <Button label="Endorse" kind="secondary" onPress={() => endorseJoin(s, r)} busy={busy} />
                     <Button label="Decline" kind="ghost" onPress={() => declineJoin(s, r)} />
-                  </View>
+                  </Actions>
                 </View>
               ))}
             </View>
           ) : null}
         </Card>
-      ))}
+      )))}
       {visibleServerSpaces.map((s) => (
-        <Card key={`org-${s.circleId}`}>
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-            <View style={{ flexShrink: 1 }}>
-              <Text style={{ color: t.fg, fontSize: 16, fontWeight: '600' }}>{s.name}</Text>
-              <Text style={{ color: t.muted, fontSize: 11 }}>hosted by {s.orgName}</Text>
-            </View>
-            <Pressable
-              onPress={() => router.push(`/org/${orgParam(s.instance)}/group/${encodeURIComponent(s.circleId)}` as never)}
-              accessibilityRole="button"
-              accessibilityLabel={`Open ${s.name}`}
-              hitSlop={12}
-              style={({ pressed }) => ({ padding: 8, borderRadius: 8, borderWidth: 1, borderColor: t.border, opacity: pressed ? 0.6 : 1 })}
-            >
-              <ChevronRightIcon color={t.accent} size={20} />
-            </Pressable>
-          </View>
-        </Card>
+        <Row key={`org-${s.circleId}`} icon={<GroupsIcon color={t.accent} size={20} />} title={s.name}
+          onPress={() => router.push(`/org/${orgParam(s.instance)}/group/${encodeURIComponent(s.circleId)}` as never)} />
       ))}
       {inviteOobi ? (
         <Card>
           <Body muted>Send this to them — this is the invitation they redeem:</Body>
-          <Text selectable style={{ color: t.fg, fontSize: 12 }}>{inviteOobi}</Text>
+          <Text selectable style={{ color: t.fg, fontSize: 14 }}>{inviteOobi}</Text>
         </Card>
+      ) : null}
+
+      {activeUrl && activeMeta ? <OrgTiles me={activeMeta.me} instance={activeUrl} groups={['Organization']} /> : null}
+      {activeUrl && unreachable ? (
+        <Body muted>Could not reach {orgs.find((o) => o.url === activeUrl)?.orgName ?? 'this organization'}, so what it offers is not shown: {unreachable}</Body>
       ) : null}
 
       {activeUrl && activeMeta ? <OrgTiles me={activeMeta.me} instance={activeUrl} groups={['Governance', 'Admin']} /> : null}
 
-      </TabScreen>
+    </TabScreen>
   );
 }

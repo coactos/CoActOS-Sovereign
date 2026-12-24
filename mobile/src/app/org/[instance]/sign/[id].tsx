@@ -22,7 +22,7 @@ function AgreementText({ a }: { a: Record<string, any> }) {
   return (
     <Card>
       <Text style={{ color: t.fg, fontSize: 17, fontWeight: '600' }}>You agree to: {a.title}</Text>
-      <Text style={{ color: t.muted, fontSize: 13, marginTop: 2 }}>
+      <Text style={{ color: t.muted, fontSize: 14, marginTop: 2 }}>
         {a.organization?.name}{a.group ? ` · ${a.group.name}` : ''} · version {a.version}{a.changeNote ? ` · ${a.changeNote}` : ''}
       </Text>
       <View style={{ marginTop: 10 }}><Markdown text={a.content} /></View>
@@ -34,7 +34,7 @@ function DecisionRecord({ a }: { a: Record<string, any> }) {
   const t = useTheme();
   const line = (label: string, value: string) => (
     <View style={{ marginTop: 8 }}>
-      <Text style={{ color: t.muted, fontSize: 12 }}>{label}</Text>
+      <Text style={{ color: t.muted, fontSize: 14 }}>{label}</Text>
       <Text style={{ color: t.fg, fontSize: 15 }}>{value}</Text>
     </View>
   );
@@ -50,7 +50,7 @@ function DecisionRecord({ a }: { a: Record<string, any> }) {
       {line('Took part', (a.participants ?? []).map((p: { name: string }) => p.name).join(', '))}
       {positions ? line('Positions', positions) : null}
       {a.objections?.length ? line('Objections', a.objections.map((o: { status: string; resolution: string | null }) => `${o.status}${o.resolution ? `: ${o.resolution}` : ''}`).join('; ')) : null}
-      <Text style={{ color: t.muted, fontSize: 12, marginTop: 8 }}>Also covers every position, objection and proposal version (records {String(a.recordsDigest).slice(7, 19)}…).</Text>
+      <Text style={{ color: t.muted, fontSize: 14, marginTop: 8 }}>Also covers every position, objection and proposal version (records {String(a.recordsDigest).slice(7, 19)}…).</Text>
     </Card>
   );
 }
@@ -59,7 +59,7 @@ function MeetingMinutes({ a }: { a: Record<string, any> }) {
   const t = useTheme();
   const line = (label: string, value: string) => (
     <View style={{ marginTop: 8 }}>
-      <Text style={{ color: t.muted, fontSize: 12 }}>{label}</Text>
+      <Text style={{ color: t.muted, fontSize: 14 }}>{label}</Text>
       <Text style={{ color: t.fg, fontSize: 15 }}>{value}</Text>
     </View>
   );
@@ -124,7 +124,7 @@ export default function Sign() {
             : <Badge label={data.status === 'open' ? 'Waiting' : 'Not signed'} />}
         </View>
       ))}
-      <Text style={{ color: t.muted, fontSize: 12, marginTop: 8 }}>Fingerprint of what is signed: {fingerprint}</Text>
+      <Text style={{ color: t.muted, fontSize: 14, marginTop: 8 }}>Fingerprint of what is signed: {fingerprint}</Text>
 
       <ErrorText error={signError ?? error} />
       {myTurn ? (
@@ -151,7 +151,7 @@ function RoleAssignment({ a, intent }: { a: Record<string, any>; intent?: string
   const t = useTheme();
   const line = (label: string, value: ReactNode) => (
     <View style={{ marginTop: 8 }}>
-      <Text style={{ color: t.muted, fontSize: 12 }}>{label}</Text>
+      <Text style={{ color: t.muted, fontSize: 14 }}>{label}</Text>
       <Text style={{ color: t.fg, fontSize: 15 }}>{value}</Text>
     </View>
   );

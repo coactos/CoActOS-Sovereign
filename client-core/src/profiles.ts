@@ -4,6 +4,28 @@
  */
 import { OrgSync, type OrgSyncPorts } from './org-sync.js';
 
+/** How a member is drawn in an organization: their picture, or their initials on a colour. */
+export interface MemberIcon {
+  /** One of `ICON_COLORS`; null until they choose one. */
+  color: string | null;
+  /** An https address, or a path on the instance for an uploaded picture. */
+  picture: string | null;
+}
+/** The colours to choose from. White initials are readable on every one of them. */
+export const ICON_COLORS = ['#5146c4', '#1267c9', '#0b7285', '#1d7f3e', '#5c7a00', '#b45300', '#c9264f', '#a61e8a', '#7a35c4', '#5a5675'] as const;
+
+/** The colour for someone who has not chosen one: always the same for the same person. */
+export function iconColor(icon: MemberIcon | null | undefined, did: string): string {
+  if (icon?.color) return icon.color;
+  let h = 0;
+  for (let i = 0; i < did.length; i += 1) h = (h * 31 + did.charCodeAt(i)) >>> 0;
+  return ICON_COLORS[h % ICON_COLORS.length];
+}
+
+/** Up to two initials. */
+export const initialsOf = (name: string): string =>
+  name.trim().split(/\s+/).slice(0, 2).map((w) => [...w][0]?.toUpperCase() ?? '').join('');
+
 export interface SharedProfileDetail { key: string; value: string }
 /** Exactly what an organization is sent, and what its members see. */
 export interface SharedProfile { uuid: string; label: string; purpose: string; details: SharedProfileDetail[] }

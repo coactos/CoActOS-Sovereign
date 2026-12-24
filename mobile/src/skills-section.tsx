@@ -9,7 +9,7 @@ import { sameOrg, skillsInOrg, skillsPending } from './org-skills';
 import { IS_WEB, knownOrgs } from './session';
 import { recordedSkills, syncSkills } from './skill-sync';
 import { useLoad } from './use-load';
-import { Body, Button, Card, Checkbox, ErrorText, Field, SectionTitle, Segmented, useTheme } from './ui';
+import { Actions, Body, Button, Card, Checkbox, ErrorText, Field, SectionTitle, Segmented, useTheme } from './ui';
 
 const LEVEL_OPTIONS = SKILL_LEVELS.map((l) => [l, SKILL_LEVEL_LABELS[l]] as [SkillLevel, string]);
 const BLANK = { name: '', category: '', description: '', mastery: 'learning' as SkillLevel };
@@ -94,8 +94,8 @@ export function SkillsSection() {
               <Checkbox label={`${s.name} · ${SKILL_LEVEL_LABELS[s.mastery]}`} checked={!skip.includes(s.key)}
                 onChange={(on) => setSkip(on ? skip.filter((k) => k !== s.key) : [...skip, s.key])} />
               {s.levels.length > 1
-                ? <Body muted style={{ fontSize: 12 }}>Recorded as {s.levels.map((l) => SKILL_LEVEL_LABELS[l]).join(' and ')}; the highest is used.</Body> : null}
-              {s.current ? <Body muted style={{ fontSize: 12 }}>You have this as {SKILL_LEVEL_LABELS[s.current]}; adding it raises your level.</Body> : null}
+                ? <Body muted style={{ fontSize: 14 }}>Recorded as {s.levels.map((l) => SKILL_LEVEL_LABELS[l]).join(' and ')}; the highest is used.</Body> : null}
+              {s.current ? <Body muted style={{ fontSize: 14 }}>You have this as {SKILL_LEVEL_LABELS[s.current]}; adding it raises your level.</Body> : null}
             </View>
           ))}
           <Button label="Add the ticked skills" busy={busy} disabled={suggestions.every((s) => skip.includes(s.key))}
@@ -107,7 +107,7 @@ export function SkillsSection() {
       {sync && sync.revision > 0 ? orgs.map((o) => {
         const { pending, error: why } = skillsPending(sync, o.url);
         return (
-          <Text key={o.url} style={{ color: t.muted, fontSize: 13 }}>
+          <Text key={o.url} style={{ color: t.muted, fontSize: 14 }}>
             {o.orgName}: {pending ? `waiting to be updated, will try again${why ? ` (${why})` : ''}` : 'up to date'}
           </Text>
         );
@@ -123,8 +123,8 @@ export function SkillsSection() {
           ) : (
             <>
               <Text style={{ color: t.fg, fontSize: 16, fontWeight: '600' }}>{s.name} · {SKILL_LEVEL_LABELS[s.mastery]}</Text>
-              {s.category ? <Text style={{ color: t.muted, fontSize: 13 }}>{s.category}</Text> : null}
-              {s.description ? <Text style={{ color: t.muted, fontSize: 13 }}>{s.description}</Text> : null}
+              {s.category ? <Text style={{ color: t.muted, fontSize: 14 }}>{s.category}</Text> : null}
+              {s.description ? <Text style={{ color: t.muted, fontSize: 14 }}>{s.description}</Text> : null}
               {orgs.map((o) => {
                 const visible = !s.hiddenFrom.some((h) => sameOrg(h, o.url));
                 return (
@@ -132,7 +132,7 @@ export function SkillsSection() {
                     onChange={(on) => void change(() => skillStore.setHidden(s.uuid, o.url, !on))} />
                 );
               })}
-              <View style={{ flexDirection: 'row', gap: 16, marginTop: 4 }}>
+              <Actions>
                 <Button label="Edit" kind="link" onPress={() => { setRemoving(null); setEditing(s.uuid); }} />
                 {removing === s.uuid ? (
                   <>
@@ -140,7 +140,7 @@ export function SkillsSection() {
                     <Button label="Keep it" kind="link" onPress={() => setRemoving(null)} />
                   </>
                 ) : <Button label="Remove" kind="link" onPress={() => setRemoving(s.uuid)} />}
-              </View>
+              </Actions>
             </>
           )}
         </Card>
@@ -167,8 +167,8 @@ export function OrgSkills() {
   const card = (s: SharedSkill) => (
     <Card key={s.uuid}>
       <Text style={{ color: t.fg, fontSize: 16, fontWeight: '600' }}>{s.name} · {SKILL_LEVEL_LABELS[s.mastery]}</Text>
-      {s.category ? <Text style={{ color: t.muted, fontSize: 13 }}>{s.category}</Text> : null}
-      {s.description ? <Text style={{ color: t.muted, fontSize: 13 }}>{s.description}</Text> : null}
+      {s.category ? <Text style={{ color: t.muted, fontSize: 14 }}>{s.category}</Text> : null}
+      {s.description ? <Text style={{ color: t.muted, fontSize: 14 }}>{s.description}</Text> : null}
     </Card>
   );
   return (
@@ -180,7 +180,7 @@ export function OrgSkills() {
       <ErrorText error={error} />
       {IS_WEB ? null : <Button label="Edit in my Personal Space" kind="secondary" onPress={() => router.push('/personal?back=1' as never)} />}
       {data ? (
-        <Text style={{ color: data.error ? t.danger : t.muted, fontSize: 13, marginTop: 8 }}>
+        <Text style={{ color: data.error ? t.danger : t.muted, fontSize: 14, marginTop: 8 }}>
           {data.pending
             ? `Your latest changes have not reached ${org} yet${data.error ? ` (${data.error})` : ''}. The app keeps trying.`
             : data.syncedAt ? `${IS_WEB ? 'Last sent from your phone' : 'Up to date. Last sent'} ${new Date(data.syncedAt).toLocaleString()}.` : 'Nothing has been sent yet.'}

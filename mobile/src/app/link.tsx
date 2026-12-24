@@ -52,7 +52,7 @@ function LinkBrowser() {
         </View>
         <View style={{ flex: 1, minWidth: 240 }}>
           <Card>
-            <Text style={{ color: t.muted, fontSize: 13 }}>On your phone, open CoActOS → Scan a code. Then check that it shows:</Text>
+            <Text style={{ color: t.muted, fontSize: 14 }}>On your phone, open CoActOS → Scan a code. Then check that it shows:</Text>
             <Text style={{ color: t.fg, fontSize: 22, fontWeight: '700', letterSpacing: 2, marginTop: 8 }}>{qr?.fingerprint ?? '…'}</Text>
           </Card>
           <Body muted>Waiting for your phone… The code is valid for 5 minutes.</Body>

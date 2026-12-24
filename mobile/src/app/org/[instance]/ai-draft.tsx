@@ -70,7 +70,7 @@ export default function AiDraft() {
 
   return (
     <Screen title={TITLES[kind] ?? 'The assistant'} onBack={() => router.back()}>
-      <Body muted style={{ fontSize: 12 }}>
+      <Body muted style={{ fontSize: 14 }}>
         AI-generated suggestions, for you to review. What you write here is sent to the organization’s AI provider; the conversation is only visible to you.
       </Body>
       {(conversation?.messages ?? []).map((m, i) => (
@@ -86,7 +86,7 @@ export default function AiDraft() {
       {busy === 'start' || busy === 'say' ? (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginVertical: 8 }}>
           <ActivityIndicator />
-          <Text style={{ color: t.muted, fontSize: 13 }}>The assistant is thinking… (a local model can take a little while)</Text>
+          <Text style={{ color: t.muted, fontSize: 14 }}>The assistant is thinking… (a local model can take a little while)</Text>
         </View>
       ) : null}
       <ErrorText error={error} />
@@ -94,13 +94,13 @@ export default function AiDraft() {
         <>
           <Field label="Your answer" value={text} onChangeText={setText} multiline maxLength={4000} />
           <View style={{ flexDirection: 'row', gap: 12 }}>
-            <View style={{ flex: 1 }}><Button label="Send" onPress={() => void send()} disabled={!text.trim() || busy !== null} /></View>
+            <Button label="Send" onPress={() => void send()} disabled={!text.trim() || busy !== null} />
             <View style={{ flex: 1 }}>
               <Button label={busy === 'finish' ? 'Writing the draft…' : 'Use this'} kind="secondary" onPress={() => void finish()}
                 disabled={busy !== null || !conversation.messages.some((m) => m.role === 'user')} />
             </View>
           </View>
-          <Body muted style={{ fontSize: 12, marginTop: 6 }}>“Use this” fills in the form with a draft; nothing is saved until you save the form.</Body>
+          <Body muted style={{ fontSize: 14, marginTop: 6 }}>“Use this” fills in the form with a draft; nothing is saved until you save the form.</Body>
         </>
       ) : null}
     </Screen>

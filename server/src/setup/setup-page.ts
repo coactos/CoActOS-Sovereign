@@ -1,23 +1,20 @@
 /** The operator-facing setup page (static HTML + a little JS; no build step). */
 import { createHash } from 'node:crypto';
+import { PUBLIC_STYLE } from '../public-style.js';
 
 const esc = (s: string) =>
   s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
-const STYLE = `
-  :root { color-scheme: light dark; --fg:#1f2328; --muted:#59636e; --bg:#fff; --card:#f6f8fa; --accent:#0969da; --ok:#1a7f37; --err:#cf222e; }
-  @media (prefers-color-scheme: dark) { :root { --fg:#e6edf3; --muted:#9198a1; --bg:#0d1117; --card:#161b22; --accent:#4493f8; --ok:#3fb950; --err:#f85149; } }
-  * { box-sizing: border-box; }
-  body { margin:0; font:16px/1.5 system-ui,-apple-system,Segoe UI,sans-serif; color:var(--fg); background:var(--bg); }
-  main { max-width:520px; margin:0 auto; padding:48px 16px; }
-  h1 { font-size:24px; margin:0 0 4px; } p.lead { color:var(--muted); margin:0 0 24px; }
-  .card { background:var(--card); border-radius:12px; padding:20px; }
-  label { display:block; font-weight:600; font-size:14px; margin:12px 0 4px; }
-  input { width:100%; font:inherit; padding:10px 12px; border-radius:8px; border:1px solid var(--muted); background:var(--bg); color:var(--fg); }
-  button { margin-top:16px; width:100%; font:inherit; font-weight:600; padding:10px; border:0; border-radius:8px; background:var(--accent); color:#fff; cursor:pointer; }
-  .err { color:var(--err); margin-top:12px; min-height:1.5em; } .ok { color:var(--ok); font-weight:600; }
-  .qr { background:#fff; border-radius:8px; padding:12px; max-width:280px; margin:16px auto; } .qr svg { display:block; width:100%; height:auto; }
-  code { word-break:break-all; font-size:12px; color:var(--muted); } ol { padding-left:20px; }
+const STYLE = `${PUBLIC_STYLE}
+  main { max-width: 520px; }
+  p.lead { color: #5a5675; margin: 0 0 24px; }
+  .card { background: #fff; border: 1px solid #e2e0ee; border-radius: 18px; padding: 22px; }
+  label { display: block; font-weight: 600; font-size: 15px; margin: 14px 0 6px; }
+  input { width: 100%; font: inherit; min-height: 48px; padding: 10px 14px; border-radius: 14px; border: 1px solid #b9b5d3; background: #fff; color: #1f1b3a; }
+  button { margin-top: 18px; width: 100%; min-height: 44px; font: inherit; font-weight: 600; padding: 8px 20px; border: 0; border-radius: 22px; background: #5146c4; color: #fff; cursor: pointer; }
+  .err { color: #b81f45; margin-top: 12px; min-height: 1.5em; } .ok { color: #1d5a0b; font-weight: 600; }
+  .qr { background: #fff; border-radius: 14px; padding: 12px; max-width: 280px; margin: 16px auto; } .qr svg { display: block; width: 100%; height: auto; }
+  code { word-break: break-all; font-size: 13px; color: #5a5675; } ol { padding-left: 20px; }
 `;
 
 /** The setup page's only script, allowed by its hash in the Content-Security-Policy. */

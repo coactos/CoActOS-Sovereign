@@ -25,7 +25,7 @@ after(async () => { await inst.close(); });
 test('the directory is for members, and says who they are, who is an admin, and what each one chose to show', async () => {
   const { members } = await api().members(await tok(grace));
   assert.deepEqual(members.map((m) => [m.displayName, m.isOrgAdmin]), [['Ada', true], ['Grace', false]]);
-  for (const m of members) assert.deepEqual(Object.keys(m).sort(), ['did', 'displayName', 'isOrgAdmin', 'joinedAt', 'profile', 'skills']);
+  for (const m of members) assert.deepEqual(Object.keys(m).sort(), ['did', 'displayName', 'icon', 'isOrgAdmin', 'joinedAt', 'profile', 'skills']);
 
   for (const headers of [{}, { authorization: 'Bearer not-a-token' }] as Array<Record<string, string>>) {
     for (const path of ['/api/v1/org/members', `/api/v1/org/members/${encodeURIComponent(ada.did)}`]) {

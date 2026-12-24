@@ -1,7 +1,7 @@
 /** Space modules: the app-level, per-Space enable-set (D-32). */
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { InstanceClient, SPACE_MODULES } from '@coactos/client-core';
+import { DEFAULT_SPACE_MODULES, InstanceClient, SPACE_MODULES } from '@coactos/client-core';
 import { deviceWithVta } from '../scripts/device-sim.ts';
 import { startInstance, type RunningInstance } from './helpers.ts';
 
@@ -66,4 +66,8 @@ test('Skills and Assets schemas are live, scoped to the Space and keyed by the m
 
   const mods = (await api().spaceModules(await tok(ada), circle.id)).modules.map((m) => m.module);
   assert.ok(mods.includes('skills') && mods.includes('assets'));
+});
+
+test('a new Space is offered every module, already checked', () => {
+  assert.deepEqual([...DEFAULT_SPACE_MODULES], SPACE_MODULES.map((m) => m.key));
 });

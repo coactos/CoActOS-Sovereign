@@ -4,7 +4,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useLoad } from '../../../../use-load';
 import { orgParam } from '../../../../session';
 import { TENSION_KINDS, TENSION_STATUS } from '../../../../decision-words';
-import { Badge, Body, Button, ErrorText, Screen, useTheme } from '../../../../ui';
+import { Actions, Badge, Body, Button, ErrorText, Screen, useTheme } from '../../../../ui';
 
 export default function Tension() {
   const t = useTheme();
@@ -22,7 +22,7 @@ export default function Tension() {
         {x.visibility === 'private' ? <Badge label={`Private: you and ${x.about ?? x.raisedBy}`} /> : null}
         {x.circleName ? <Badge label={x.circleName} /> : null}
       </View>
-      <Text style={{ color: t.muted, fontSize: 13, marginBottom: 8 }}>Raised by {x.raisedBy} on {new Date(x.createdAt).toLocaleDateString()}{x.about ? ` · about ${x.about}` : ''}</Text>
+      <Text style={{ color: t.muted, fontSize: 14, marginBottom: 8 }}>Raised by {x.raisedBy} on {new Date(x.createdAt).toLocaleDateString()}{x.about ? ` · about ${x.about}` : ''}</Text>
       {x.description ? <Body>{x.description}</Body> : null}
       <ErrorText error={error} />
       {x.decisionId ? <Button label="Open the decision about it" kind="secondary" onPress={() => router.push(`${base}/decision/${x.decisionId}` as never)} /> : null}
@@ -30,10 +30,10 @@ export default function Tension() {
         <Button label="Turn it into a proposal" onPress={() => router.push(`${base}/new-decision?tensionId=${x.id}${x.circleId ? `&circleId=${x.circleId}` : ''}` as never)} />
       ) : null}
       {you.canManage && x.status === 'open' ? (
-        <View style={{ flexDirection: 'row', gap: 16 }}>
+        <Actions>
           <Button label="Mark resolved" kind="link" onPress={() => void act((s, tok) => s.api.updateTension(tok, id, { status: 'resolved' }))} />
           <Button label="Archive" kind="link" onPress={() => void act((s, tok) => s.api.updateTension(tok, id, { status: 'archived' }))} />
-        </View>
+        </Actions>
       ) : null}
       {you.canManage && (x.status === 'resolved' || x.status === 'archived') ? (
         <Button label="Reopen" kind="link" onPress={() => void act((s, tok) => s.api.updateTension(tok, id, { status: 'open' }))} />

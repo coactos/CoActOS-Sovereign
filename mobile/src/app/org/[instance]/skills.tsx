@@ -43,13 +43,13 @@ function SpaceSkills({ circleId }: { circleId: string }) {
         <Card key={s.key}>
           <Text style={{ color: t.fg, fontSize: 16, fontWeight: '600' }}>{s.name}{s.category ? ` · ${s.category}` : ''}</Text>
           {s.needed ? <Badge label="Needed here" tone="accent" /> : null}
-          {s.description ? <Text style={{ color: t.muted, fontSize: 13 }}>{s.description}</Text> : null}
+          {s.description ? <Text style={{ color: t.muted, fontSize: 14 }}>{s.description}</Text> : null}
           {s.members.map((m) => (
-            <Text key={m.identityUuid} style={{ color: t.muted, fontSize: 13, marginTop: 4 }}>
+            <Text key={m.identityUuid} style={{ color: t.muted, fontSize: 14, marginTop: 4 }}>
               {m.displayName} · {SKILL_LEVEL_LABELS[m.mastery]}{m.description ? ` · ${m.description}` : ''}
             </Text>
           ))}
-          {s.members.length ? null : <Body muted style={{ fontSize: 12 }}>No member has this skill yet.</Body>}
+          {s.members.length ? null : <Body muted style={{ fontSize: 14 }}>No member has this skill yet.</Body>}
         </Card>
       ))}
       {data?.canEdit ? (

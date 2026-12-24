@@ -14,6 +14,7 @@
  *   their phone. The record carries recordsDigest, a digest over the positions,
  *   objections and proposal versions, so those unsigned inputs cannot be changed
  *   afterwards without detection. The decision completes once it is signed.
+ * - The tasks agreed when finalizing are created in the Decision Log at that moment.
  */
 import { randomBytes } from 'node:crypto';
 import { artifactDigest } from '@coactos/vta-core';
@@ -29,6 +30,8 @@ import { visibleTensionSql } from './tension-visibility.js';
 import type { GovernanceService } from '../governance/governance-service.js';
 import { signingCommunity, type SignatureService } from '../signatures/signature-service.js';
 import type { NotificationService } from '../notifications/notification-service.js';
+import type { WorkboardService } from '../circles/workboard-service.js';
+import type { DecisionTaskInput } from '@coactos/client-core/workboards';
 
 const newId = () => randomBytes(9).toString('base64url');
 const COMMENT_KINDS = new Set(['discussion', 'clarification', 'suggestion', 'advice', 'objection_rationale']);
@@ -44,6 +47,7 @@ export class DecisionService {
   readonly #gov: GovernanceService;
   readonly #sig: SignatureService;
   readonly #notify: NotificationService['notify'];
+  readonly #boards: WorkboardService | null;
   #finalizeGuard: ((m: AuthedMember, id: string) => Promise<Record<string, unknown> | null>) | null = null;
 
   /** Checked when finalizing (the AI assistant's check, when set up): may block, and returns a summary to keep with the record. */
@@ -51,10 +55,11 @@ export class DecisionService {
     this.#finalizeGuard = fn;
   }
 
-  constructor(deps: { db: Db; governance: GovernanceService; signatures: SignatureService; notifications?: NotificationService }) {
+  constructor(deps: { db: Db; governance: GovernanceService; signatures: SignatureService; notifications?: NotificationService; workboards?: WorkboardService }) {
     this.#db = deps.db;
     this.#gov = deps.governance;
     this.#sig = deps.signatures;
+    this.#boards = deps.workboards ?? null;
     this.#notify = deps.notifications ? deps.notifications.notify.bind(deps.notifications) : async () => {};
     this.#sig.onSigned('decision-record', async (c, signer) => {
       if (!c.complete) return;
@@ -69,6 +74,10 @@ export class DecisionService {
       if (d) {
         const x = await this.#row(c.subjectId);
         await this.#notify(await this.#participantUuids(c.subjectId), { kind: 'decision.completed', title: `“${x.title}” was decided`, link: `decision/${x.id}`, actor: signer.identityUuid });
+        const tasks = (await this.#db.query('SELECT tasks FROM app.decision_records WHERE decision_id = $1', [c.subjectId])).rows[0]?.tasks as DecisionTaskInput[] | null;
+        // The decision stands whether or not its tasks could be made; they can be added on it by hand.
+        await this.#boards?.addDecisionTasks({ id: x.id, title: x.title, circleId: x.circle_id, by: x.proposed_by }, tasks ?? [])
+          .catch((err) => console.error('[decisions] could not create the tasks of a decision:', (err as Error).message));
       }
     });
   }
@@ -86,7 +95,11 @@ export class DecisionService {
     const r = await this.#db.query(
       `SELECT d.id, d.title, d.decision_type, d.mode, d.status, d.circle_id, c.name AS circle_name, d.created_at, d.completed_at,
               p.display_name AS proposed_by,
-              (SELECT title FROM app.decision_steps s WHERE s.decision_id = d.id AND s.status = 'in_progress' LIMIT 1) AS current_step
+              (SELECT title FROM app.decision_steps s WHERE s.decision_id = d.id AND s.status = 'in_progress' LIMIT 1) AS current_step,
+              (d.status = 'active'
+                AND EXISTS (SELECT 1 FROM app.decision_steps s WHERE s.decision_id = d.id AND s.status = 'in_progress' AND s.positions IS NOT NULL)
+                AND EXISTS (SELECT 1 FROM app.decision_participants x WHERE x.decision_id = d.id AND x.identity_uuid = $1 AND x.position IS NULL)
+                AND NOT EXISTS (SELECT 1 FROM app.decision_objections o WHERE o.decision_id = d.id AND o.raised_by = $1 AND o.status IN ('raised', 'resolving'))) AS answer_wanted
          FROM app.decisions d JOIN app.members p ON p.identity_uuid = d.proposed_by LEFT JOIN app.circles c ON c.id = d.circle_id
         WHERE ${where.join(' AND ')}
         ORDER BY (d.status IN ('active', 'finalizing', 'paused')) DESC, d.updated_at DESC LIMIT 200`, params,
@@ -94,7 +107,7 @@ export class DecisionService {
     return {
       decisions: r.rows.map((x) => ({
         id: x.id, title: x.title, decisionType: x.decision_type as DecisionType, mode: x.mode, status: x.status,
-        circleId: x.circle_id, circleName: x.circle_name, proposedBy: x.proposed_by, currentStep: x.current_step,
+        circleId: x.circle_id, circleName: x.circle_name, proposedBy: x.proposed_by, currentStep: x.current_step, answerWanted: Boolean(x.answer_wanted),
         createdAt: x.created_at, completedAt: x.completed_at,
       })),
     };
@@ -127,12 +140,16 @@ export class DecisionService {
     const me = participants.rows.find((p) => p.identity_uuid === m.identityUuid);
     const circle = d.circle_id ? (await this.#db.query('SELECT name FROM app.circles WHERE id = $1', [d.circle_id])).rows[0] : null;
     const rec = record.rows[0];
+    const vote = d.vote_id ? (await this.#db.query('SELECT title FROM app.votes WHERE id = $1', [d.vote_id])).rows[0] : null;
+    const inChat = d.conversation_id ? (await this.#db.query(
+      'SELECT 1 FROM app.conversation_members WHERE conversation_id = $1 AND identity_uuid = $2 AND left_epoch IS NULL', [d.conversation_id, m.identityUuid])).rowCount > 0 : false;
     const finalize = d.status === 'active' ? await this.#finalizeBlockers(d, steps.rows) : [];
     return {
       decision: {
         id: d.id, title: d.title, decisionType: d.decision_type as DecisionType, mode: d.mode, status: d.status,
         circleId: d.circle_id, circleName: circle?.name ?? null, proposal: d.proposal, currentProposal: d.current_proposal,
         proposedBy: person(d.proposed_by)!, facilitator: person(d.facilitator), tensionId: d.tension_id,
+        conversationId: inChat ? d.conversation_id as string : null, voteId: d.vote_id as string | null, voteTitle: (vote?.title ?? null) as string | null,
         createdAt: d.created_at, startedAt: d.started_at, completedAt: d.completed_at,
       },
       steps: steps.rows.map((s) => ({
@@ -156,7 +173,9 @@ export class DecisionService {
       record: rec ? {
         outcome: rec.outcome, rationale: rec.rationale, recordsDigest: rec.records_digest, record: rec.record,
         ceremony: await this.#sig.view(rec.ceremony_id), createdAt: rec.created_at, aiSummary: rec.ai_summary as Record<string, any> | null,
+        plannedTasks: (rec.tasks ?? []) as DecisionTaskInput[],
       } : null,
+      tasks: await this.#boards?.tasksOf(m, id) ?? [],
       you: {
         isRunner,
         isProposer: d.proposed_by === m.identityUuid,
@@ -172,9 +191,32 @@ export class DecisionService {
 
   async create(m: AuthedMember, body: {
     circleId?: unknown; title?: unknown; proposal?: unknown; decisionType?: unknown; mode?: unknown;
-    participants?: unknown; facilitator?: unknown; tensionId?: unknown;
+    participants?: unknown; facilitator?: unknown; tensionId?: unknown; conversationId?: unknown; voteId?: unknown;
   }, opts: { tensionShared?: boolean } = {}) {
-    const circleId = typeof body.circleId === 'string' && body.circleId ? body.circleId : null;
+    let circleId = typeof body.circleId === 'string' && body.circleId ? body.circleId : null;
+    // Proposed in a chat, or to settle a quick vote: it belongs to the same group as that.
+    const conversationId = typeof body.conversationId === 'string' && body.conversationId ? body.conversationId : null;
+    if (conversationId) {
+      const conv = (await this.#db.query(
+        `SELECT c.circle_id FROM app.conversations c JOIN app.conversation_members x ON x.conversation_id = c.id AND x.left_epoch IS NULL
+          WHERE c.id = $1 AND x.identity_uuid = $2`, [conversationId, m.identityUuid])).rows[0];
+      if (!conv) throw new IdentityError('You are not in this conversation.', 403);
+      // An organization-level decision is open to everyone, which a private chat is not.
+      if (!conv.circle_id) throw new IdentityError('A decision can be proposed in the chat of a Space, team or project. Here you can start a quick vote.', 409);
+      circleId = conv.circle_id;
+    }
+    const voteId = typeof body.voteId === 'string' && body.voteId ? body.voteId : null;
+    if (voteId) {
+      const v = (await this.#db.query(
+        `SELECT v.circle_id, v.conversation_id, v.status, (v.created_by = $2 OR EXISTS (SELECT 1 FROM app.vote_voters x WHERE x.vote_id = v.id AND x.identity_uuid = $2)) AS part
+           FROM app.votes v WHERE v.id = $1`, [voteId, m.identityUuid])).rows[0];
+      if (!v?.part) throw new IdentityError('No such vote.', 404);
+      if (v.status === 'open' || v.status === 'cancelled') throw new IdentityError('Only a finished vote can become a decision.', 409);
+      if (!v.circle_id && v.conversation_id) throw new IdentityError('This vote belongs to a private conversation, so it cannot become a decision others would see.', 409);
+      const made = (await this.#db.query("SELECT 1 FROM app.decisions WHERE vote_id = $1 AND status <> 'cancelled'", [voteId])).rowCount;
+      if (made) throw new IdentityError('This vote already has a decision.', 409);
+      circleId = v.circle_id;
+    }
     if (circleId) {
       const c = await this.#db.query('SELECT archived_at FROM app.circles WHERE id = $1', [circleId]);
       if (!c.rowCount) throw new IdentityError('No such group.', 404);
@@ -197,6 +239,9 @@ export class DecisionService {
     } else {
       participantUuids = [];
     }
+    if (voteId && !Array.isArray(body.participants)) {
+      participantUuids = (await this.#db.query('SELECT identity_uuid FROM app.vote_voters WHERE vote_id = $1', [voteId])).rows.map((r) => r.identity_uuid);
+    }
     const facilitator = typeof body.facilitator === 'string' && body.facilitator ? (await this.#uuidsFor([body.facilitator]))[0] : null;
 
     let tensionId: string | null = null;
@@ -212,9 +257,9 @@ export class DecisionService {
     const id = newId();
     await this.#tx(async (c) => {
       await c.query(
-        `INSERT INTO app.decisions (id, circle_id, title, proposal, current_proposal, decision_type, mode, proposed_by, facilitator, tension_id)
-         VALUES ($1, $2, $3, $4, $4, $5, $6, $7, $8, $9)`,
-        [id, circleId, title, proposal, type, mode, m.identityUuid, facilitator, tensionId],
+        `INSERT INTO app.decisions (id, circle_id, title, proposal, current_proposal, decision_type, mode, proposed_by, facilitator, tension_id, conversation_id, vote_id)
+         VALUES ($1, $2, $3, $4, $4, $5, $6, $7, $8, $9, $10, $11)`,
+        [id, circleId, title, proposal, type, mode, m.identityUuid, facilitator, tensionId, conversationId, voteId],
       );
       for (const [i, s] of template.steps.entries()) {
         await c.query(
@@ -236,15 +281,20 @@ export class DecisionService {
     return this.get(m, id);
   }
 
-  async start(m: AuthedMember, id: string) {
+  /** `askNow` goes straight to the step where people answer (the discussion is happening in the chat, or has happened). */
+  async start(m: AuthedMember, id: string, opts: { askNow?: boolean } = {}) {
     const d = await this.#runner(m, id);
     if (d.status !== 'draft') throw new IdentityError('This decision has already started.', 409);
+    const ask = opts.askNow ? (await this.#db.query('SELECT position FROM app.decision_steps WHERE decision_id = $1 AND positions IS NOT NULL ORDER BY position LIMIT 1', [id])).rows[0] : null;
+    if (opts.askNow && !ask) throw new IdentityError('This kind of decision does not ask everyone for a position.');
+    const first: number = ask?.position ?? 0;
     await this.#tx(async (c) => {
       await c.query("UPDATE app.decisions SET status = 'active', started_at = now(), updated_at = now() WHERE id = $1", [id]);
-      await c.query("UPDATE app.decision_steps SET status = 'in_progress', started_at = now() WHERE decision_id = $1 AND position = 0", [id]);
+      await c.query("UPDATE app.decision_steps SET status = CASE WHEN position = 0 THEN 'complete' ELSE 'skipped' END, completed_at = now() WHERE decision_id = $1 AND position < $2", [id, first]);
+      await c.query("UPDATE app.decision_steps SET status = 'in_progress', started_at = now() WHERE decision_id = $1 AND position = $2", [id, first]);
     });
     await this.#notify(await this.#participantUuids(id), {
-      kind: 'decision.started', title: `You are part of “${d.title}”`, body: `${TEMPLATE_BY_TYPE[d.decision_type as DecisionType].name} process, started by ${m.displayName}.`,
+      kind: 'decision.started', title: ask ? `Your answer is wanted on “${d.title}”` : `You are part of “${d.title}”`, body: `${TEMPLATE_BY_TYPE[d.decision_type as DecisionType].name} process, started by ${m.displayName}.`,
       link: `decision/${id}`, actor: m.identityUuid,
     });
     return this.get(m, id);
@@ -432,7 +482,7 @@ export class DecisionService {
    * Record the outcome and ask the attester to sign the decision record.
    * The decision completes when the record is signed.
    */
-  async finalize(m: AuthedMember, id: string, body: { outcome?: unknown; rationale?: unknown }) {
+  async finalize(m: AuthedMember, id: string, body: { outcome?: unknown; rationale?: unknown; tasks?: unknown }) {
     const d = await this.#runner(m, id);
     this.#requireActive(d);
     const steps = (await this.#db.query('SELECT * FROM app.decision_steps WHERE decision_id = $1 ORDER BY position', [id])).rows;
@@ -440,6 +490,7 @@ export class DecisionService {
     if (blockers.length) throw new IdentityError(`Not ready to finalize: ${blockers.join(' ')}`, 409);
     const outcome = text(body.outcome, 'outcome', 8000, 1);
     const rationale = text(body.rationale, 'rationale', 8000);
+    const tasks = await this.#boards?.checkDecisionTasks(d.circle_id, body.tasks) ?? [];
     const aiSummary = this.#finalizeGuard ? await this.#finalizeGuard(m, id) : null;
     const template = TEMPLATE_BY_TYPE[d.decision_type as DecisionType];
     const attester: string = template.attester === 'facilitator' ? (d.facilitator ?? d.proposed_by) : d.proposed_by;
@@ -488,8 +539,8 @@ export class DecisionService {
         signers: [{ identityUuid: attester, intent: 'attest-outcome', communityDid: await signingCommunity(this.#db, attester, d.circle_id) }],
       });
       await q.query(
-        'INSERT INTO app.decision_records (decision_id, outcome, rationale, decided_by, record, records_digest, ceremony_id, ai_summary) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)',
-        [id, outcome, rationale, m.identityUuid, JSON.stringify(record), recordsDigest, ceremonyId, aiSummary ? JSON.stringify(aiSummary) : null],
+        'INSERT INTO app.decision_records (decision_id, outcome, rationale, decided_by, record, records_digest, ceremony_id, ai_summary, tasks) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)',
+        [id, outcome, rationale, m.identityUuid, JSON.stringify(record), recordsDigest, ceremonyId, aiSummary ? JSON.stringify(aiSummary) : null, tasks.length ? JSON.stringify(tasks) : null],
       );
       await q.query("UPDATE app.decisions SET status = 'finalizing', updated_at = now() WHERE id = $1", [id]);
     });

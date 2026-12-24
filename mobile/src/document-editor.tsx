@@ -54,7 +54,7 @@ export function DocumentEditor({ existing, onSave, onRemove, removeWarning, hist
   const fmt = (label: string, on: () => void, strong = false) => (
     <Pressable key={label} accessibilityRole="button" onPress={on}
       style={{ paddingHorizontal: 12, paddingVertical: 7, borderRadius: 7, borderWidth: 1, borderColor: t.border, backgroundColor: t.card, marginRight: 6 }}>
-      <Text style={{ color: t.fg, fontSize: 13, fontWeight: strong ? '800' : '400' }}>{label}</Text>
+      <Text style={{ color: t.fg, fontSize: 14, fontWeight: strong ? '800' : '400' }}>{label}</Text>
     </Pressable>
   );
 
@@ -77,7 +77,7 @@ export function DocumentEditor({ existing, onSave, onRemove, removeWarning, hist
           {fmt('“', () => prefix('> '))}
           <Pressable accessibilityRole="button" onPress={() => setPreview((p) => !p)}
             style={{ paddingHorizontal: 12, paddingVertical: 7, borderRadius: 7, borderWidth: 1, borderColor: t.accent, marginLeft: 'auto' }}>
-            <Text style={{ color: t.accent, fontSize: 13, fontWeight: '600' }}>{preview ? 'Edit' : 'Preview'}</Text>
+            <Text style={{ color: t.accent, fontSize: 14, fontWeight: '600' }}>{preview ? 'Edit' : 'Preview'}</Text>
           </Pressable>
         </View>
 
@@ -112,7 +112,7 @@ export function DocumentHistory({ history }: { history: Array<{ id: number; at: 
   return (
     <>
       <SectionTitle>Activity</SectionTitle>
-      {history.map((e) => <Text key={e.id} style={{ color: t.muted, fontSize: 13, marginBottom: 6 }}>{new Date(e.at).toLocaleString()} · {e.text}</Text>)}
+      {history.map((e) => <Text key={e.id} style={{ color: t.muted, fontSize: 14, marginBottom: 6 }}>{new Date(e.at).toLocaleString()} · {e.text}</Text>)}
     </>
   );
 }

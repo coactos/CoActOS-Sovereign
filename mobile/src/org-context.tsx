@@ -12,22 +12,18 @@ interface OrgState {
   error: string | null;
   /** Needs the person to sign in again (e.g. a linked browser was revoked). */
   signedOut: boolean;
-  /** Unread notifications, kept current by a background long poll. */
-  unreadNotifications: number;
-  setUnreadNotifications(n: number): void;
   reload(): Promise<void>;
   /** The browser was decoupled / signed out; send the person back to sign in. */
   signOut(): void;
 }
 
-const Ctx = createContext<OrgState | null>(null);
+export const OrgContext = createContext<OrgState | null>(null);
 
 export function OrgProvider({ instance, children }: { instance: string; children: ReactNode }) {
   const [session, setSession] = useState<OrgSession | null>(null);
   const [me, setMe] = useState<Me | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [signedOut, setSignedOut] = useState(false);
-  const [unreadNotifications, setUnreadNotifications] = useState(0);
   const registeredPush = useRef(false);
   const signOut = useCallback(() => setSignedOut(true), []);
 
@@ -58,35 +54,15 @@ export function OrgProvider({ instance, children }: { instance: string; children
 
   useEffect(() => { void reload(); }, [reload]);
 
-  // Live unread count: wait for news on the instance's live channel while the organization is open.
-  useEffect(() => {
-    if (!session || !me) return;
-    let stopped = false;
-    void (async () => {
-      let cursors: { since: number; notificationsSince?: number } = { since: 0 };
-      while (!stopped) {
-        try {
-          const r = await session.api.events(await session.token(), cursors, cursors.notificationsSince === undefined ? 0 : 25);
-          if (stopped) break;
-          setUnreadNotifications(r.unreadNotifications);
-          cursors = { since: r.latestSeq, notificationsSince: r.latestNotification };
-        } catch {
-          await new Promise((ok) => setTimeout(ok, 5000));
-        }
-      }
-    })();
-    return () => { stopped = true; };
-  }, [session, me]);
-
   return (
-    <Ctx.Provider value={{ session, me, error, signedOut, unreadNotifications, setUnreadNotifications, reload, signOut }}>
+    <OrgContext.Provider value={{ session, me, error, signedOut, reload, signOut }}>
       {children}
-    </Ctx.Provider>
+    </OrgContext.Provider>
   );
 }
 
 export function useOrg(): OrgState {
-  const v = useContext(Ctx);
+  const v = useContext(OrgContext);
   if (!v) throw new Error('useOrg must be used inside an organization page');
   return v;
 }

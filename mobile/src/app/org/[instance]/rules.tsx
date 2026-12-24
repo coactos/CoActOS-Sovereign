@@ -8,7 +8,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { fromSimpleRule, toSimpleRule, type GovernanceView, type SimpleRule } from '@coactos/client-core';
 import { useOrg } from '../../../org-context';
 import { useLoad } from '../../../use-load';
-import { Badge, Body, Button, Card, Checkbox, ErrorText, Screen, SectionTitle, Segmented, useTheme } from '../../../ui';
+import { Actions, Badge, Body, Button, Card, Checkbox, ErrorText, Screen, SectionTitle, Segmented, useTheme } from '../../../ui';
 
 type Rule = GovernanceView['rules'][number];
 
@@ -41,9 +41,9 @@ export default function Rules() {
             <Text style={{ color: t.fg, fontSize: 16, fontWeight: '600', marginRight: 8 }}>{r.label}</Text>
             <Badge label={r.allowedForYou ? 'You can' : !data.group && r.inGroup ? 'Depends on the Space' : 'You can’t'} tone={r.allowedForYou ? 'ok' : 'muted'} />
           </View>
-          <Text style={{ color: t.muted, fontSize: 13, marginTop: 2 }}>{r.description}</Text>
+          <Text style={{ color: t.muted, fontSize: 14, marginTop: 2 }}>{r.description}</Text>
           <Text style={{ color: t.fg, fontSize: 15, marginTop: 8 }}>{r.summary}</Text>
-          <Text style={{ color: t.muted, fontSize: 12, marginTop: 2 }}>{sourceText(r, Boolean(data.group), noun)}</Text>
+          <Text style={{ color: t.muted, fontSize: 14, marginTop: 2 }}>{sourceText(r, Boolean(data.group), noun)}</Text>
 
           {editing === r.action ? (
             <RuleEditor
@@ -55,20 +55,20 @@ export default function Rules() {
               onSave={(condition) => void act((s, tok) => s.api.setRule(tok, groupId, r.action, condition)).then((ok) => ok && setEditing(null))}
             />
           ) : !(data.group && r.orgOnly) && ((r.canSet ?? data.canEdit) || (r.setHere && r.canReset)) ? (
-            <View style={{ flexDirection: 'row', gap: 16, flexWrap: 'wrap' }}>
+            <Actions>
               {(r.canSet ?? data.canEdit) ? <Button label="Change" kind="link" onPress={() => setEditing(r.action)} /> : null}
               {r.setHere && (r.canReset ?? data.canEdit) ? (
                 <Button label={data.group ? 'Use the inherited rule' : 'Use the default'} kind="link"
                   onPress={() => void act((s, tok) => s.api.setRule(tok, groupId, r.action, null))} />
               ) : null}
-            </View>
+            </Actions>
           ) : null}
           {data.group && data.canEdit && r.canSet === false && !r.orgOnly ? (
-            <Text style={{ color: t.muted, fontSize: 13, marginTop: 6 }}>Only people in this {noun} can change this rule, because it is about its own members, admins or roles.</Text>
+            <Text style={{ color: t.muted, fontSize: 14, marginTop: 6 }}>Only people in this {noun} can change this rule, because it is about its own members, admins or roles.</Text>
           ) : null}
         </Card>
       ))}
-      <Body muted style={{ fontSize: 13 }}>
+      <Body muted style={{ fontSize: 14 }}>
         Organization admins can change rules, except the ones about the members, admins and roles of a Space, team or
         project they are not in. Anyone can leave one or step down from a role.
         These rules are this app’s own gate. Inviting and membership are <Text style={{ fontWeight: '600' }}>also</Text> checked
@@ -79,7 +79,7 @@ export default function Rules() {
       <SectionTitle>Changes</SectionTitle>
       {data.history.length === 0 ? <Body muted>No changes yet{data.group ? ` for this ${noun}` : ''}.</Body> : null}
       {data.history.map((h, i) => (
-        <Text key={i} style={{ color: t.muted, fontSize: 13, marginBottom: 6 }}>
+        <Text key={i} style={{ color: t.muted, fontSize: 14, marginBottom: 6 }}>
           {new Date(h.at).toLocaleString()} · {h.actor}: {h.label} — {h.to ? `now ${lower(h.to)}` : 'back to the inherited rule'}
           {h.from ? ` (was ${lower(h.from)})` : ''}
         </Text>
@@ -118,7 +118,7 @@ function RuleEditor({ rule, roles, atOrg, noun, onSave, onCancel }: {
   return (
     <View style={{ marginTop: 12, borderTopWidth: 0.5, borderColor: t.border, paddingTop: 12 }}>
       {simple ? null : (
-        <Body muted style={{ fontSize: 13 }}>This rule has more detail than this editor shows. Saving here replaces it.</Body>
+        <Body muted style={{ fontSize: 14 }}>This rule has more detail than this editor shows. Saving here replaces it.</Body>
       )}
       <Segmented label="Who may do this" value={draft.mode} onChange={(mode) => set({ mode })}
         options={[['any', 'Any of these'], ['all', 'All of these']]} />
@@ -134,11 +134,11 @@ function RuleEditor({ rule, roles, atOrg, noun, onSave, onCancel }: {
         <Checkbox key={r.id} label={`Holder of ${r.name}${r.groupName ? ` (${r.groupName})` : ''}`}
           checked={draft.roleIds.includes(r.id)} onChange={(v) => toggleRole(r.id, v)} />
       ))}
-      {!condition ? <Text style={{ color: t.muted, fontSize: 13, marginTop: 4 }}>Pick at least one.</Text> : null}
-      <View style={{ flexDirection: 'row', gap: 12 }}>
-        <View style={{ flex: 1 }}><Button label="Save" onPress={() => condition && onSave(condition)} disabled={!condition} /></View>
-        <View style={{ flex: 1 }}><Button label="Cancel" kind="secondary" onPress={onCancel} /></View>
-      </View>
+      {!condition ? <Text style={{ color: t.muted, fontSize: 14, marginTop: 4 }}>Pick at least one.</Text> : null}
+      <Actions>
+        <Button label="Save" onPress={() => condition && onSave(condition)} disabled={!condition} />
+        <Button label="Cancel" kind="secondary" onPress={onCancel} />
+      </Actions>
     </View>
   );
 }

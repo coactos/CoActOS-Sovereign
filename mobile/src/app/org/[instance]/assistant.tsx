@@ -9,7 +9,7 @@ import { ActivityIndicator, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import type { AiConversation } from '@coactos/client-core';
 import { useOrg } from '../../../org-context';
-import { Body, Button, ErrorText, Field, Markdown, Screen, useTheme } from '../../../ui';
+import { Actions, Body, Button, ErrorText, Field, Markdown, Screen, useTheme } from '../../../ui';
 
 export default function Assistant() {
   const t = useTheme();
@@ -63,7 +63,7 @@ export default function Assistant() {
 
   return (
     <Screen title="Ask the assistant" onBack={() => router.back()}>
-      <Body muted style={{ fontSize: 12 }}>
+      <Body muted style={{ fontSize: 14 }}>
         This helper answers questions about using CoActOS and the ideas behind self-management. It stays on those
         topics and declines anything unrelated. What you write is sent to the organization’s AI provider and the
         conversation is only visible to you.
@@ -81,15 +81,15 @@ export default function Assistant() {
       {busy ? (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginVertical: 8 }}>
           <ActivityIndicator />
-          <Text style={{ color: t.muted, fontSize: 13 }}>{busy === 'start' ? 'Starting…' : 'The assistant is thinking… (a local model can take a little while)'}</Text>
+          <Text style={{ color: t.muted, fontSize: 14 }}>{busy === 'start' ? 'Starting…' : 'The assistant is thinking… (a local model can take a little while)'}</Text>
         </View>
       ) : null}
       <ErrorText error={error} />
       <Field label="Your question" value={text} onChangeText={setText} multiline maxLength={4000} />
-      <View style={{ flexDirection: 'row', gap: 12 }}>
-        <View style={{ flex: 1 }}><Button label="Send" onPress={() => void send()} disabled={!text.trim() || busy !== null} /></View>
-        <View style={{ flex: 1 }}><Button label="New chat" kind="secondary" onPress={() => void start()} disabled={busy !== null} /></View>
-      </View>
+      <Actions>
+        <Button label="Send" onPress={() => void send()} disabled={!text.trim() || busy !== null} />
+        <Button label="New chat" kind="secondary" onPress={() => void start()} disabled={busy !== null} />
+      </Actions>
     </Screen>
   );
 }

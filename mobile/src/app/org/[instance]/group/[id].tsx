@@ -1,5 +1,5 @@
 /** One team or project: members, roles, sub-groups, history, and admin actions. */
-import { useState, type ReactNode } from 'react';
+import { Fragment, useState, type ReactNode } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import * as Clipboard from 'expo-clipboard';
@@ -9,7 +9,8 @@ import { useLoad } from '../../../../use-load';
 import { IS_WEB, orgParam } from '../../../../session';
 import { getDevice } from '../../../../device';
 import { SPACE_MODULES, type SpaceModule } from '@coactos/client-core';
-import { Badge, Body, Button, Card, ErrorText, ModuleRow, PersonPicker, Row, Screen, SectionTitle, shortDid, useTheme } from '../../../../ui';
+import { Actions, ago, Badge, Body, Button, Card, CardTitle, ErrorText, IconButton, ModuleRow, PersonPicker, Row, Screen, SectionTitle, shortDid, Tiles, useTheme } from '../../../../ui';
+import { Avatar } from '../../../../avatar';
 import { AgreementsIcon, AssetsIcon, BoardIcon, ChatIcon, DecisionsIcon, DocumentIcon, FinancesIcon, LinkIcon, MeetingsIcon, MetricsIcon, PurposeIcon, RolesIcon, SkillsIcon, TensionsIcon, VotesIcon } from '../../../../icons';
 
 const EVENT_TEXT: Record<string, string> = {
@@ -44,6 +45,7 @@ const SECTIONS: Record<'Productivity' | 'Governance', Array<{ key: SpaceModule; 
     { key: 'purpose', label: 'Purpose', path: 'purpose', icon: PurposeIcon },
     { key: 'tensions', label: 'Tensions', path: 'tensions', icon: TensionsIcon },
     { key: 'decisions', label: 'Decisions', path: 'decisions', icon: DecisionsIcon },
+    { key: 'decisions', label: 'Decision Log', path: 'decision-log', icon: BoardIcon },
     { key: 'agreements', label: 'Agreements', path: 'agreements', icon: AgreementsIcon },
   ],
 };
@@ -61,6 +63,7 @@ export default function Group() {
     return { ...detail, orgMembers: members.members, enabled: new Set(mods.modules.filter((x) => x.enabled).map((x) => x.module)) };
   }, [id]);
   const [adding, setAdding] = useState(false);
+  const [managing, setManaging] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [showModules, setShowModules] = useState(false);
   const [expandDid, setExpandDid] = useState(false);
@@ -99,35 +102,38 @@ export default function Group() {
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginBottom: 12 }}>
         <Badge label={kindLabel} />
         {!isSpace ? <Badge label={circle.formality === 'formal' ? 'Formal' : 'Informal'} tone={circle.formality === 'formal' ? 'accent' : 'muted'} /> : null}
-        {circle.kind === 'project' ? <Badge label={circle.status.replace('_', ' ')} /> : null}
+        {circle.kind === 'project' && !isSpace ? <Badge label={circle.status[0].toUpperCase() + circle.status.slice(1).replace('_', ' ')} /> : null}
         {circle.archived ? <Badge label="Archived" tone="danger" /> : null}
       </View>
       {circle.description ? <Body>{circle.description}</Body> : null}
-      {circle.formality === 'formal' ? (
-        <Card>
-          <Text style={{ color: t.fg, fontWeight: '600' }}>{isSpace ? 'Space ID' : circle.kind === 'project' ? 'Project Info' : 'Team Info'}</Text>
-          <Text style={{ color: t.muted, fontSize: 13, marginTop: 2 }}>
-            Its own verifiable community since {new Date(circle.formalizedAt!).toLocaleDateString()}. Every member holds their
-            membership from it, and that can be checked at any time.
-          </Text>
-          {!isSpace ? (
-            <Text style={{ color: t.muted, fontSize: 12, fontWeight: '600', marginTop: 6 }}>{circle.kind === 'project' ? 'Project ID' : 'Team ID'}</Text>
-          ) : null}
-          <Pressable onPress={() => setExpandDid((v) => !v)} accessibilityRole="button" accessibilityLabel="Show the full DID">
-            <Text style={{ color: t.muted, fontSize: 12, marginTop: 4 }} selectable>{expandDid ? circle.vtcDid : shortDid(circle.vtcDid!)}</Text>
-            <Text style={{ color: t.accent, fontSize: 12, marginTop: 4 }}>{expandDid ? 'Tap to collapse' : 'Tap to show the full ID'}</Text>
-          </Pressable>
-          {expandDid ? (
-            <Button label={copied ? 'Copied' : 'Copy DID'} icon={<LinkIcon color={t.accent} size={16} />} kind="link"
-              onPress={() => { void Clipboard.setStringAsync(circle.vtcDid!); setCopied(true); }} />
-          ) : null}
-        </Card>
-      ) : null}
       {can['group.create'] && live && enabled.has('groups') ? (
         <Button label={circle.parentId === null ? 'Create a Project or Team' : 'Add a Team or Project inside'} kind="secondary"
           onPress={() => router.push(`${base}/new-group?parentId=${id}` as never)} />
       ) : null}
       <ErrorText error={error} />
+
+      {(Object.keys(SECTIONS) as Array<'Productivity' | 'Governance'>).map((group) => {
+        const items = SECTIONS[group].filter((s) => enabled.has(s.key));
+        if (!items.length) return null;
+        return (
+          <Fragment key={group}>
+            <SectionTitle>{group}</SectionTitle>
+            <Tiles items={items.map(({ key, label, path, icon }) => ({
+              key: path, label, icon,
+              onPress: () => {
+                if (key === 'chats') {
+                  void act(async (s, tok) => {
+                    const c = (await s.api.conversations(tok)).conversations.find((x) => x.circleId === id);
+                    if (c) router.push(`${base}/chat/${c.id}` as never);
+                  });
+                  return;
+                }
+                router.push(`${base}/${path}?circleId=${id}` as never);
+              },
+            }))} />
+          </Fragment>
+        );
+      })}
 
       {enabled.has('members') ? (
         <>
@@ -145,58 +151,34 @@ export default function Group() {
           ) : me?.isOrgAdmin && !circle.youAreAdmin && live ? (
             <Body muted>{circle.youAreMember ? `Being an organization admin doesn’t let you add or remove people here. The ${noun} admins do that.` : `You are not in this ${noun}. Its own admins decide who is in it, who else is an admin and who has which role. Ask one of them to add you.`}</Body>
           ) : null}
-          {members.map((m) => (
-            <Card key={m.did}>
-              <Text style={{ color: t.fg, fontSize: 16, fontWeight: '600' }}>{m.displayName}{m.did === me?.did ? '  (you)' : ''}{m.isAdmin ? '  · admin' : ''}</Text>
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 8 }}>
-                {m.did === me?.did ? (
-                  circle.youAreMember && live
-                    ? <Button label={`Leave this ${kindLabel}`} kind="link" onPress={() => void act((s, tok) => s.api.removeCircleMember(tok, id, me!.did)).then((ok) => ok && router.back())} />
-                    : null
-                ) : (
-                  <>
-                    {can['group.admins'] ? <Button label={m.isAdmin ? 'Remove admin' : 'Make admin'} kind="link" onPress={() => void act((s, tok) => s.api.setCircleAdmin(tok, id, m.did, !m.isAdmin))} /> : null}
-                    {can['group.members'] ? <Button label="Remove" kind="link" onPress={() => void act((s, tok) => s.api.removeCircleMember(tok, id, m.did))} /> : null}
-                  </>
-                )}
+          <Card>
+            {members.map((m) => (
+              <View key={m.did} style={{ paddingVertical: 6 }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+                  <Avatar did={m.did} name={m.displayName} size={40} />
+                  <Text style={{ flex: 1, color: t.fg, fontSize: 16, fontWeight: '600' }}>{m.displayName}{m.did === me?.did ? ' (you)' : ''}</Text>
+                  {m.isAdmin ? <Badge label="Admin" tone="accent" /> : null}
+                  {live && (m.did === me?.did ? circle.youAreMember : can['group.admins'] || can['group.members']) ? (
+                    <IconButton label={`Options for ${m.displayName}`} bordered={false} icon={<Text style={{ color: t.muted, fontSize: 20, lineHeight: 22 }}>⋯</Text>} onPress={() => setManaging(managing === m.did ? null : m.did)} />
+                  ) : null}
+                </View>
+                {managing === m.did ? (
+                  <Actions>
+                    {m.did === me?.did
+                      ? <Button label={`Leave this ${kindLabel}`} kind="danger" onPress={() => void act((s, tok) => s.api.removeCircleMember(tok, id, me!.did)).then((ok) => ok && router.back())} />
+                      : (
+                        <>
+                          {can['group.admins'] ? <Button label={m.isAdmin ? 'Remove as admin' : 'Make admin'} kind="link" onPress={() => void act((s, tok) => s.api.setCircleAdmin(tok, id, m.did, !m.isAdmin))} /> : null}
+                          {can['group.members'] ? <Button label="Remove from here" kind="danger" onPress={() => void act((s, tok) => s.api.removeCircleMember(tok, id, m.did))} /> : null}
+                        </>
+                      )}
+                  </Actions>
+                ) : null}
               </View>
-            </Card>
-          ))}
+            ))}
+          </Card>
         </>
       ) : null}
-
-      {(Object.keys(SECTIONS) as Array<'Productivity' | 'Governance'>).map((group) => {
-        const items = SECTIONS[group].filter((s) => enabled.has(s.key));
-        if (!items.length) return null;
-        return (
-          <View key={group} style={{ marginTop: 8 }}>
-            <SectionTitle>{group}</SectionTitle>
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
-              {items.map(({ key, label, path, icon: Icon }) => (
-                <Pressable
-                  key={key}
-                  accessibilityRole="button"
-                  accessibilityLabel={label}
-                  onPress={() => {
-                    if (key === 'chats') {
-                      void act(async (s, tok) => {
-                        const c = (await s.api.conversations(tok)).conversations.find((x) => x.circleId === id);
-                        if (c) router.push(`${base}/chat/${c.id}` as never);
-                      });
-                      return;
-                    }
-                    router.push(`${base}/${path}?circleId=${id}` as never);
-                  }}
-                  style={({ pressed }) => ({ width: 116, alignItems: 'center', paddingVertical: 16, paddingHorizontal: 8, borderWidth: 1, borderColor: t.border, borderRadius: 12, backgroundColor: t.card, opacity: pressed ? 0.7 : 1 })}
-                >
-                  <Icon color={t.accent} size={22} />
-                  <Text style={{ color: t.fg, fontSize: 13, fontWeight: '600', marginTop: 8, textAlign: 'center' }}>{label}</Text>
-                </Pressable>
-              ))}
-            </View>
-          </View>
-        );
-      })}
 
       {enabled.has('groups') && children.length ? (
         <>
@@ -224,11 +206,11 @@ export default function Group() {
       {can['rules.edit'] || (can['group.edit'] && live) ? (
         <>
           <SectionTitle>Admin</SectionTitle>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12 }}>
+          <Actions>
             <Button label={`Rules for this ${kindLabel}`} kind="link" onPress={() => router.push(`${base}/rules?group=${id}` as never)} />
             {can['group.edit'] && live ? <Button label={`Archive this ${kindLabel}`} kind="link" onPress={() => void act((s, tok) => s.api.archiveCircle(tok, id))} /> : null}
             {can['group.edit'] && live ? <Button label="Space Modules" kind="link" onPress={() => setShowModules((v) => !v)} /> : null}
-          </View>
+          </Actions>
           {showModules && can['group.edit'] ? (
             <Card>
               <Body muted>Which functions this {noun} offers. Turning one off hides it; who can do what still follows its rules.</Body>
@@ -243,13 +225,31 @@ export default function Group() {
         <Button label={`How this ${noun} decides who does what`} kind="link" onPress={() => router.push(`${base}/rules?group=${id}` as never)} />
       )}
 
+      {circle.formality === 'formal' ? (
+        <Card>
+          <CardTitle>{isSpace ? 'Space ID' : circle.kind === 'project' ? 'Project ID' : 'Team ID'}</CardTitle>
+          <Text style={{ color: t.muted, fontSize: 14, marginTop: 2 }}>
+            Its own verifiable community since {new Date(circle.formalizedAt!).toLocaleDateString()}. Every member holds their
+            membership from it, and that can be checked at any time.
+          </Text>
+          <Pressable onPress={() => setExpandDid((v) => !v)} accessibilityRole="button" accessibilityLabel="Show the full ID">
+            <Text style={{ color: t.muted, fontSize: 14, marginTop: 4 }} selectable>{expandDid ? circle.vtcDid : shortDid(circle.vtcDid!)}</Text>
+            <Text style={{ color: t.accent, fontSize: 14, marginTop: 4 }}>{expandDid ? 'Tap to collapse' : 'Tap to show the full ID'}</Text>
+          </Pressable>
+          {expandDid ? (
+            <Button label={copied ? 'Copied' : 'Copy the ID'} icon={<LinkIcon color={t.accent} size={16} />} kind="link"
+              onPress={() => { void Clipboard.setStringAsync(circle.vtcDid!); setCopied(true); }} />
+          ) : null}
+        </Card>
+      ) : null}
       <SectionTitle>History</SectionTitle>
-      {history.map((h, i) => (
-        <Text key={i} style={{ color: t.muted, fontSize: 13, marginBottom: 6 }}>
-          {new Date(h.at).toLocaleString()} · {h.actor ?? 'Someone'} {EVENT_TEXT[h.kind] ?? h.kind}
-          {typeof h.detail.name === 'string' && h.kind !== 'created' ? ` ${h.detail.name}` : ''}
-        </Text>
-      ))}
+      <Card>
+        {history.map((h, i) => (
+          <Text key={i} style={{ color: t.muted, fontSize: 15, lineHeight: 21, marginBottom: 6 }}>
+            {h.actor ?? 'Someone'} {EVENT_TEXT[h.kind] ?? h.kind}{typeof h.detail.name === 'string' && h.kind !== 'created' ? ` ${h.detail.name}` : ''}, {ago(h.at)}
+          </Text>
+        ))}
+      </Card>
     </Screen>
   );
 }

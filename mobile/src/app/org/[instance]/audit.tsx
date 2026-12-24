@@ -4,7 +4,7 @@ import { Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import type { AuditEntry } from '@coactos/client-core';
 import { useLoad } from '../../../use-load';
-import { Badge, Body, Button, ErrorText, Screen, Segmented, useTheme } from '../../../ui';
+import { Badge, Body, Button, Card, ErrorText, Screen, Segmented, useTheme } from '../../../ui';
 
 /** Plain words for the routes people will see most (anything else shows its route). */
 const WORDS: Array<[RegExp, string]> = [
@@ -63,26 +63,26 @@ export default function Audit() {
 
   return (
     <Screen title="Audit log" onBack={() => router.back()}>
-      <Body muted style={{ fontSize: 13 }}>
+      <Body muted style={{ fontSize: 14 }}>
         Changes made in this organization and sign-in attempts, kept for a year. It records who, when, from which address and what kind of change,
         never the content (messages, proposals and the like are not in it).
       </Body>
       <Segmented label="Show" value={filter} onChange={setFilter} options={[['all', 'Everything'], ['failures', 'Refused or failed']]} />
       <ErrorText error={error} />
-      {entries.map((e) => (
-        <View key={e.id} style={{ paddingVertical: 6, borderBottomWidth: 0.5, borderColor: t.border }}>
+      {entries.length ? <Card flush>{entries.map((e, i) => (
+        <View key={e.id} style={{ paddingVertical: 12, paddingHorizontal: 16, borderTopWidth: i ? 1 : 0, borderColor: t.border }}>
           <View style={{ flexDirection: 'row', alignItems: 'center' }}>
             <Text style={{ color: t.fg, flex: 1, fontSize: 14 }}>
               <Text style={{ fontWeight: '600' }}>{e.who?.displayName ?? 'Someone not signed in'}</Text> · {describe(e)}
             </Text>
             {e.status >= 400 ? <Badge label={e.status === 403 ? 'Not allowed' : e.status === 429 ? 'Too many' : `Failed ${e.status}`} tone="danger" /> : null}
           </View>
-          <Text style={{ color: t.muted, fontSize: 12 }}>
+          <Text style={{ color: t.muted, fontSize: 14 }}>
             {new Date(e.at).toLocaleString()} · {e.ip}{e.viaBrowser ? ' · linked browser' : ''}
             {Object.keys(e.params).length ? ` · ${Object.entries(e.params).map(([k, v]) => `${k} ${v}`).join(', ')}` : ''}
           </Text>
         </View>
-      ))}
+      ))}</Card> : null}
       {data && !entries.length ? <Body muted>Nothing yet.</Body> : null}
       {entries.length && entries.length % 100 === 0 ? <Button label="Older" kind="link" onPress={() => void loadMore()} /> : null}
     </Screen>

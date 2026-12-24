@@ -12,7 +12,7 @@ import { Pressable, Text, View } from 'react-native';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import type { CircleDetail, CommunityPolicy, Petition, SpaceListing } from '@coactos/client-core';
 import { SPACE_MODULES, type SpaceModule } from '@coactos/client-core';
-import { Body, Button, Card, ErrorText, Field, ModuleRow, Row, Screen, SectionTitle, shortDid, useTheme } from '../../ui';
+import { Actions, Body, Button, Card, ErrorText, Field, ModuleRow, Row, Screen, SectionTitle, shortDid, useTheme } from '../../ui';
 import { AgreementsIcon, AssetsIcon, ChatIcon, DecisionsIcon, DocumentIcon, GroupsIcon, LinkIcon, LobbyIcon, MeetingsIcon, MembersIcon, MetricsIcon, PurposeIcon, RolesIcon, RulesIcon, SkillsIcon, TensionsIcon, VotesIcon } from '../../icons';
 import { spaces, type GovernanceProposal, type Space, type SpaceDetail } from '../../spaces';
 import { inDeviceShell } from '../../device-bridge';
@@ -231,9 +231,9 @@ export default function SpaceScreen() {
 
       <Card>
         <Text style={{ color: t.fg, fontSize: 18, fontWeight: '600' }}>{name}</Text>
-        {space?.myRole ?? space?.role ? <Text style={{ color: t.muted, fontSize: 13 }}>{space.myRole ?? space.role}</Text> : null}
-        {did ? <Text selectable style={{ color: t.muted, fontSize: 11, marginTop: 4 }}>{shortDid(did)}</Text> : null}
-        {circleDetail ? <Text style={{ color: t.muted, fontSize: 12, marginTop: 4 }}>Hosted by {host}</Text> : null}
+        {space?.myRole ?? space?.role ? <Text style={{ color: t.muted, fontSize: 14 }}>{space.myRole ?? space.role}</Text> : null}
+        {did ? <Text selectable style={{ color: t.muted, fontSize: 14, marginTop: 4 }}>{shortDid(did)}</Text> : null}
+        {circleDetail ? <Text style={{ color: t.muted, fontSize: 14, marginTop: 4 }}>Hosted by {host}</Text> : null}
       </Card>
 
       <SectionTitle>Workspace</SectionTitle>
@@ -259,7 +259,7 @@ export default function SpaceScreen() {
                       style={({ pressed }) => ({ width: 116, alignItems: 'center', paddingVertical: 16, paddingHorizontal: 8, borderWidth: 1, borderColor: t.border, borderRadius: 12, backgroundColor: t.card, opacity: pressed ? 0.7 : 1 })}
                     >
                       <Icon color={t.accent} size={22} />
-                      <Text style={{ color: t.fg, fontSize: 13, fontWeight: '600', marginTop: 8, textAlign: 'center' }}>{label}</Text>
+                      <Text style={{ color: t.fg, fontSize: 14, fontWeight: '600', marginTop: 8, textAlign: 'center' }}>{label}</Text>
                     </Pressable>
                   ))}
               </View>
@@ -300,12 +300,12 @@ export default function SpaceScreen() {
         proposals.map((p) => (
           <Card key={p.proposalId}>
             <Text style={{ color: t.fg }}>A change to this Space's rules ({p.scope})</Text>
-            <Text style={{ color: t.muted, fontSize: 12 }}>
+            <Text style={{ color: t.muted, fontSize: 14 }}>
               {p.verifiedApproverCount ?? p.approvalCount ?? 0}/{p.requiredApproverCount} co-signatures
             </Text>
-            <View style={{ flexDirection: 'row', gap: 16, marginTop: 8 }}>
+            <Actions>
               <Button label="Co-sign" kind="secondary" onPress={() => coSign(p)} busy={busy} />
-            </View>
+            </Actions>
           </Card>
         ))
       )}
@@ -316,7 +316,7 @@ export default function SpaceScreen() {
           {circleDetail.members.map((m) => (
             <Card key={m.did || m.displayName}>
               <Text style={{ color: t.fg }}>{m.displayName}</Text>
-              <Text style={{ color: t.muted, fontSize: 12 }}>{m.isAdmin ? 'admin' : 'member'}</Text>
+              <Text style={{ color: t.muted, fontSize: 14 }}>{m.isAdmin ? 'admin' : 'member'}</Text>
             </Card>
           ))}
         </>
@@ -326,7 +326,7 @@ export default function SpaceScreen() {
           {stackDetail.members.map((m) => (
             <Card key={m.did ?? m.name}>
               <Text style={{ color: t.fg }}>{m.name}</Text>
-              <Text style={{ color: t.muted, fontSize: 12 }}>
+              <Text style={{ color: t.muted, fontSize: 14 }}>
                 {m.role}{m.status && m.status !== 'active' ? ` · ${m.status}` : ''}{m.personhoodAsserted ? ' · verifiable' : ''}
               </Text>
             </Card>
@@ -355,7 +355,7 @@ export default function SpaceScreen() {
               {policy.claimTypes.length ? ` This Space may issue: ${policy.claimTypes.join(', ')}.` : ''}
             </Body>
             {policy.bindings.map((b) => (
-              <Text key={b.ruleType} style={{ color: t.muted, fontSize: 12 }}>
+              <Text key={b.ruleType} style={{ color: t.muted, fontSize: 14 }}>
                 {b.ruleType}{b.enabled ? '' : ' — off'}{b.params ? ` · ${JSON.stringify(b.params)}` : ''}
               </Text>
             ))}
@@ -368,7 +368,7 @@ export default function SpaceScreen() {
               placeholder="MembershipCredential"
             />
             <Button label="Apply" kind="secondary" onPress={applyClaimType} busy={busy} disabled={!claimType.trim()} />
-            <Body muted style={{ fontSize: 12 }}>
+            <Body muted style={{ fontSize: 14 }}>
               {policy.catalog.length} rule types are defined in this instance’s catalog. A rule it does not define
               cannot be applied: the stack ignores a rule it cannot find, so this refuses rather than write a dead binding.
             </Body>
@@ -397,14 +397,14 @@ export default function SpaceScreen() {
       {!access || !listing ? null : (
         <Card>
           <Text style={{ color: t.fg, fontWeight: '600' }}>{listing.title}</Text>
-          <Body muted style={{ fontSize: 13 }}>
+          <Body muted style={{ fontSize: 14 }}>
             {listing.join.mode === 'petition'
               ? `Open to petitions: ${listing.join.minApprovals} member${listing.join.minApprovals === 1 ? '' : 's'} of this Space must endorse one. `
               : 'Invitation only — a member of this Space has to invite you. '}
             {listing.memberCount} member{listing.memberCount === 1 ? '' : 's'} listed.
           </Body>
-          <Text selectable style={{ color: t.muted, fontSize: 12 }}>{`${String(org).replace(/\/+$/, '')}/s/${circle}`}</Text>
-          <Body muted style={{ fontSize: 12, marginTop: 6 }}>
+          <Text selectable style={{ color: t.muted, fontSize: 14 }}>{`${String(org).replace(/\/+$/, '')}/s/${circle}`}</Text>
+          <Body muted style={{ fontSize: 14, marginTop: 6 }}>
             The Space signed this listing itself, so anyone can check it. The directory is an index, never an authority:
             it never decides who belongs here.
           </Body>
@@ -451,13 +451,13 @@ export default function SpaceScreen() {
             {open.map((p) => (
               <Card key={p.id}>
                 <Text style={{ color: t.fg }}>{p.requesterName || shortDid(p.requesterDid)}</Text>
-                <Text style={{ color: t.muted, fontSize: 12 }}>
+                <Text style={{ color: t.muted, fontSize: 14 }}>
                   {p.endorsements.length} of {p.threshold} endorsements{p.message ? ` · “${p.message}”` : ''}
                 </Text>
-                <View style={{ flexDirection: 'row', gap: 16, marginTop: 8 }}>
+                <Actions>
                   <Button label="Endorse" kind="secondary" onPress={() => endorsePetition(p)} busy={busy} />
                   <Button label="Decline" kind="link" onPress={() => declinePetition(p)} />
-                </View>
+                </Actions>
               </Card>
             ))}
           </>
@@ -470,7 +470,7 @@ export default function SpaceScreen() {
         myPetition ? (
           <Card>
             <Text style={{ color: t.fg }}>Your petition is with the Space</Text>
-            <Text style={{ color: t.muted, fontSize: 12 }}>
+            <Text style={{ color: t.muted, fontSize: 14 }}>
               {myPetition.endorsements.length} of {myPetition.threshold} endorsements so far.
             </Text>
             <Button label="Withdraw it" kind="link" onPress={() => withdrawPetition(myPetition)} busy={busy} />

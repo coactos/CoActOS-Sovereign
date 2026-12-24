@@ -13,7 +13,7 @@ import { useOrg } from '../../../../org-context';
 import { useLoad } from '../../../../use-load';
 import { IS_WEB, orgParam } from '../../../../session';
 import { DECISION_STATUS } from '../../../../decision-words';
-import { Badge, Body, Button, Card, Checkbox, ErrorText, Field, Screen, SectionTitle, Segmented, useTheme } from '../../../../ui';
+import { Actions, Badge, Body, Button, Card, Checkbox, ErrorText, Field, Screen, SectionTitle, Segmented, useTheme } from '../../../../ui';
 
 type Act = ReturnType<typeof useLoad>['act'];
 type OrgApi = InstanceClient;
@@ -52,16 +52,16 @@ export default function MeetingSession() {
         {s.endsAt ? `–${new Date(s.endsAt).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}` : ''}
         {s.location ? ` · ${s.location}` : ''}
       </Text>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 16 }}>
+      <Actions>
         {s.videoLink && open ? <Button label="Join the video call" kind="link" onPress={() => void Linking.openURL(s.videoLink)} /> : null}
         <Button label="About this meeting" kind="link" onPress={() => router.push(`${base}/meeting/${s.meetingId}` as never)} />
-      </View>
+      </Actions>
       <ErrorText error={error} />
 
       {runner ? (
         s.status === 'scheduled'
           ? <Button label="Start the meeting" onPress={() => void act((api, tok) => api.api.meetingSessionAction(tok, id, 'start'))} />
-          : <Body muted style={{ fontSize: 13 }}>Running. Close the meeting at the end to write the minutes.</Body>
+          : <Body muted style={{ fontSize: 14 }}>Running. Close the meeting at the end to write the minutes.</Body>
       ) : null}
 
       <SectionTitle>Agenda</SectionTitle>
@@ -111,15 +111,15 @@ function AgendaRow({ item: a, first, last, runner, live, act, openDecision, open
         <Badge label={AGENDA_KINDS[a.kind]} />
         <Badge label={ITEM_STATUS[a.status]} tone={a.status === 'in_progress' ? 'accent' : a.status === 'done' ? 'ok' : 'muted'} />
       </View>
-      <Text style={{ color: t.muted, fontSize: 12 }}>Added by {a.proposedBy}{a.minutes ? ` · ${a.minutes} min` : ''}</Text>
+      <Text style={{ color: t.muted, fontSize: 14 }}>Added by {a.proposedBy}{a.minutes ? ` · ${a.minutes} min` : ''}</Text>
       {a.description ? <Body style={{ marginTop: 4, marginBottom: 0, fontSize: 14 }}>{a.description}</Body> : null}
       {a.outcome && !editing ? <Text style={{ color: t.ok, fontSize: 14, marginTop: 4 }}>Outcome: {a.outcome}</Text> : null}
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 14 }}>
+      <Actions>
         {a.tension ? <Button label="The tension" kind="link" onPress={() => openTension(a.tension!.id)} /> : null}
         {a.decision ? <Button label={`Decision · ${DECISION_STATUS[a.decision.status] ?? a.decision.status}`} kind="link" onPress={() => openDecision(a.decision!.id)} /> : null}
-      </View>
+      </Actions>
       {runner ? (
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 14 }}>
+        <Actions>
           {!first ? <Button label="↑" kind="link" onPress={() => void update({ move: 'up' })} /> : null}
           {!last ? <Button label="↓" kind="link" onPress={() => void update({ move: 'down' })} /> : null}
           {live && a.status !== 'in_progress' && a.status !== 'done' ? <Button label="Take it up now" kind="link" onPress={() => void update({ status: 'in_progress' })} /> : null}
@@ -132,7 +132,7 @@ function AgendaRow({ item: a, first, last, runner, live, act, openDecision, open
               openDecision(r.decisionId);
             })} />
           ) : null}
-        </View>
+        </Actions>
       ) : null}
       {editing ? (
         <>
@@ -163,7 +163,7 @@ function AddItem({ act, sessionId }: { act: Act; sessionId: string }) {
             kind, title: title.trim(), description, minutes: minutes ? Number(minutes) : undefined,
           })).then((ok) => { if (ok) { setTitle(''); setDescription(''); setMinutes(''); setOpen(false); } })} />
         </View>
-        <View style={{ flex: 1 }}><Button label="Cancel" kind="secondary" onPress={() => setOpen(false)} /></View>
+        <Button label="Cancel" kind="secondary" onPress={() => setOpen(false)} />
       </View>
     </Card>
   );
@@ -198,7 +198,7 @@ function Notes({ data, act, sessionId }: { data: MeetingSessionDetail; act: Act;
         </View>
       </View>
       <Button label="Save notes" kind="secondary" onPress={() => void save()} />
-      {saved ? <Text style={{ color: t.muted, fontSize: 12 }}>{saved}</Text> : null}
+      {saved ? <Text style={{ color: t.muted, fontSize: 14 }}>{saved}</Text> : null}
     </>
   );
 }
@@ -213,7 +213,7 @@ function Minutes({ data, act, sessionId, onSign }: { data: MeetingSessionDetail;
   const myTurn = c?.waitingFor?.did === me?.did;
   return (
     <Card>
-      <Text style={{ color: t.muted, fontSize: 12 }}>MINUTES</Text>
+      <Text style={{ color: t.muted, fontSize: 14 }}>MINUTES</Text>
       <Text style={{ color: t.fg, fontSize: 14, marginTop: 4 }}>
         Present: {(m.attendance ?? []).map((p: { name: string }) => p.name).join(', ') || 'not recorded'} · facilitated by {m.facilitator?.displayName}
       </Text>
@@ -224,11 +224,11 @@ function Minutes({ data, act, sessionId, onSign }: { data: MeetingSessionDetail;
         </View>
       ) : null}
       {signer?.signedAt ? (
-        <Text style={{ color: t.ok, fontSize: 13, marginTop: 8 }}>✓ Signed by {signer.displayName} on {new Date(signer.signedAt).toLocaleString()}</Text>
+        <Text style={{ color: t.ok, fontSize: 14, marginTop: 8 }}>✓ Signed by {signer.displayName} on {new Date(signer.signedAt).toLocaleString()}</Text>
       ) : c ? (
-        <Text style={{ color: t.muted, fontSize: 13, marginTop: 8 }}>Waiting for {signer?.displayName}’s signature.</Text>
+        <Text style={{ color: t.muted, fontSize: 14, marginTop: 8 }}>Waiting for {signer?.displayName}’s signature.</Text>
       ) : null}
-      <Text style={{ color: t.muted, fontSize: 12, marginTop: 4 }}>Fingerprint: {artifactDigestHint(m)}</Text>
+      <Text style={{ color: t.muted, fontSize: 14, marginTop: 4 }}>Fingerprint: {artifactDigestHint(m)}</Text>
       {myTurn ? (IS_WEB
         ? <Body muted style={{ marginTop: 8, marginBottom: 0 }}>Sign them in the CoActOS app on your phone.</Body>
         : <Button label="Review and sign the minutes" onPress={() => onSign(c!.id)} />) : null}

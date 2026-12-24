@@ -1,11 +1,10 @@
 /** A group's workboards (kanban). Members work them; admins create/manage boards. */
 import { useState } from 'react';
-import { View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { WORKBOARD_TEMPLATES, type Workboard } from '@coactos/client-core';
 import { useLoad } from '../../../use-load';
 import { orgParam } from '../../../session';
-import { Body, Button, ErrorText, Field, Row, Screen, SectionTitle, Segmented, useTheme } from '../../../ui';
+import { Button, Card, EmptyState, ErrorText, Field, Row, Screen, Segmented, useTheme } from '../../../ui';
 import { BoardIcon } from '../../../icons';
 
 const BLANK = [{ id: 'todo', name: 'To Do', order: 0 }, { id: 'done', name: 'Done', order: 1 }];
@@ -32,7 +31,7 @@ export default function Workboards() {
   };
 
   const row = (w: Workboard) => (
-    <Row key={w.id} icon={<BoardIcon color={t.fg} size={20} />}
+    <Row key={w.id} icon={<BoardIcon color={t.accent} size={20} />}
       title={w.name} subtitle={`${w.taskPositions.length} task${w.taskPositions.length === 1 ? '' : 's'}${w.isDefault ? ' · default' : ''}`}
       onPress={() => router.push(`${base}/workboard/${w.id}?circleId=${circleId}` as never)} />
   );
@@ -42,18 +41,17 @@ export default function Workboards() {
       <ErrorText error={error} />
       {data?.can['group.edit'] ? (
         creating ? (
-          <View style={{ marginBottom: 8 }}>
+          <Card>
             <Segmented label="Start from" value={preset} options={[['default', 'Default'], ['simple-kanban', 'Simple Kanban'], ['blank', 'Blank']]} onChange={setPreset} />
             <Field label="Name" value={name} onChangeText={setName} placeholder="Sprint board" />
             <Button label="Create board" onPress={create} disabled={!name.trim()} />
             <Button label="Cancel" kind="link" onPress={() => setCreating(false)} />
-          </View>
+          </Card>
         ) : (
-          <Button label="New board" kind="secondary" onPress={() => setCreating(true)} />
+          <Button label="New board" onPress={() => setCreating(true)} />
         )
       ) : null}
-      <SectionTitle>Boards</SectionTitle>
-      {data && !data.boards.length ? <Body muted>No boards yet{data.can['group.edit'] ? ' — create one above' : ''}.</Body> : null}
+      {data && !data.boards.length ? <EmptyState title="No boards yet" hint={data.can['group.edit'] ? 'Create one to share out the work.' : 'An admin can create one.'} /> : null}
       {data?.boards.map(row)}
     </Screen>
   );

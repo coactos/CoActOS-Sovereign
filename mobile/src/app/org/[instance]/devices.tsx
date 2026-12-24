@@ -56,7 +56,7 @@ export default function Devices() {
       {active.map((d) => (
         <Card key={d.id}>
           <Text style={{ color: t.fg, fontSize: 16, fontWeight: '600' }}>{d.label}{d.current ? '  (this browser)' : ''}</Text>
-          <Text style={{ color: t.muted, fontSize: 13, marginTop: 2 }}>
+          <Text style={{ color: t.muted, fontSize: 14, marginTop: 2 }}>
             Code {d.fingerprint} · until {new Date(d.expiresAt).toLocaleDateString()}
             {d.lastUsedAt ? ` · last used ${new Date(d.lastUsedAt).toLocaleString()}` : ''}
           </Text>

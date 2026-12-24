@@ -58,7 +58,7 @@ export default function Documents() {
           {data.assets.map((a) => (
             <Card key={a.id}>
               <Text style={{ color: t.fg, fontWeight: '600' }}>{a.name}</Text>
-              <Text style={{ color: t.muted, fontSize: 12 }} selectable>{a.contentRef}</Text>
+              <Text style={{ color: t.muted, fontSize: 14 }} selectable>{a.contentRef}</Text>
             </Card>
           ))}
         </>

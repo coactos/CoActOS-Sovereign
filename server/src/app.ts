@@ -9,6 +9,8 @@ import type { TrustDb } from './trust/trust-db.js';
 import { SetupError, SetupService } from './setup/setup-service.js';
 import { setupPage, SETUP_SCRIPT_HASH } from './setup/setup-page.js';
 import { MemberService, type AuthedMember } from './identity/member-service.js';
+import { MemberIconService } from './identity/member-icon-service.js';
+import { renderCardPage } from './identity/card-page.js';
 import { DeviceService } from './identity/device-service.js';
 import { CircleService } from './circles/circle-service.js';
 import { SpaceModuleService } from './circles/space-module-service.js';
@@ -52,6 +54,7 @@ import { AuditLog } from './audit/audit-log.js';
 import { IdentityError } from './identity/member-identity.js';
 import { RateLimiter } from './rate-limit.js';
 import { readSecret } from './secrets.js';
+import { ORG_SCOPE } from '@coactos/client-core/workboards';
 import { VERSION } from '@coactos/client-core/version';
 
 declare module 'fastify' {
@@ -115,6 +118,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     sessionSecret: readSecret(deps.secretsDir, 'session_secret'),
     communityKeySecret: readSecret(deps.secretsDir, 'community_key_secret'),
   });
+  const icons = new MemberIconService({ db: deps.db, publicUrl: deps.publicUrl });
   const circles = new CircleService({
     db: deps.db, trust: deps.trust, domain: deps.domain,
     communityKeySecret: readSecret(deps.secretsDir, 'community_key_secret'),
@@ -123,7 +127,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const spaceModules = new SpaceModuleService({ db: deps.db, governance });
   const skills = new SkillService({ db: deps.db, governance });
   const assets = new AssetService({ db: deps.db, governance });
-  const workboards = new WorkboardService({ db: deps.db, governance });
+  const workboards = new WorkboardService({ db: deps.db, governance, notifications });
   const documents = new DocumentService({ db: deps.db, governance });
   const signatures = new SignatureService({ db: deps.db, trust: deps.trust });
   const roles = new RoleService({ db: deps.db, governance, signatures, notifications });
@@ -153,7 +157,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     linked: async (identityUuid) => chat.devicesChanged(identityUuid),
     revoked: async (identityUuid) => chat.devicesChanged(identityUuid),
   };
-  const decisions = new DecisionService({ db: deps.db, governance, signatures, notifications });
+  const decisions = new DecisionService({ db: deps.db, governance, signatures, notifications, workboards });
   const votes = new VoteService({ db: deps.db, governance, notifications });
   const tensions = new TensionService({ db: deps.db, governance, decisions, notifications });
   const meetings = new MeetingService({ db: deps.db, governance, notifications, decisions, signatures, publicUrl: deps.publicUrl });
@@ -346,6 +350,19 @@ document.addEventListener('click', function (e) {
     return reply.type(logo.mime).header('cache-control', 'public, max-age=3600').send(logo.data);
   });
 
+  // A member's uploaded picture: its name is random, and only members are told it.
+  app.get<{ Params: { id: string } }>('/member-picture/:id', async (req, reply) => {
+    const picture = await icons.pictureBytes(req.params.id);
+    if (!picture) return reply.status(404).send();
+    return reply.type(picture.mime).header('cache-control', 'private, max-age=31536000, immutable').send(picture.data);
+  });
+  // The membership card someone is showing right now.
+  app.get<{ Params: { id: string } }>('/card/:id', { preHandler: limit(authLimiter) }, async (req, reply) => {
+    const card = await icons.card(req.params.id);
+    return reply.status(card ? 200 : 404).type('text/html; charset=utf-8').header('cache-control', 'no-store')
+      .send(renderCardPage(card, new URL(deps.publicUrl).host));
+  });
+
   // ── open join and apply ──────────────────────────────────────────────────
   app.get('/join', { preHandler: limit(authLimiter) }, async (_req, reply) => {
     const cfg = await orgLanding.get();
@@ -422,7 +439,7 @@ document.addEventListener('click', function (e) {
   app.get(`${API}/org/join-requests`, { preHandler: requireMember }, async (req) => members.joinRequests(req.member!));
   app.post<{ Params: { id: string } }>(`${API}/org/join-requests/:id/accept`, { preHandler: requireMember }, async (req) => {
     const out = await members.acceptJoinRequest(req.member!, req.params.id);
-    if (out.requesterUuid) await notifications.notify([out.requesterUuid], { kind: 'org.accepted', title: 'Your application was accepted', body: 'You are now a member of this organization. Sign in to see it.', link: 'notifications' });
+    if (out.requesterUuid) await notifications.notify([out.requesterUuid], { kind: 'org.accepted', title: 'Your application was accepted', body: 'You are now a member of this organization. Sign in to see it.', link: 'my-profile' });
     return { accepted: true };
   });
   app.post<{ Params: { id: string } }>(`${API}/org/join-requests/:id/decline`, { preHandler: requireMember }, async (req) => members.declineJoinRequest(req.member!, req.params.id));
@@ -435,6 +452,10 @@ document.addEventListener('click', function (e) {
     members.createInvite(req.member!, req.body ?? {}));
   app.patch<{ Body: { displayName?: string } }>(`${API}/me`, { preHandler: requireMember }, async (req) =>
     members.updateProfile(req.member!, req.body ?? {}));
+  app.get(`${API}/org/people`, { preHandler: requireMember }, async () => members.people());
+  app.put<{ Body: Record<string, unknown> }>(`${API}/me/icon`, { preHandler: requireMember, bodyLimit: 3 * 1024 * 1024 }, async (req) =>
+    icons.set(req.member!, req.body ?? {}));
+  app.post(`${API}/me/card`, { preHandler: requireMember }, async (req) => icons.present(req.member!));
   app.get(`${API}/me/credentials`, { preHandler: requireMember }, async (req) => members.myCredentials(req.member!));
   app.get<{ Params: { did: string } }>(`${API}/org/members/:did`, { preHandler: requireMember }, async (req) =>
     members.member(req.params.did));
@@ -488,37 +509,44 @@ document.addEventListener('click', function (e) {
     assets.addVersion(req.member!, req.params.id, req.params.assetId, req.body ?? {}));
   // A group's workboards and tasks (D-34) — multiple boards per team/project, member-writable.
   type Board = { Params: { id: string; boardId: string } };
+  /** Boards and tasks belong to a circle, or to the organization itself under the id `org`. */
+  const boardScope = (id: string) => (id === ORG_SCOPE ? null : id);
   type TaskId = { Params: { id: string; taskId: string } };
   app.get<Id>(`${API}/circles/:id/workboards`, { preHandler: requireMember }, async (req) =>
-    workboards.list(req.member!, req.params.id));
+    workboards.list(req.member!, boardScope(req.params.id)));
   app.post<Id & { Body: Record<string, unknown> }>(`${API}/circles/:id/workboards`, { preHandler: requireMember }, async (req) =>
-    workboards.create(req.member!, req.params.id, req.body ?? {}));
+    workboards.create(req.member!, boardScope(req.params.id), req.body ?? {}));
   app.get<Board>(`${API}/circles/:id/workboards/:boardId`, { preHandler: requireMember }, async (req) =>
-    workboards.get(req.member!, req.params.id, req.params.boardId));
+    workboards.get(req.member!, boardScope(req.params.id), req.params.boardId));
   app.patch<Board & { Body: Record<string, unknown> }>(`${API}/circles/:id/workboards/:boardId`, { preHandler: requireMember }, async (req) =>
-    workboards.update(req.member!, req.params.id, req.params.boardId, req.body ?? {}));
+    workboards.update(req.member!, boardScope(req.params.id), req.params.boardId, req.body ?? {}));
   app.delete<Board>(`${API}/circles/:id/workboards/:boardId`, { preHandler: requireMember }, async (req) =>
-    workboards.remove(req.member!, req.params.id, req.params.boardId));
+    workboards.remove(req.member!, boardScope(req.params.id), req.params.boardId));
   app.post<Board & { Body: Record<string, unknown> }>(`${API}/circles/:id/workboards/:boardId/tasks`, { preHandler: requireMember }, async (req) =>
-    workboards.addToBoard(req.member!, req.params.id, req.params.boardId, req.body ?? {}));
+    workboards.addToBoard(req.member!, boardScope(req.params.id), req.params.boardId, req.body ?? {}));
   app.put<Board & TaskId & { Body: Record<string, unknown> }>(`${API}/circles/:id/workboards/:boardId/tasks/:taskId/move`, { preHandler: requireMember }, async (req) =>
-    workboards.moveOnBoard(req.member!, req.params.id, req.params.boardId, req.params.taskId, req.body ?? {}));
+    workboards.moveOnBoard(req.member!, boardScope(req.params.id), req.params.boardId, req.params.taskId, req.body ?? {}));
   app.delete<Board & TaskId>(`${API}/circles/:id/workboards/:boardId/tasks/:taskId`, { preHandler: requireMember }, async (req) =>
-    workboards.removeFromBoard(req.member!, req.params.id, req.params.boardId, req.params.taskId));
+    workboards.removeFromBoard(req.member!, boardScope(req.params.id), req.params.boardId, req.params.taskId));
   app.get<Id>(`${API}/circles/:id/tasks`, { preHandler: requireMember }, async (req) =>
-    workboards.listTasks(req.member!, req.params.id));
+    workboards.listTasks(req.member!, boardScope(req.params.id)));
   app.post<Id & { Body: Record<string, unknown> }>(`${API}/circles/:id/tasks`, { preHandler: requireMember }, async (req) =>
-    workboards.createTask(req.member!, req.params.id, req.body ?? {}));
+    workboards.createTask(req.member!, boardScope(req.params.id), req.body ?? {}));
   app.get<TaskId>(`${API}/circles/:id/tasks/:taskId`, { preHandler: requireMember }, async (req) =>
-    workboards.task(req.member!, req.params.id, req.params.taskId));
+    workboards.task(req.member!, boardScope(req.params.id), req.params.taskId));
   app.patch<TaskId & { Body: Record<string, unknown> }>(`${API}/circles/:id/tasks/:taskId`, { preHandler: requireMember }, async (req) =>
-    workboards.updateTask(req.member!, req.params.id, req.params.taskId, req.body ?? {}));
+    workboards.updateTask(req.member!, boardScope(req.params.id), req.params.taskId, req.body ?? {}));
   app.post<TaskId>(`${API}/circles/:id/tasks/:taskId/archive`, { preHandler: requireMember }, async (req) =>
-    workboards.archiveTask(req.member!, req.params.id, req.params.taskId, true));
+    workboards.archiveTask(req.member!, boardScope(req.params.id), req.params.taskId, true));
   app.post<TaskId>(`${API}/circles/:id/tasks/:taskId/unarchive`, { preHandler: requireMember }, async (req) =>
-    workboards.archiveTask(req.member!, req.params.id, req.params.taskId, false));
+    workboards.archiveTask(req.member!, boardScope(req.params.id), req.params.taskId, false));
   app.delete<TaskId>(`${API}/circles/:id/tasks/:taskId`, { preHandler: requireMember }, async (req) =>
-    workboards.removeTask(req.member!, req.params.id, req.params.taskId));
+    workboards.removeTask(req.member!, boardScope(req.params.id), req.params.taskId));
+  app.get<Id>(`${API}/circles/:id/decision-log`, { preHandler: requireMember }, async (req) =>
+    workboards.decisionLog(req.member!, boardScope(req.params.id)));
+  app.post<TaskId & { Body: Record<string, unknown> }>(`${API}/circles/:id/tasks/:taskId/board`, { preHandler: requireMember }, async (req) =>
+    workboards.moveToBoard(req.member!, boardScope(req.params.id), req.params.taskId, req.body ?? {}));
+  app.get(`${API}/me/workboards`, { preHandler: requireMember }, async (req) => workboards.boardsFor(req.member!));
   // A group's documents (D-34) — co-edited by its members, gated by the `documents` module.
   type Doc = { Params: { id: string; docId: string } };
   app.get<Id>(`${API}/circles/:id/documents`, { preHandler: requireMember }, async (req) =>
@@ -617,7 +645,7 @@ document.addEventListener('click', function (e) {
   app.get<Id>(`${API}/decisions/:id`, auth, async (req) => decisions.get(req.member!, req.params.id));
   app.post<Id>(`${API}/decisions/:id/withdraw-record`, auth, async (req) => decisions.withdrawRecord(req.member!, req.params.id));
   app.get<Id>(`${API}/decisions/:id/records`, auth, async (req) => decisions.records(req.member!, req.params.id));
-  app.post<Id>(`${API}/decisions/:id/start`, auth, async (req) => decisions.start(req.member!, req.params.id));
+  app.post<Id>(`${API}/decisions/:id/start`, auth, async (req) => decisions.start(req.member!, req.params.id, { askNow: (req.body as { askNow?: unknown } | null)?.askNow === true }));
   app.post<Id>(`${API}/decisions/:id/pause`, auth, async (req) => decisions.setPaused(req.member!, req.params.id, true));
   app.post<Id>(`${API}/decisions/:id/resume`, auth, async (req) => decisions.setPaused(req.member!, req.params.id, false));
   app.post<Id>(`${API}/decisions/:id/cancel`, auth, async (req) => decisions.cancel(req.member!, req.params.id));
@@ -682,8 +710,8 @@ document.addEventListener('click', function (e) {
   app.get<LiveQ>(`${API}/chat/events`, auth, liveEvents);
 
   // Notifications.
-  app.get<{ Querystring: { before?: string } }>(`${API}/notifications`, auth, async (req) =>
-    notifications.list(req.member!, { before: req.query.before ? Number(req.query.before) : undefined }));
+  app.get<{ Querystring: { before?: string; unread?: string } }>(`${API}/notifications`, auth, async (req) =>
+    notifications.list(req.member!, { before: req.query.before ? Number(req.query.before) : undefined, unread: req.query.unread === '1' }));
   app.post<Body>(`${API}/notifications/read`, auth, async (req) => notifications.markRead(req.member!, req.body ?? {}));
 
   // ── purpose, metrics, AI assistant ──────────────────────────────────────

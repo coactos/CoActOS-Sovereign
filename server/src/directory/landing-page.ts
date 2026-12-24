@@ -8,6 +8,7 @@
  * ask. It is an index page: it grants nothing.
  */
 import type { SpaceListingView } from './space-directory-service.js';
+import { PUBLIC_STYLE } from '../public-style.js';
 
 const esc = (s: unknown): string => String(s ?? '')
   .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -27,7 +28,9 @@ export function renderNotListedPage(domain: string): string {
 <html lang="en">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>No Space listed here</title>
-<style>body { font: 16px/1.55 system-ui, sans-serif; margin: 0; padding: 3rem 1.25rem; } main { max-width: 40rem; margin: 0 auto; }</style>
+<style>${PUBLIC_STYLE}
+ footer { margin-top: 2.5rem; }body { font: 16px/1.55 system-ui, sans-serif; margin: 0; padding: 3rem 1.25rem; } main { max-width: 40rem; margin: 0 auto; }
+</style>
 </head>
 <body><main>
   <h1>No Space is listed at that address</h1>
@@ -52,21 +55,13 @@ export function renderLandingPage(view: SpaceListingView): string {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${title}</title>
 <meta name="description" content="${esc(view.purpose).slice(0, 200)}">
-<style>
- :root { color-scheme: light dark; }
- body { font: 16px/1.55 system-ui, -apple-system, Segoe UI, sans-serif; margin: 0; padding: 2.5rem 1.25rem;
-        display: flex; justify-content: center; }
- main { max-width: 44rem; width: 100%; }
- h1 { font-size: 1.9rem; margin: 0 0 .25rem; }
- .kind { text-transform: uppercase; letter-spacing: .08em; font-size: .72rem; opacity: .6; }
+<style>${PUBLIC_STYLE}
+ footer { margin-top: 2.5rem; }
+ .kind { font-size: .95rem; color: #5a5675; }
  .purpose { margin: 1rem 0 1.5rem; white-space: pre-wrap; }
  .join { margin: 1.5rem 0 0; display: flex; gap: .75rem; align-items: center; flex-wrap: wrap; }
- .cta { display: inline-block; padding: .6rem 1.1rem; border-radius: .5rem; background: #2563eb; color: #fff;
-        text-decoration: none; font-weight: 600; }
- .hint { font-size: .9rem; opacity: .8; }
  dl { display: grid; grid-template-columns: max-content 1fr; gap: .35rem 1rem; margin: 2rem 0 0; font-size: .9rem; }
  dt { opacity: .6; } dd { margin: 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; word-break: break-all; }
- footer { margin-top: 2.5rem; font-size: .8rem; opacity: .6; }
 </style>
 </head>
 <body>

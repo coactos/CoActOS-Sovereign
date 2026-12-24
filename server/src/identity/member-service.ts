@@ -34,6 +34,7 @@ import {
 } from './member-identity.js';
 import { issueAccessToken, verifyAccessToken, type AccessClaims } from './tokens.js';
 import { DelegationError, encodeRotationLogEntry, extractEd25519PublicKey, primitives, type VerifiedDelegation } from '@coactos/vta-core';
+import { iconOf } from './member-icon-service.js';
 import type { DeviceService } from './device-service.js';
 import type { GovernanceService } from '../governance/governance-service.js';
 
@@ -513,9 +514,9 @@ export class MemberService {
 
   async me(m: AuthedMember) {
     const org = await this.#org();
-    const joined = (await this.deps.db.query('SELECT joined_at FROM app.members WHERE identity_uuid = $1', [m.identityUuid])).rows[0];
+    const joined = (await this.deps.db.query('SELECT joined_at, icon_color, picture_id, picture_url FROM app.members WHERE identity_uuid = $1', [m.identityUuid])).rows[0];
     return {
-      identityUuid: m.identityUuid, did: m.did, displayName: m.displayName, isOrgAdmin: m.isOrgAdmin, joinedAt: joined.joined_at,
+      identityUuid: m.identityUuid, did: m.did, displayName: m.displayName, isOrgAdmin: m.isOrgAdmin, joinedAt: joined.joined_at, icon: iconOf(joined),
       org: { name: org.org_name, vtnDid: org.vtn_did, domain: org.domain },
       signedInWith: m.deviceId ? 'linked-browser' : m.hasContext ? 'coactos-key' : 'vta-key',
       /** What the governance rules let this member do at organization level. */
@@ -554,9 +555,15 @@ export class MemberService {
     return { members: await this.#directory('', []) };
   }
 
+  /** Everyone's name and icon, without their profiles: what the app needs to draw a person anywhere. */
+  async people() {
+    const { rows } = await this.deps.db.query('SELECT did, display_name, icon_color, picture_id, picture_url FROM app.members ORDER BY joined_at, rowid');
+    return { people: rows.map((m) => ({ did: m.did as string, displayName: m.display_name as string, icon: iconOf(m) })) };
+  }
+
   async #directory(where: string, params: unknown[]) {
     const { rows } = await this.deps.db.query(
-      `SELECT m.identity_uuid, m.did, m.display_name, m.is_org_admin, m.joined_at, p.profile_uuid, p.label, p.purpose, p.details
+      `SELECT m.identity_uuid, m.did, m.display_name, m.is_org_admin, m.joined_at, m.icon_color, m.picture_id, m.picture_url, p.profile_uuid, p.label, p.purpose, p.details
          FROM app.members m LEFT JOIN app.member_profiles p ON p.identity_uuid = m.identity_uuid ${where} ORDER BY m.joined_at, m.rowid`, params);
     const skills = new Map<string, SharedSkill[]>();
     for (const s of (await this.deps.db.query(
@@ -566,7 +573,7 @@ export class MemberService {
       skills.set(s.identity_uuid, list);
     }
     return rows.map((m) => ({
-      did: m.did as string, displayName: m.display_name as string, isOrgAdmin: m.is_org_admin as boolean, joinedAt: m.joined_at as Date,
+      did: m.did as string, displayName: m.display_name as string, isOrgAdmin: m.is_org_admin as boolean, joinedAt: m.joined_at as Date, icon: iconOf(m),
       profile: m.profile_uuid ? { uuid: m.profile_uuid as string, label: m.label as string, purpose: m.purpose as string, details: m.details as SharedProfileDetail[] } : null,
       skills: skills.get(m.identity_uuid) ?? [],
     }));

@@ -9,7 +9,7 @@ import { MEETING_KINDS, RSVP_WORDS, describeRecurrence, wallTime, zonedInstant, 
 import { useOrg } from '../../../../org-context';
 import { useLoad } from '../../../../use-load';
 import { orgParam } from '../../../../session';
-import { Badge, Body, Button, Card, ErrorText, Field, Screen, SectionTitle, useTheme } from '../../../../ui';
+import { Actions, Badge, Body, Button, Card, ErrorText, Field, Screen, SectionTitle, useTheme } from '../../../../ui';
 
 const when = (iso: string, opts: Intl.DateTimeFormatOptions = { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) =>
   new Date(iso).toLocaleString(undefined, opts);
@@ -45,7 +45,7 @@ export default function Meeting() {
           {describeRecurrence(m.recurrence)}{m.recurrence ? ' from ' : ', '}{when(m.startsAt, { dateStyle: 'full', timeStyle: 'short' })}
           {m.durationMinutes ? ` · ${m.durationMinutes} min` : ''}
         </Text>
-        <Text style={{ color: t.muted, fontSize: 13, marginTop: 2 }}>
+        <Text style={{ color: t.muted, fontSize: 14, marginTop: 2 }}>
           Time zone {m.timezone} · organized by {m.organizer.displayName}{m.facilitator ? ` · facilitated by ${m.facilitator.displayName}` : ''}
           {m.reminderMinutes ? ` · reminder ${m.reminderMinutes >= 60 ? `${m.reminderMinutes / 60} h` : `${m.reminderMinutes} min`} before` : ''}
         </Text>
@@ -80,7 +80,7 @@ export default function Meeting() {
             {o.myRsvp ? <Badge label={RSVP_WORDS[o.myRsvp]} /> : null}
           </View>
           {!o.cancelled ? (
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 14 }}>
+            <Actions>
               <Button label={o.sessionStatus === 'in_progress' ? 'Join' : 'Agenda'} kind="link" onPress={() => openSession(o.occurrenceStart)} />
               {m.recurrence ? (['yes', 'no'] as Rsvp[]).map((r) => (
                 <Button key={r} label={r === 'yes' ? 'Going this time' : 'Not this time'} kind="link"
@@ -93,7 +93,7 @@ export default function Meeting() {
                   await s.api.changeMeetingSession(tok, r.session.id, { cancel: true });
                 })} />
               ) : null}
-            </View>
+            </Actions>
           ) : null}
           {moving === o.occurrenceStart ? (
             <MoveForm startsAt={o.startsAt} timezone={m.timezone} onMove={(startsAt) => act(async (s, tok) => {
@@ -145,7 +145,7 @@ function MoveForm({ startsAt, timezone, onMove }: { startsAt: string; timezone: 
         <View style={{ flex: 3 }}><Field label={`New date (${timezone})`} value={date} onChangeText={setDate} autoCapitalize="none" /></View>
         <View style={{ flex: 2 }}><Field label="Time" value={clock} onChangeText={setClock} autoCapitalize="none" /></View>
       </View>
-      <Text style={{ color: t.muted, fontSize: 13, marginBottom: 6 }}>Everyone invited is told.</Text>
+      <Text style={{ color: t.muted, fontSize: 14, marginBottom: 6 }}>Everyone invited is told.</Text>
       <Button label="Move it" disabled={!at || Number.isNaN(at.getTime())} onPress={() => void onMove(at!.toISOString())} />
     </View>
   );

@@ -16,7 +16,7 @@ export function SharedProfileView({ profile: p }: { profile: SharedProfile }) {
   return (
     <View>
       <Text style={{ color: t.fg, fontSize: 16, fontWeight: '600' }}>{p.label}</Text>
-      {p.purpose ? <Text style={{ color: t.muted, fontSize: 13 }}>{p.purpose}</Text> : null}
+      {p.purpose ? <Text style={{ color: t.muted, fontSize: 14 }}>{p.purpose}</Text> : null}
       {p.details.map((d) => <Text key={d.key} style={{ color: t.fg, fontSize: 14, marginTop: 4 }} selectable>{d.key}: {d.value}</Text>)}
     </View>
   );
@@ -89,7 +89,7 @@ export function ProfileChoice({ org, orgName }: { org: string; orgName: string }
         <>
           <Body muted>{changing ? `If you choose this, ${orgName} gets exactly this, and every member can see it:` : `${orgName} gets exactly this, and every member can see it:`}</Body>
           <SharedProfileView profile={sharedProfile(shown, all)} />
-          <Text style={{ color: t.muted, fontSize: 13, marginTop: 8 }}>
+          <Text style={{ color: t.muted, fontSize: 14, marginTop: 8 }}>
             {kept ? `${kept} private detail${kept === 1 ? ' stays' : 's stay'} on this phone.` : 'This profile has no private details.'} Your other profiles are not sent.
           </Text>
         </>
@@ -101,7 +101,7 @@ export function ProfileChoice({ org, orgName }: { org: string; orgName: string }
         </>
       ) : now ? (
         <>
-          <Text style={{ color: sync?.error ? t.danger : t.muted, fontSize: 13, marginTop: 8 }}>
+          <Text style={{ color: sync?.error ? t.danger : t.muted, fontSize: 14, marginTop: 8 }}>
             {pending || !sync ? `Waiting to be updated. The app keeps trying.${sync?.error ? ` (${sync.error})` : ''}` : 'Up to date.'}
             {now.chosen ? '' : ' This is your default profile; if you change your default, this changes too.'}
           </Text>

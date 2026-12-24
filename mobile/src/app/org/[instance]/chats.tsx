@@ -1,9 +1,9 @@
 /** Conversations: one per group you are in, plus direct messages and small groups. */
-import { Pressable, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useLoad } from '../../../use-load';
 import { orgParam } from '../../../session';
-import { Badge, Body, Button, ErrorText, Screen, useTheme } from '../../../ui';
+import { ChatIcon } from '../../../icons';
+import { ago, Badge, Body, Button, EmptyState, ErrorText, Row, Screen, useTheme } from '../../../ui';
 
 export default function Chats() {
   const t = useTheme();
@@ -13,25 +13,16 @@ export default function Chats() {
   const list = data?.conversations ?? [];
   return (
     <Screen title="Chat" onBack={() => router.back()}>
-      <Body muted style={{ fontSize: 13 }}>
-        Messages are end-to-end encrypted on your devices. The organization’s server sees who talks with whom and when, never what is said.
-      </Body>
       <ErrorText error={error} />
       <Button label="New conversation" onPress={() => router.push(`${base}/new-chat` as never)} />
-      {data && !list.length ? <Body muted style={{ marginTop: 12 }}>No conversations yet. Every team or project you are in has one.</Body> : null}
+      {data && !list.length ? <EmptyState title="No conversations yet" hint="Every Space, team and project you’re in has a chat." /> : null}
       {list.map((c) => (
-        <Pressable key={c.id} accessibilityRole="button" onPress={() => router.push(`${base}/chat/${c.id}` as never)}
-          style={{ paddingVertical: 12, borderBottomWidth: 0.5, borderColor: t.border, flexDirection: 'row', alignItems: 'center' }}>
-          <View style={{ flex: 1 }}>
-            <Text style={{ color: t.fg, fontSize: 16, fontWeight: c.unread ? '700' : '500' }}>{c.title || 'Conversation'}</Text>
-            <Text style={{ color: t.muted, fontSize: 13 }}>
-              {c.kind === 'group' ? 'Group chat' : c.kind === 'direct' ? 'Direct message' : 'Small group'}
-              {c.lastMessageAt ? ` · ${new Date(c.lastMessageAt).toLocaleString()}` : ''}
-            </Text>
-          </View>
-          {c.unread ? <Badge label={String(c.unread)} tone="accent" /> : null}
-        </Pressable>
+        <Row key={c.id} icon={<ChatIcon color={t.accent} size={20} />} title={c.title || 'Conversation'} strong={c.unread > 0}
+          subtitle={`${c.kind === 'group' ? 'Group chat' : c.kind === 'direct' ? 'Direct message' : 'Small group'}${c.lastMessageAt ? ` · ${ago(c.lastMessageAt)}` : ''}`}
+          trailing={c.unread ? <Badge label={`${c.unread} new`} tone="accent" /> : undefined}
+          onPress={() => router.push(`${base}/chat/${c.id}` as never)} />
       ))}
+      <Body muted>Messages are end-to-end encrypted. The server sees who talks with whom and when, never what is said.</Body>
     </Screen>
   );
 }

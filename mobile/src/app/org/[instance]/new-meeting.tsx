@@ -83,12 +83,12 @@ export default function NewMeeting() {
         <View style={{ flex: 2 }}><Field label="Time (HH:MM)" value={clock} onChangeText={setClock} autoCapitalize="none" /></View>
       </View>
       <Field label="Time zone" value={timezone} onChangeText={setTimezone} autoCapitalize="none" autoCorrect={false} />
-      <Text style={{ color: startsAt ? t.muted : t.danger, fontSize: 13, marginTop: -6, marginBottom: 8 }}>
+      <Text style={{ color: startsAt ? t.muted : t.danger, fontSize: 14, marginTop: -6, marginBottom: 8 }}>
         {startsAt ? `${startsAt.toLocaleString(undefined, { dateStyle: 'full', timeStyle: 'short' })} your time` : 'Enter a valid date, time and time zone (e.g. Europe/Oslo).'}
       </Text>
       <Segmented label="Length" value={duration} onChange={setDuration} options={[['30', '30 min'], ['60', '1 h'], ['90', '1½ h'], ['120', '2 h']]} />
       <Segmented label="Repeats" value={repeat} onChange={setRepeat} options={REPEATS} />
-      {recurrence ? <Body muted style={{ fontSize: 13 }}>{describeRecurrence(recurrence)}, at the same local time.</Body> : null}
+      {recurrence ? <Body muted style={{ fontSize: 14 }}>{describeRecurrence(recurrence)}, at the same local time.</Body> : null}
       <Field label="Where (optional)" value={location} onChangeText={setLocation} maxLength={300} />
       <Field label="Video link (optional, https://…)" value={videoLink} onChangeText={setVideoLink} autoCapitalize="none" keyboardType="url" maxLength={500} />
       <Segmented label="Reminder" value={reminder} onChange={setReminder} options={[['0', 'None'], ['15', '15 min'], ['30', '30 min'], ['60', '1 h'], ['1440', '1 day']]} />

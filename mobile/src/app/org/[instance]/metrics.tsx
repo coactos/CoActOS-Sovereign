@@ -53,7 +53,7 @@ export default function Metrics() {
       <ErrorText error={error} />
       {data ? (
         <Card>
-          <Text style={{ color: t.muted, fontSize: 12, marginBottom: 4 }}>NOW</Text>
+          <Text style={{ color: t.muted, fontSize: 14, marginBottom: 4 }}>Now</Text>
           <Text style={{ color: t.fg, fontSize: 15, lineHeight: 22 }}>
             {data.now.members} members · {data.now.decisionsInProgress} decisions in progress · {data.now.openTensions} open tensions{'\n'}
             {data.now.rolesFilled} of {data.now.rolesDefined} roles filled · {data.now.agreementsInForce} agreements in force
@@ -75,17 +75,17 @@ export default function Metrics() {
             <View>
               <View style={{ flexDirection: 'row' }}>
                 <Text style={{ width: 170 }} />
-                {periods.slice(1).map((p) => <Text key={p.start} style={{ width: 80, color: t.muted, fontSize: 12, textAlign: 'right' }}>{label(p.start, period)}</Text>)}
+                {periods.slice(1).map((p) => <Text key={p.start} style={{ width: 80, color: t.muted, fontSize: 14, textAlign: 'right' }}>{label(p.start, period)}</Text>)}
               </View>
               {ROWS.map(([k, name, fmt]) => (
                 <View key={k} style={{ flexDirection: 'row', paddingVertical: 3 }}>
-                  <Text style={{ width: 170, color: t.fg, fontSize: 13 }}>{name}</Text>
-                  {periods.slice(1).map((p) => <Text key={p.start} style={{ width: 80, color: t.fg, fontSize: 13, textAlign: 'right' }}>{cell(p.metrics[k], fmt)}</Text>)}
+                  <Text style={{ width: 170, color: t.fg, fontSize: 14 }}>{name}</Text>
+                  {periods.slice(1).map((p) => <Text key={p.start} style={{ width: 80, color: t.fg, fontSize: 14, textAlign: 'right' }}>{cell(p.metrics[k], fmt)}</Text>)}
                 </View>
               ))}
             </View>
           </ScrollView>
-          <Body muted style={{ fontSize: 12, marginTop: 8 }}>Past periods are kept as they were when they closed. Private tensions are never counted. Periods follow UTC.</Body>
+          <Body muted style={{ fontSize: 14, marginTop: 8 }}>Past periods are kept as they were when they closed. Private tensions are never counted. Periods follow UTC.</Body>
         </>
       ) : null}
     </Screen>

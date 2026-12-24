@@ -85,10 +85,10 @@ export default function Connections() {
             <ProfileIcon color={t.accent} size={18} />
             <Text style={{ color: t.fg, fontSize: 16, fontWeight: '600', marginLeft: 8 }}>{p.remoteName ?? shortDid(p.remoteDid)}</Text>
           </View>
-          <Text style={{ color: t.muted, fontSize: 12 }}>
+          <Text style={{ color: t.muted, fontSize: 14 }}>
             {p.verified ? 'Verified' : 'Pending to verify'}{p.method ? ` · met ${p.method === 'relayed' ? 'through an organization' : 'in person'}` : ''}
           </Text>
-          <Text style={{ color: t.muted, fontSize: 11, marginTop: 2 }} selectable>{shortDid(p.remoteDid)}</Text>
+          <Text style={{ color: t.muted, fontSize: 14, marginTop: 2 }} selectable>{shortDid(p.remoteDid)}</Text>
           <View style={{ flexDirection: 'row', marginTop: 8 }}>
             <Button label="Disconnect" kind="link" onPress={() => void disconnect(p)} />
           </View>
@@ -102,16 +102,16 @@ export default function Connections() {
             <ProfileIcon color={t.accent} size={18} />
             <Text style={{ color: t.fg, fontSize: 16, fontWeight: '600', marginLeft: 8 }}>{p.name}</Text>
           </View>
-          <Text style={{ color: t.muted, fontSize: 12 }}>shares {p.spaceName} with you</Text>
-          <Text style={{ color: t.muted, fontSize: 11, marginTop: 2 }} selectable>{shortDid(p.did)}</Text>
-          <Body muted style={{ fontSize: 12, marginTop: 6, marginBottom: 0 }}>
+          <Text style={{ color: t.muted, fontSize: 14 }}>shares {p.spaceName} with you</Text>
+          <Text style={{ color: t.muted, fontSize: 14, marginTop: 2 }} selectable>{shortDid(p.did)}</Text>
+          <Body muted style={{ fontSize: 14, marginTop: 6, marginBottom: 0 }}>
             Not yet met in person: you know them through the Space. Meet and exchange codes to make it a direct
             connection.
           </Body>
         </Card>
       ))}
 
-      <Body muted style={{ marginTop: 12, fontSize: 13 }}>
+      <Body muted style={{ marginTop: 12, fontSize: 14 }}>
         A connection made in person is the strongest kind — you have met and exchanged codes. A connection through a
         Space is the Space's own vouching for a member, and counts until you meet face to face.
       </Body>
@@ -141,11 +141,11 @@ function WebConnections() {
             <ProfileIcon color={t.accent} size={18} />
             <Text style={{ color: t.fg, fontSize: 16, fontWeight: '600', marginLeft: 8 }}>{r.peerName || shortDid(r.peerDid)}</Text>
           </View>
-          <Text style={{ color: t.muted, fontSize: 12 }}>{r.status}</Text>
-          <Text style={{ color: t.muted, fontSize: 11, marginTop: 2 }} selectable>{shortDid(r.peerDid)}</Text>
+          <Text style={{ color: t.muted, fontSize: 14 }}>{r.status}</Text>
+          <Text style={{ color: t.muted, fontSize: 14, marginTop: 2 }} selectable>{shortDid(r.peerDid)}</Text>
         </Card>
       ))}
-      {rows?.length ? <Body muted style={{ marginTop: 12, fontSize: 13 }}>This copy is no longer updated. Only you can see it.</Body> : null}
+      {rows?.length ? <Body muted style={{ marginTop: 12, fontSize: 14 }}>This copy is no longer updated. Only you can see it.</Body> : null}
     </TabScreen>
   );
 }

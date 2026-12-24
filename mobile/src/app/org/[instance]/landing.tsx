@@ -9,7 +9,7 @@ import { useRouter } from 'expo-router';
 import type { OrgLandingButton } from '@coactos/client-core';
 import { useLoad } from '../../../use-load';
 import { IS_WEB } from '../../../session';
-import { Body, Button, Card, Checkbox, ErrorText, Field, Screen, SectionTitle, Segmented } from '../../../ui';
+import { Actions, Body, Button, Card, Checkbox, ErrorText, Field, Screen, SectionTitle, Segmented } from '../../../ui';
 
 const BUTTONS: Array<[OrgLandingButton, string]> = [
   ['none', 'No button'],
@@ -117,11 +117,11 @@ export default function OrgLanding() {
         ) : <Body muted>No logo yet.</Body>}
         {IS_WEB ? <Button label="Upload a logo" kind="secondary" onPress={uploadLogo} /> : null}
         <Field label="Or use an image link" value={logoLink} onChangeText={setLogoLink} autoCapitalize="none" autoCorrect={false} keyboardType="url" placeholder="https://…" />
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 4 }}>
+        <Actions>
           <Button label="Use this link" kind="secondary" onPress={() => void act((s, tok) => s.api.setOrgLogoUrl(tok, { url: logoLink }))} disabled={!logoLink.trim()} />
           {data?.logoUrl ? <Button label="Remove logo" kind="link" onPress={() => void act((s, tok) => s.api.removeOrgLogo(tok))} /> : null}
-        </View>
-        <Body muted style={{ fontSize: 12, marginTop: 8 }}>
+        </Actions>
+        <Body muted style={{ fontSize: 14, marginTop: 8 }}>
           Uploaded images are resized to at most 512×512 on the server. On a phone, use the image-link option.
         </Body>
       </Card>
@@ -137,7 +137,7 @@ export default function OrgLanding() {
           placeholder="e.g. “Email membership@… to ask to join.”"
         />
         <Segmented label="Button" value={joinButton} onChange={setJoinButton} options={BUTTONS} />
-        <Body muted style={{ fontSize: 12, marginTop: 4 }}>
+        <Body muted style={{ fontSize: 14, marginTop: 4 }}>
           {joinButton === 'join'
             ? 'A “Join” button opens a built-in /join page: anyone scans its code with CoActOS to become a member.'
             : joinButton === 'apply'
@@ -148,7 +148,7 @@ export default function OrgLanding() {
       <SectionTitle>Public directory</SectionTitle>
       <Card>
         {!dir.data?.directoryUrl ? (
-          <Body muted style={{ fontSize: 12 }}>No public directory is configured for this instance.</Body>
+          <Body muted style={{ fontSize: 14 }}>No public directory is configured for this instance.</Body>
         ) : dir.data.listed ? (
           <Body>This organization is listed in the public directory.</Body>
         ) : (

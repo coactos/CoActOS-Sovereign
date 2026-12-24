@@ -43,8 +43,8 @@ export default function Wallet() {
         <>
           <Card>
             <Text style={{ color: t.fg, fontSize: 17, fontWeight: '600' }}>{data.name}</Text>
-            <Text style={{ color: t.muted, fontSize: 12 }} selectable>{shortDid(data.did)}</Text>
-            <Text style={{ color: t.muted, fontSize: 13, marginTop: 4 }}>Held on this phone, signed with your identity. It goes with you to any organization.</Text>
+            <Text style={{ color: t.muted, fontSize: 14 }} selectable>{shortDid(data.did)}</Text>
+            <Text style={{ color: t.muted, fontSize: 14, marginTop: 4 }}>Held on this phone, signed with your identity. It goes with you to any organization.</Text>
           </Card>
 
           <SectionTitle>People you know ({data.people.length})</SectionTitle>
@@ -55,7 +55,7 @@ export default function Wallet() {
                 <Text style={{ color: t.fg, fontSize: 16, fontWeight: '600', flex: 1 }}>{p.peerName || shortDid(p.peerDid)}</Text>
                 {p.verified ? <Badge label="Both credentials held" tone="ok" /> : <Badge label="Waiting for theirs" />}
               </View>
-              <Text style={{ color: t.muted, fontSize: 13 }}>
+              <Text style={{ color: t.muted, fontSize: 14 }}>
                 {p.method === 'in_person' ? 'Met in person' : 'Confirmed remotely'} · since {new Date(p.establishedAt * 1000).toLocaleDateString()}
               </Text>
             </View>

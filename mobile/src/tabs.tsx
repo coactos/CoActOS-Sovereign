@@ -6,7 +6,8 @@
 import { useCallback, useState, type ReactNode } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
-import { useTheme } from './ui';
+import { TopBar, PageTitle, useTheme, withActions } from './ui';
+import { CONTROL, HEADING, PAGE_WIDTH } from './theme';
 import { ConnectionsIcon, LobbyIcon, ProfileIcon } from './icons';
 import { currentOrg } from './shell-client';
 import { homeOf, PERSONAL_PLACE, placeFor } from './place';
@@ -22,13 +23,14 @@ const TABS: Array<{ key: TopTab; label: string; href: string; Icon: Icon }> = [
   { key: 'profile', label: 'Profile', href: '/profile', Icon: ProfileIcon },
 ];
 
-/** The icon bar. Icons only; the name is carried by the screen-reader label. */
+/** The icon bar, each with its name. */
 export function TopTabs({ active }: { active: TopTab }) {
   const t = useTheme();
   const router = useRouter();
   const home = IS_WEB ? '/spaces' : homeOf(currentOrg.get());
   return (
-    <View style={{ flexDirection: 'row', backgroundColor: t.bg, borderBottomWidth: 1, borderBottomColor: t.border }}>
+    <View style={{ backgroundColor: t.card, borderBottomWidth: 1, borderBottomColor: t.border }}>
+      <View style={{ flexDirection: 'row', width: '100%', maxWidth: PAGE_WIDTH, alignSelf: 'center' }}>
       {TABS.map(({ key, label: name, href: path, Icon }) => {
         const on = key === active;
         const href = key === 'lobby' ? home : path;
@@ -39,16 +41,18 @@ export function TopTabs({ active }: { active: TopTab }) {
             onPress={() => { if (!on) router.replace(href as never); }}
             accessibilityRole="tab"
             accessibilityLabel={label}
-            accessibilityState={{ selected: on }}
+            aria-selected={on}
             style={({ pressed }) => ({
-              flex: 1, alignItems: 'center', paddingVertical: 12, opacity: pressed ? 0.6 : 1,
-              borderBottomWidth: 2, borderBottomColor: on ? t.accent : 'transparent',
+              flex: 1, alignItems: 'center', gap: 3, paddingTop: 9, paddingBottom: 7, opacity: pressed ? 0.6 : 1,
+              borderBottomWidth: 3, borderBottomColor: on ? t.accent : 'transparent',
             })}
           >
             <Icon color={on ? t.accent : t.muted} size={24} />
+            <Text style={{ color: on ? t.accent : t.muted, fontSize: 13, fontWeight: '600' }}>{href === '/personal' ? 'Personal' : name}</Text>
           </Pressable>
         );
       })}
+      </View>
     </View>
   );
 }
@@ -89,43 +93,47 @@ function OrgHeader() {
   };
 
   return (
-    <View style={{ backgroundColor: t.bg, borderBottomWidth: 1, borderBottomColor: t.border }}>
-      <Pressable
-        onPress={() => setOpen((v) => !v)}
-        disabled={!canSwitch}
-        accessibilityRole="button"
-        accessibilityLabel={`${label}. Switch organization${IS_WEB ? '' : ' or open your Personal Space'}`}
-        style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingVertical: 10, paddingHorizontal: 16, opacity: pressed ? 0.6 : 1 })}
-      >
-        <Text style={{ color: active ? t.fg : t.muted, fontSize: 15, fontWeight: '700' }}>{label}</Text>
-        {canSwitch ? <Text style={{ color: t.muted, fontSize: 12, marginLeft: 6 }}>{open ? '▲' : '▼'}</Text> : null}
-      </Pressable>
+    <>
+      <TopBar>
+        <Pressable
+          onPress={() => setOpen((v) => !v)}
+          disabled={!canSwitch}
+          accessibilityRole="button"
+          aria-expanded={open}
+          accessibilityLabel={`${label}. Switch organization${IS_WEB ? '' : ' or open your Personal Space'}`}
+          style={({ pressed }) => ({ flexShrink: 1, flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: CONTROL, paddingHorizontal: 8, opacity: pressed ? 0.6 : 1 })}
+        >
+          <Text numberOfLines={1} style={{ flexShrink: 1, color: active ? t.deep : t.muted, fontFamily: HEADING, fontSize: 18, fontWeight: '700' }}>{label}</Text>
+          {canSwitch ? <Text style={{ color: t.accent, fontSize: 12 }}>{open ? '▲' : '▼'}</Text> : null}
+        </Pressable>
+      </TopBar>
       {open ? (
-        <View style={{ borderTopWidth: 1, borderTopColor: t.border, paddingVertical: 4 }}>
-          {choices.map((c) => (
-            <Pressable key={c.key} onPress={() => choose(c.key)} accessibilityRole="button" accessibilityState={{ selected: active === c.key }} style={({ pressed }) => ({ paddingVertical: 10, paddingHorizontal: 16, borderTopWidth: c.key === PERSONAL_PLACE && orgs.length ? 1 : 0, borderTopColor: t.border, backgroundColor: active === c.key ? t.card : undefined, opacity: pressed ? 0.6 : 1 })}>
-              <Text style={{ color: t.fg }}>{c.name}</Text>
-              <Text style={{ color: t.muted, fontSize: 11 }}>{c.detail}</Text>
-            </Pressable>
-          ))}
+        <View style={{ backgroundColor: t.card, borderBottomWidth: 1, borderBottomColor: t.border }}>
+          <View style={{ width: '100%', maxWidth: PAGE_WIDTH, alignSelf: 'center', padding: 8 }}>
+            {choices.map((c) => (
+              <Pressable key={c.key} onPress={() => choose(c.key)} accessibilityRole="button" aria-selected={active === c.key}
+                style={({ pressed }) => ({ paddingVertical: 10, paddingHorizontal: 14, borderRadius: 14, backgroundColor: active === c.key ? t.tint : undefined, opacity: pressed ? 0.6 : 1 })}>
+                <Text style={{ color: t.fg, fontSize: 16, fontWeight: '600' }}>{c.name}</Text>
+                <Text style={{ color: t.muted, fontSize: 13 }}>{c.detail}</Text>
+              </Pressable>
+            ))}
+          </View>
         </View>
       ) : null}
-    </View>
+    </>
   );
 }
 
-/** A top-level screen: the org header + icon bar at the very top, its header beneath, then content. */
+/** A top-level screen: where you are and the icon bar at the very top, then its title and content. */
 export function TabScreen({ active, title, children }: { active: TopTab; title: string; children: ReactNode }) {
   const t = useTheme();
   return (
     <View style={{ flex: 1, backgroundColor: t.bg }}>
-      <View style={{ paddingTop: 58, backgroundColor: t.bg }}>
-        <OrgHeader />
-        <TopTabs active={active} />
-      </View>
-      <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingTop: 20, paddingBottom: 56 }} keyboardShouldPersistTaps="handled">
-        <Text accessibilityRole="header" style={{ fontSize: 28, fontWeight: '800', letterSpacing: -0.4, color: t.fg, marginBottom: 20 }}>{title}</Text>
-        {children}
+      <OrgHeader />
+      <TopTabs active={active} />
+      <ScrollView contentContainerStyle={{ width: '100%', maxWidth: PAGE_WIDTH, alignSelf: 'center', paddingHorizontal: 20, paddingTop: 22, paddingBottom: 56 }} keyboardShouldPersistTaps="handled">
+        <PageTitle>{title}</PageTitle>
+        {withActions(children)}
       </ScrollView>
     </View>
   );

@@ -47,6 +47,30 @@ export const WORKBOARD_TEMPLATES: readonly WorkboardTemplate[] = [
   },
 ];
 
+/** The Decision Log's columns: a board of its own kind that every Space and the organization has. */
+export const DECISION_LOG_COLUMNS: readonly WorkboardColumn[] = [
+  { id: 'todo', name: 'To Do', order: 0 },
+  { id: 'doing', name: 'Doing', order: 1 },
+  { id: 'done', name: 'Done', order: 2 },
+];
+
+/** Stands for the organization itself where the API takes a circle's id for boards and tasks. */
+export const ORG_SCOPE = 'org';
+
+/** A task agreed with a decision (assignees are member DIDs). */
+export interface DecisionTaskInput { name: string; assignees?: string[]; dueDate?: string | null }
+
+/** A task that follows from a decision, as the decision shows it. */
+export interface DecisionTask {
+  id: string; name: string; status: string; isCompleted: boolean; circleId: string | null; dueDate: string | null;
+  board: string | null; onLog: boolean; assignees: Array<{ did: string; displayName: string }>;
+}
+
+export interface DecisionLog {
+  workboard: Workboard;
+  decisions: Array<{ id: string; title: string; decisionType: string; outcome: string; completedAt: string; tasks: number; tasksDone: number }>;
+}
+
 export interface TaskAssigneeSummary {
   identityUuid: string;
   did: string;
@@ -55,7 +79,10 @@ export interface TaskAssigneeSummary {
 
 export interface Task {
   id: string;
-  circleId: string;
+  /** Null: the organization's own. */
+  circleId: string | null;
+  /** The decision it follows from. */
+  decisionId?: string | null;
   name: string;
   description: string;
   goals: string;
@@ -85,7 +112,8 @@ export interface TaskBoardPosition {
 
 export interface Workboard {
   id: string;
-  circleId: string;
+  circleId: string | null;
+  kind?: 'board' | 'decision_log';
   name: string;
   description: string;
   columns: WorkboardColumn[];
@@ -114,4 +142,6 @@ export interface TaskInput {
   tags?: string[];
   workboardId?: string;
   columnId?: string;
+  /** Put it in the Decision Log as following from this (completed) decision. */
+  decisionId?: string;
 }

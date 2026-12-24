@@ -1,6 +1,6 @@
-/** Organization home: your membership, your display name here, and (admins) invitations. */
+/** Your side of one organization: your card, what is waiting for you, what is coming up, and (for those who may) invitations. */
 import { useCallback, useState } from 'react';
-import { Text, View } from 'react-native';
+import { View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import * as Clipboard from 'expo-clipboard';
 import { SvgXml } from 'react-native-svg';
@@ -11,26 +11,32 @@ import { IS_WEB, browserClient, orgParam } from '../../../session';
 import { getDevice } from '../../../device';
 import { currentOrg } from '../../../shell-client';
 import { useLoad } from '../../../use-load';
-import { Body, Button, Card, ErrorText, Field, Screen, SectionTitle, shortDid, useTheme } from '../../../ui';
-import { AgreementsIcon, BellIcon, MeetingsIcon, PencilIcon, ProfileIcon, RolesIcon } from '../../../icons';
+import { MemberCard } from '../../../member-card';
+import { Body, Button, Card, ErrorText, Row, Screen, SectionTitle, useTheme } from '../../../ui';
+import { AgreementsIcon, DecisionsIcon, ConnectionsIcon, LinkIcon, MeetingsIcon, PencilIcon, ProfileIcon, RolesIcon } from '../../../icons';
 
 export default function OrgHome() {
   const t = useTheme();
   const router = useRouter();
-  const { session, me, error, reload, unreadNotifications } = useOrg();
-  const [editing, setEditing] = useState(false);
-  const [name, setName] = useState('');
+  const { session, me, error } = useOrg();
+  const [copied, setCopied] = useState(false);
   const [invite, setInvite] = useState<(InviteCreated & { svg: string }) | null>(null);
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const base = session ? `/org/${orgParam(session.instance)}` : '';
+  const card = useLoad((s, tok) => (me ? s.api.member(tok, me.did) : Promise.resolve(null)), [me?.did]);
   const myRoles = useLoad((s, tok) => s.api.myRoles(tok), []);
   const toSign = useLoad((s, tok) => s.api.signatureRequests(tok), []);
   const agreementsToSign = useLoad((s, tok) => s.api.agreementsToSign(tok), []);
+  const toAnswer = useLoad(async (s, tok) => {
+    const [d, v] = await Promise.all([s.api.decisions(tok).catch(() => ({ decisions: [] })), s.api.votes(tok).catch(() => ({ votes: [] }))]);
+    return [
+      ...d.decisions.filter((x) => x.answerWanted).map((x) => ({ key: x.id, title: x.title, where: x.circleName, kind: 'Decision', to: `decision/${x.id}` })),
+      ...v.votes.filter((x) => x.status === 'open' && x.youCanVote && !x.youVoted).map((x) => ({ key: x.id, title: x.title, where: x.circleName, kind: 'Vote', to: `vote/${x.id}` })),
+    ];
+  }, []);
   const upcoming = useLoad((s, tok) => s.api.meetings(tok, { to: new Date(Date.now() + 14 * 86_400_000).toISOString() }).catch(() => ({ occurrences: [] })), []);
-  const conversations = useLoad((s, tok) => s.api.conversations(tok).catch(() => ({ conversations: [] })), []);
   const applications = useLoad((s, tok) => s.api.orgJoinRequests(tok).catch(() => ({ requests: [] })), []);
-  const unread = (conversations.data?.conversations ?? []).reduce((n, c) => n + c.unread, 0);
   const [credentials, setCredentials] = useState<{ held: number; revoked: number } | null>(null);
 
   // Phone: keep this organization's membership credentials in the identity's own store. Runs on every focus.
@@ -43,21 +49,6 @@ export default function OrgHome() {
     if (!IS_WEB && session) currentOrg.set(session.instance);
     keepCredentials();
   }, [keepCredentials, session]));
-
-  const saveName = async () => {
-    if (!session) return;
-    setBusy(true);
-    setActionError(null);
-    try {
-      await session.api.updateProfile(await session.token(), { displayName: name });
-      setEditing(false);
-      await reload();
-    } catch (e) {
-      setActionError((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  };
 
   const createInvite = async () => {
     if (!session) return;
@@ -73,133 +64,83 @@ export default function OrgHome() {
     }
   };
 
+  const nothing = !toAnswer.data?.length && !toSign.data?.requests.length && !agreementsToSign.data?.agreements.length && !applications.data?.requests.length;
   return (
     <Screen title={me?.org.name ?? 'Organization'} onBack={() => router.replace('/spaces')}>
-      {session ? <Body muted>{new URL(session.instance).host}</Body> : null}
       <ErrorText error={error} />
-      {me ? (
-        <Card>
-          {editing ? (
-            <>
-              <Field label="Your name in this organization" value={name} onChangeText={setName} autoFocus maxLength={80} />
-              <View style={{ flexDirection: 'row', gap: 12 }}>
-                <View style={{ flex: 1 }}><Button label="Save" onPress={saveName} busy={busy} disabled={!name.trim()} /></View>
-                <View style={{ flex: 1 }}><Button label="Cancel" kind="secondary" onPress={() => setEditing(false)} /></View>
-              </View>
-            </>
-          ) : (
-            <>
-              <Text style={{ color: t.fg, fontSize: 17, fontWeight: '600' }}>{me.displayName}</Text>
-              <Text style={{ color: t.muted, fontSize: 13, marginTop: 2 }}>
-                {me.isOrgAdmin ? 'Organization admin' : 'Member'} · since {new Date(me.joinedAt).toLocaleDateString()}
-                {me.signedInWith === 'linked-browser' ? ' · signed in through your phone' : ''}
-              </Text>
-              <Text style={{ color: t.muted, fontSize: 12, marginTop: 6 }} selectable>{shortDid(me.did)}</Text>
-              <Button label="Change my name here" icon={<PencilIcon color={t.accent} size={16} />} kind="link" onPress={() => { setName(me.displayName); setEditing(true); }} />
-              <Button label="My profile here" icon={<ProfileIcon color={t.accent} size={16} />} kind="link" onPress={() => router.push(`${base}/my-profile` as never)} />
-            </>
-          )}
-        </Card>
-      ) : null}
-      {me?.can['org.invite'] && (applications.data?.requests.length ?? 0) > 0 ? (
+      {me && card.data ? (
         <>
-          <SectionTitle>Applications for approval</SectionTitle>
-          {applications.data!.requests.map((r) => (
-            <Card key={r.id}>
-              <Text style={{ color: t.fg, fontWeight: '600' }}>{r.requesterName}</Text>
-              {r.meetingRequested ? <Body muted style={{ fontSize: 13 }}>Meeting requested</Body> : null}
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 8 }}>
-                <Button label="Accept" onPress={() => void applications.act((s, tok) => s.api.acceptJoinRequest(tok, r.id))} />
-                <Button label="Request a meeting" kind="secondary" onPress={() => void applications.act((s, tok) => s.api.requestJoinMeeting(tok, r.id))} />
-                <Button label="Decline" kind="ghost" onPress={() => void applications.act((s, tok) => s.api.declineJoinRequest(tok, r.id))} />
-              </View>
-            </Card>
-          ))}
-          <Button label="View all applications" kind="link" onPress={() => router.push(`${base}/join-requests` as never)} />
+          <MemberCard member={card.data} orgName={me.org.name} />
+          <Button label="Show my card" onPress={() => router.push(`${base}/my-card` as never)} />
+          <Button label="Edit" kind="secondary" onPress={() => router.push(`${base}/my-profile` as never)} />
         </>
       ) : null}
+
+      <SectionTitle>Waiting for you</SectionTitle>
+      {nothing && toAnswer.data && toSign.data && agreementsToSign.data ? <Body muted>Nothing right now.</Body> : null}
+      {toAnswer.data?.map((x) => (
+        <Row key={x.key} icon={<DecisionsIcon color={t.accent} size={20} />} title={x.title} subtitle={[x.kind, x.where].filter(Boolean).join(' · ')} onPress={() => router.push(`${base}/${x.to}` as never)} />
+      ))}
+      {IS_WEB && toSign.data?.requests.length ? <Body muted>Sign these in the CoActOS app on your phone.</Body> : null}
+      {toSign.data?.requests.map((r) => (
+        <Row key={r.ceremonyId} icon={<PencilIcon color={t.accent} size={20} />} title={requestLabel(r)} onPress={() => router.push(`${base}/sign/${r.ceremonyId}` as never)} />
+      ))}
+      {agreementsToSign.data?.agreements.map((a) => (
+        <Row key={a.id} icon={<AgreementsIcon color={t.accent} size={20} />} title={`Sign “${a.title}”`} subtitle={a.circleName ?? 'Agreement'} onPress={() => router.push(`${base}/agreement/${a.id}` as never)} />
+      ))}
+      {me?.can['org.invite'] && applications.data?.requests.length ? (
+        <Row icon={<ProfileIcon color={t.accent} size={20} />} title={`${applications.data.requests.length} ${applications.data.requests.length === 1 ? 'person asks' : 'people ask'} to join`}
+          subtitle={applications.data.requests.map((r) => r.requesterName).slice(0, 3).join(', ')} onPress={() => router.push(`${base}/join-requests` as never)} />
+      ) : null}
+
+      {upcoming.data?.occurrences.some((o) => !o.cancelled) ? <SectionTitle>Coming up</SectionTitle> : null}
+      {upcoming.data?.occurrences.filter((o) => !o.cancelled).slice(0, 4).map((o) => (
+        <Row key={`${o.meetingId}${o.occurrenceStart}`} icon={<MeetingsIcon color={t.accent} size={20} />} title={o.title}
+          subtitle={`${new Date(o.startsAt).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}${o.circleName ? ` · ${o.circleName}` : ''}`}
+          onPress={() => router.push(`${base}/meeting/${o.meetingId}` as never)} />
+      ))}
+
+      {myRoles.data?.roles.length ? <SectionTitle>Your roles</SectionTitle> : null}
+      {myRoles.data?.roles.map((r) => (
+        <Row key={r.assignmentId} icon={<RolesIcon color={t.accent} size={20} />} title={r.name}
+          subtitle={`${r.circleName ?? me?.org.name ?? ''}${r.status === 'offered' ? ' · offered to you, open to answer' : ''}`}
+          onPress={() => router.push(`${base}/role/${r.roleId}` as never)} />
+      ))}
+
+      {me?.can['org.invite'] ? (
+        <>
+          <SectionTitle>Invite people</SectionTitle>
+          <ErrorText error={actionError} />
+          {invite ? (
+            <Card>
+              <View style={{ alignSelf: 'center', padding: 6 }}><SvgXml xml={invite.svg} width={220} height={220} /></View>
+              <Body style={{ textAlign: 'center', marginTop: 8 }}>People scan this with the CoActOS app on their phone.</Body>
+              <Body muted style={{ textAlign: 'center' }}>Up to {invite.maxUses} people, until {new Date(invite.expiresAt).toLocaleDateString()}.</Body>
+              <Button label={copied ? 'Copied' : 'Copy the link'} kind="secondary" onPress={() => { void Clipboard.setStringAsync(invite.joinUrl); setCopied(true); }} />
+            </Card>
+          ) : (
+            <Button label="Make an invitation" kind="secondary" onPress={createInvite} busy={busy} />
+          )}
+        </>
+      ) : null}
+
+      <SectionTitle>More</SectionTitle>
+      <Row icon={<ConnectionsIcon color={t.accent} size={20} />} title="Connect to a member" subtitle="Meet in person and keep proof that you did" onPress={() => router.push(`${base}/connect-member` as never)} />
+      <Row icon={<LinkIcon color={t.accent} size={20} />} title={IS_WEB ? 'This browser' : 'Signed-in computers'} onPress={() => router.push(`${base}/devices` as never)} />
       {credentials ? (
-        <Body muted style={{ fontSize: 13 }}>
+        <Body muted>
           {credentials.held} membership{credentials.held === 1 ? '' : 's'} from this organization kept with your identity on this phone
           {credentials.revoked ? ` (${credentials.revoked} revoked)` : ''}.
         </Body>
       ) : null}
-      <Button label="Connect to a member" kind="secondary" onPress={() => router.push(`${base}/connect-member` as never)} />
-      {unreadNotifications ? (
-        <Button label={`${unreadNotifications} new notification${unreadNotifications === 1 ? '' : 's'}`} icon={<BellIcon color={t.onAccent} size={18} />} onPress={() => router.push(`${base}/notifications` as never)} />
-      ) : null}
-      {toSign.data?.requests.length ? (
-        <Card>
-          <Text style={{ color: t.fg, fontSize: 17, fontWeight: '600', marginBottom: 4 }}>Waiting for your signature</Text>
-          {IS_WEB ? <Body muted style={{ marginBottom: 4 }}>Sign these in the CoActOS app on your phone.</Body> : null}
-          {toSign.data.requests.map((r) => (
-            <Button key={r.ceremonyId} kind="link" icon={<PencilIcon color={t.accent} size={16} />} label={requestLabel(r)} onPress={() => router.push(`${base}/sign/${r.ceremonyId}` as never)} />
-          ))}
-        </Card>
-      ) : null}
-      {agreementsToSign.data?.agreements.length ? (
-        <Card>
-          <Text style={{ color: t.fg, fontSize: 17, fontWeight: '600', marginBottom: 4 }}>Agreements for you to sign</Text>
-          {agreementsToSign.data.agreements.map((a) => (
-            <Button key={a.id} kind="link" icon={<AgreementsIcon color={t.accent} size={16} />} label={`${a.title}${a.circleName ? ` · ${a.circleName}` : ''}`} onPress={() => router.push(`${base}/agreement/${a.id}` as never)} />
-          ))}
-        </Card>
-      ) : null}
-      {upcoming.data?.occurrences.filter((o) => !o.cancelled).length ? (
-        <Card>
-          <Text style={{ color: t.fg, fontSize: 17, fontWeight: '600', marginBottom: 4 }}>Coming up</Text>
-          {upcoming.data.occurrences.filter((o) => !o.cancelled).slice(0, 4).map((o) => (
-            <Button key={`${o.meetingId}${o.occurrenceStart}`} kind="link"
-              icon={<MeetingsIcon color={t.accent} size={16} />}
-              label={`${new Date(o.startsAt).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })} · ${o.title}${o.circleName ? ` (${o.circleName})` : ''}`}
-              onPress={() => router.push(`${base}/meeting/${o.meetingId}` as never)} />
-          ))}
-        </Card>
-      ) : null}
-      {myRoles.data?.roles.length ? (
-        <>
-          <Text style={{ color: t.fg, fontSize: 18, fontWeight: '600', marginTop: 8, marginBottom: 8 }}>Your roles</Text>
-          {myRoles.data.roles.map((r) => (
-            <Button key={r.assignmentId} kind="link"
-              icon={<RolesIcon color={t.accent} size={16} />}
-              label={`${r.name}${r.circleName ? ` · ${r.circleName}` : ''}${r.status === 'offered' ? ' — offered to you, tap to answer' : ''}`}
-              onPress={() => router.push(`${base}/role/${r.roleId}` as never)} />
-          ))}
-        </>
-      ) : null}
-      <ErrorText error={actionError} />
-      <Button label={IS_WEB ? 'This browser' : 'Signed-in computers'} kind="secondary" onPress={() => router.push(`${base}/devices` as never)} />
-      <Button label="Go to the Lobby" kind="secondary" onPress={() => router.replace('/spaces' as never)} />
-      {me?.can['org.invite'] ? (
-        invite ? (
-          <Card>
-            <Text style={{ color: t.fg, fontWeight: '600', marginBottom: 8 }}>
-              Invitation (up to {invite.maxUses} people, until {new Date(invite.expiresAt).toLocaleDateString()})
-            </Text>
-            <View style={{ backgroundColor: '#fff', padding: 8, borderRadius: 8, alignSelf: 'center' }}>
-              <SvgXml xml={invite.svg} width={220} height={220} />
-            </View>
-            <Body muted style={{ marginTop: 8, textAlign: 'center' }}>People scan this with the CoActOS app on their phone.</Body>
-            <Button label="Copy invitation link" kind="secondary" onPress={() => void Clipboard.setStringAsync(invite.joinUrl)} />
-          </Card>
-        ) : (
-          <Button label="Invite people" onPress={createInvite} busy={busy} />
-        )
-      ) : null}
       {IS_WEB && me?.signedInWith === 'linked-browser' ? (
-        <SectionTitle>This computer</SectionTitle>
-      ) : null}
-      {IS_WEB && me?.signedInWith === 'linked-browser' ? (
-        <Button
-          label="Sign out this computer"
-          kind="link"
+        <Button label="Sign out this computer" kind="link"
           onPress={() => {
             void (async () => {
               try { const c = await browserClient(); await c.unlink(); } catch { /* already gone */ }
               router.replace('/link' as never);
             })();
-          }}
-        />
+          }} />
       ) : null}
     </Screen>
   );

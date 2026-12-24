@@ -4,7 +4,7 @@ import { Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { FINANCE_PERIODS, type FinancePeriod, type TransactionKind } from '@coactos/client-core';
 import { useLoad } from '../../../use-load';
-import { Body, Button, Card, ErrorText, Field, Screen, SectionTitle, Segmented, useTheme } from '../../../ui';
+import { Actions, Body, Button, Card, ErrorText, Field, Screen, SectionTitle, Segmented, useTheme } from '../../../ui';
 
 const PERIOD_LABEL: Record<FinancePeriod, string> = {
   daily: 'Daily', weekly: 'Weekly', monthly: 'Monthly', quarterly: 'Quarterly', annually: 'Annually', one_time: 'One-time',
@@ -89,7 +89,7 @@ export default function Finances() {
       <ErrorText error={error} />
       {dash ? (
         <Card>
-          <Text style={{ color: t.muted, fontSize: 12, marginBottom: 4 }}>MONEY IN THE BANK{dash.balanceAsOf ? ` (as of ${dash.balanceAsOf})` : ''}</Text>
+          <Text style={{ color: t.muted, fontSize: 14, marginBottom: 4 }}>Money in the bank{dash.balanceAsOf ? ` (as of ${dash.balanceAsOf})` : ''}</Text>
           <Text style={{ color: t.fg, fontSize: 24, fontWeight: '700' }}>{money(dash.balanceMinor, dash.currency)}</Text>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 12 }}>
             <Sum label="Revenue" value={money(dash.revenueMinor, dash.currency)} tone={t.ok} />
@@ -97,7 +97,7 @@ export default function Finances() {
             <Sum label="Net" value={money(dash.netMinor, dash.currency)} tone={t.fg} />
             <Sum label="Allocated" value={money(dash.allocatedMinor, dash.currency)} tone={t.muted} />
           </View>
-          <Body muted style={{ fontSize: 12, marginTop: 8 }}>
+          <Body muted style={{ fontSize: 14, marginTop: 8 }}>
             Revenue, expenses and allocations roll up from this scope and everything inside it. Allocated counts active budgets and role spending caps.
           </Body>
         </Card>
@@ -114,10 +114,10 @@ export default function Finances() {
           <Field label="What was it" value={description} onChangeText={setDescription} placeholder="e.g. Catering for the retreat" />
           <Field label="Category (optional)" value={category} onChangeText={setCategory} />
           <Field label="Date" value={date} onChangeText={setDate} placeholder="YYYY-MM-DD" />
-          <View style={{ flexDirection: 'row', gap: 12 }}>
-            <View style={{ flex: 1 }}><Button label="Save" onPress={submitTx} disabled={toMinor(amount) === null} /></View>
-            <View style={{ flex: 1 }}><Button label="Cancel" kind="ghost" onPress={() => setAdding(false)} /></View>
-          </View>
+          <Actions>
+            <Button label="Save" onPress={submitTx} disabled={toMinor(amount) === null} />
+            <Button label="Cancel" kind="ghost" onPress={() => setAdding(false)} />
+          </Actions>
         </Card>
       ) : null}
 
@@ -129,10 +129,10 @@ export default function Finances() {
           <Field label="Budget name" value={bName} onChangeText={setBName} autoFocus />
           <Field label={`Amount (${dash?.currency ?? 'USD'})`} value={bAmount} onChangeText={setBAmount} keyboardType="decimal-pad" />
           <Segmented label="Per" value={bPeriod} onChange={setBPeriod} options={FINANCE_PERIODS.map((p) => [p, PERIOD_LABEL[p]])} />
-          <View style={{ flexDirection: 'row', gap: 12 }}>
-            <View style={{ flex: 1 }}><Button label="Save" onPress={submitBudget} disabled={!bName.trim() || toMinor(bAmount) === null} /></View>
-            <View style={{ flex: 1 }}><Button label="Cancel" kind="ghost" onPress={() => setAddingBudget(false)} /></View>
-          </View>
+          <Actions>
+            <Button label="Save" onPress={submitBudget} disabled={!bName.trim() || toMinor(bAmount) === null} />
+            <Button label="Cancel" kind="ghost" onPress={() => setAddingBudget(false)} />
+          </Actions>
         </Card>
       ) : null}
 
@@ -143,10 +143,10 @@ export default function Finances() {
         <Card>
           <Field label={`Balance (${dash?.currency ?? 'USD'})`} value={balAmount} onChangeText={setBalAmount} keyboardType="decimal-pad" autoFocus />
           <Field label="As of" value={balDate} onChangeText={setBalDate} placeholder="YYYY-MM-DD" />
-          <View style={{ flexDirection: 'row', gap: 12 }}>
-            <View style={{ flex: 1 }}><Button label="Save" onPress={submitBalance} disabled={toMinor(balAmount) === null} /></View>
-            <View style={{ flex: 1 }}><Button label="Cancel" kind="ghost" onPress={() => setAddingBalance(false)} /></View>
-          </View>
+          <Actions>
+            <Button label="Save" onPress={submitBalance} disabled={toMinor(balAmount) === null} />
+            <Button label="Cancel" kind="ghost" onPress={() => setAddingBalance(false)} />
+          </Actions>
         </Card>
       ) : null}
       {dash?.roles.length ? (
@@ -155,7 +155,7 @@ export default function Finances() {
           {dash.roles.map((r) => (
             <View key={r.roleId} style={{ paddingVertical: 6, borderBottomWidth: 0.5, borderColor: t.border }}>
               <Text style={{ color: t.fg, fontWeight: '600' }}>{r.roleName}</Text>
-              <Text style={{ color: t.muted, fontSize: 13 }}>
+              <Text style={{ color: t.muted, fontSize: 14 }}>
                 {r.circleName ?? 'Organization-wide'} · {PERIOD_LABEL[r.capPeriod]} cap {money(r.capMinor, r.currency)} · spent {money(r.spentMinor, r.currency)} · left {money(r.remainingMinor, r.currency)}
               </Text>
             </View>
@@ -172,7 +172,7 @@ export default function Finances() {
                 <Text style={{ color: t.fg, fontWeight: '600' }}>{b.name}{b.circleName ? ` · ${b.circleName}` : ''}</Text>
                 <Text style={{ color: t.fg, fontWeight: '600' }}>{money(b.spentMinor, b.currency)} / {money(b.amountMinor, b.currency)}</Text>
               </View>
-              <Text style={{ color: t.muted, fontSize: 12 }}>{PERIOD_LABEL[b.period]} · {money(b.remainingMinor, b.currency)} left</Text>
+              <Text style={{ color: t.muted, fontSize: 14 }}>{PERIOD_LABEL[b.period]} · {money(b.remainingMinor, b.currency)} left</Text>
             </View>
           ))}
         </>
@@ -194,10 +194,10 @@ export default function Finances() {
       {data?.tx.length ? (
         data.tx.slice(0, 50).map((x) => (
           <View key={x.id} style={{ flexDirection: 'row', paddingVertical: 4, borderBottomWidth: 0.5, borderColor: t.border }}>
-            <Text style={{ color: t.fg, flex: 1, fontSize: 13 }}>
+            <Text style={{ color: t.fg, flex: 1, fontSize: 14 }}>
               {x.description || x.category || x.kind}{x.circleName ? ` · ${x.circleName}` : ''}{x.voided ? ' · void' : ''}
             </Text>
-            <Text style={{ color: x.kind === 'revenue' ? t.ok : t.danger, fontWeight: '600', fontSize: 13 }}>
+            <Text style={{ color: x.kind === 'revenue' ? t.ok : t.danger, fontWeight: '600', fontSize: 14 }}>
               {x.kind === 'revenue' ? '+' : '−'}{money(x.amountMinor, x.currency)}
             </Text>
           </View>
@@ -210,7 +210,7 @@ export default function Finances() {
 function Sum({ label, value, tone }: { label: string; value: string; tone: string }) {
   return (
     <View style={{ minWidth: 86 }}>
-      <Text style={{ color: tone, fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.4 }}>{label}</Text>
+      <Text style={{ color: tone, fontSize: 14, fontWeight: '600' }}>{label}</Text>
       <Text style={{ color: tone, fontSize: 16, fontWeight: '700' }}>{value}</Text>
     </View>
   );

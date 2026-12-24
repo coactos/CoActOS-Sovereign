@@ -1,5 +1,6 @@
 /** The organization landing page, server-rendered so the domain works for anyone. */
 import type { OrgLandingConfig } from './org-landing-service.js';
+import { PUBLIC_STYLE } from '../public-style.js';
 
 const esc = (s: unknown): string => String(s ?? '')
   .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -47,13 +48,8 @@ export function renderOrgLandingPage(cfg: OrgLandingConfig): string {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(title)}</title>
 <meta name="description" content="${esc(cfg.hideDescription ? '' : cfg.description).slice(0, 200)}">
-<style>
- :root { color-scheme: light dark; }
- body { font: 16px/1.55 system-ui, -apple-system, Segoe UI, sans-serif; margin: 0; padding: 4rem 1.25rem;
-        display: flex; justify-content: center; color: #1f2328; background: #fff; }
- @media (prefers-color-scheme: dark) { body { color: #e6edf3; background: #0d1117; } }
- main { max-width: 44rem; width: 100%; }
- h1 { font-size: 2.1rem; margin: 0 0 .4rem; }
+<style>${PUBLIC_STYLE}
+ footer { margin-top: 2.5rem; }
  .hero { display: flex; gap: 1.5rem; align-items: flex-start; }
   .hero-text { flex: 2; min-width: 0; }
   .hero-logo { flex: 1; min-width: 0; }
@@ -63,22 +59,11 @@ export function renderOrgLandingPage(cfg: OrgLandingConfig): string {
   .members { margin: .5rem 0 1.25rem; }
  .join-text { white-space: pre-wrap; margin: 1.5rem 0 .25rem; }
  .join { margin: .25rem 0 1.5rem; display: flex; gap: .75rem; align-items: center; flex-wrap: wrap; }
- .cta { display: inline-block; padding: .65rem 1.15rem; border-radius: .5rem; background: #2563eb; color: #fff;
-        text-decoration: none; font-weight: 600; }
- .hint { font-size: .9rem; opacity: .8; }
  .actions { margin-top: 2rem; display: flex; gap: .75rem; align-items: center; flex-wrap: wrap; }
- .actions .secondary { background: transparent; color: inherit; border: 1px solid #d0d7de; }
- @media (prefers-color-scheme: dark) { .actions .secondary { border-color: #30363d; } }
- footer { margin-top: 2.5rem; font-size: .8rem; opacity: .6; }
  .vtn { margin: .75rem 0 1.25rem; }
   .vtn summary { cursor: pointer; }
   .vtn code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
   .vtn .full { word-break: break-all; }
-  .vtn .hint { font-size: .8rem; opacity: .8; }
-  .vtn .copy { margin-top: .4rem; background: transparent; color: inherit; border: 1px solid #d0d7de;
-               border-radius: .4rem; padding: .3rem .6rem; cursor: pointer; }
-  @media (prefers-color-scheme: dark) { .vtn .copy { border-color: #30363d; } }
-  a { color: #2563eb; }
 </style>
 <script src="/landing.js" defer></script>
 </head>
