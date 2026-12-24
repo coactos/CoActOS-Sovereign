@@ -55,6 +55,8 @@ export {
   VtaLayerError,
   seedFromMnemonic,
   candidateSigningKeys,
+  requireSeedControls,
+  ROOT_SEED_KEY,
   type AgentHost,
   type AppContextBundle,
   type SecretStore,
@@ -66,6 +68,9 @@ export {
   type HeldRelationship,
   type CompleteRelationshipInput,
 } from './identity/vta-layer.js';
+export {
+  BACKUP_VERSION, BackupFileError, checkBackupFile, openBackup, sealBackup, type BackupProblem,
+} from './backup/backup-file.js';
 export { rotationKeyPair, rotationSeed, ROTATION_DERIVATION_SCHEME } from './identity/seed-keys.js';
 export {
   SPACE_RECORDS_VERSION,

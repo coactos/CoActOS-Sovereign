@@ -19,8 +19,7 @@ export function DocumentsSection({ orgs }: { orgs: Array<{ url: string; orgName:
   return (
     <>
       <SectionTitle>Your documents</SectionTitle>
-      <Body muted>Your documents are only on this phone. No organization gets them.</Body>
-      <Body>The app cannot back them up yet. If you lose this phone or remove the app, they may be gone. Your recovery phrase brings back your identity, not your documents.</Body>
+      <Body muted>Your documents are only on this phone and in the backups you make. No organization gets them. Your 24 words alone do not bring them back.</Body>
       <ErrorText error={error} />
       <Button label="New document" onPress={() => router.push('/personal-document/new' as never)} />
       {documents?.length === 0 ? <Body muted>No documents yet.</Body> : null}

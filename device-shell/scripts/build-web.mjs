@@ -7,7 +7,8 @@
  * REST client in a plain browser). `capacitor.config.json`'s `webDir` is `www`, so
  * whatever this writes is what the WebView loads.
  *
- *   npm run build:web
+ *   npm run build:web                (always)
+ *   node scripts/build-web.mjs --if-changed   (what a sync runs: only when the code has changed)
  *
  * The committed `www/` is a minimal fallback dev UI; this overwrites it with the
  * real app (git checkout device-shell/www restores the fallback).
@@ -16,6 +17,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isCurrent, sourceHash, writeStamp } from './web-stamp.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const REPO = path.resolve(ROOT, '..');
@@ -25,6 +27,12 @@ const OUT = path.join(ROOT, 'www');
 if (!fs.existsSync(path.join(MOBILE, 'package.json'))) {
   throw new Error(`no Expo app at ${MOBILE}`);
 }
+
+if (process.argv.includes('--if-changed') && isCurrent(REPO, OUT)) {
+  console.log('[build:web] www/ is from the current code');
+  process.exit(0);
+}
+const sources = sourceHash(REPO);
 
 // The embedded Node agent lives in www/nodejs/ and must survive: expo export
 // clears its --output-dir, so move the agent aside, export, then restore it.
@@ -46,4 +54,5 @@ try {
 
 const index = path.join(OUT, 'index.html');
 if (!fs.existsSync(index)) throw new Error('expo export produced no index.html');
+writeStamp(REPO, OUT, sources);
 console.log('[build:web] done — www/ holds the Expo app + www/nodejs/ (the agent). Rebuild: npm run android:build');

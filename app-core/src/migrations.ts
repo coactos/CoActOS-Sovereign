@@ -8,7 +8,7 @@
  * The SQL is stored inline (not read from disk) because the agent bundles it and
  * the device has no filesystem access to migration files at runtime.
  */
-export const APP_SCHEMA_VERSION = 8;
+export const APP_SCHEMA_VERSION = 9;
 
 export const APP_MIGRATIONS: ReadonlyArray<{ filename: string; sql: string }> = [
   {
@@ -317,6 +317,37 @@ CREATE TABLE document_import (
   document_uuid  TEXT NOT NULL REFERENCES document(uuid) ON DELETE CASCADE,
   imported_at    INTEGER NOT NULL,
   PRIMARY KEY (org, source_id)
+);
+`,
+  },
+  {
+    filename: '0009_backup_and_restore.sql',
+    sql: `
+-- The last backup file the person saved. Times are in milliseconds since 1970. mark
+-- stands for what was in it, to tell whether anything has changed since.
+CREATE TABLE backup_state (
+  id       INTEGER PRIMARY KEY CHECK (id = 1),
+  made_at  INTEGER NOT NULL,
+  mark     TEXT NOT NULL
+);
+
+-- Set when this phone was restored. Until the person has settled what an organization
+-- holds for them (restore_org), nothing of theirs is sent to it. skill_revision is the
+-- one the restored skills had: what an organization has beyond it is newer.
+CREATE TABLE restore_state (
+  id              INTEGER PRIMARY KEY CHECK (id = 1),
+  source          TEXT NOT NULL CHECK (source IN ('words','backup','phone')),
+  restored_at     INTEGER NOT NULL,
+  backup_at       INTEGER,
+  skill_revision  INTEGER NOT NULL,
+  orgs            TEXT              -- json: the organization list, until the app has taken it over
+);
+
+-- had_skills: the organization held a copy of the person's skills when it was settled.
+CREATE TABLE restore_org (
+  org         TEXT PRIMARY KEY,
+  settled_at  INTEGER NOT NULL,
+  had_skills  INTEGER NOT NULL
 );
 `,
   },

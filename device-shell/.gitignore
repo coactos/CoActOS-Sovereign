@@ -6,6 +6,7 @@ ios/
 # Node agent. The agent and our scripts are source; the rest is build output.
 www/index.html
 www/metadata.json
+www/web-build.json
 www/favicon.ico
 www/_expo/
 www/assets/

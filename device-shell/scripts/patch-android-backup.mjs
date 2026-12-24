@@ -1,25 +1,30 @@
-// Patches the generated Android project so Auto Backup keeps the VTA identity
-// data (getFilesDir()/p2pts) but drops the re-copied Node.js runtime. The runtime
+// Patches the generated Android project so Auto Backup keeps the person's data
+// (getFilesDir()/p2pts) but not their keys (backup-exclusions.mjs) and not the re-copied
+// Node.js runtime. A transfer straight to a new phone (Android 12+) keeps the keys. The runtime
 // is hundreds of MB and would blow Android's ~25 MB backup budget, silently
 // dropping the VTA data that actually matters. Run after `cap sync android`.
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { ANDROID } from './backup-exclusions.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const manifestPath = join(root, 'android', 'app', 'src', 'main', 'AndroidManifest.xml');
 const resXml = join(root, 'android', 'app', 'src', 'main', 'res', 'xml');
 
+const exclude = (indent) => [['file', 'capawesome_nodejs/'], ...ANDROID].map(([domain, path]) => `${indent}<exclude domain="${domain}" path="${path}" />`).join('\n');
+
+// Android 11 and older: one set of rules for both kinds of backup, so a transfer needs the 24 words too.
 const BACKUP_RULES = `<?xml version="1.0" encoding="utf-8"?>
 <full-backup-content>
-    <exclude domain="file" path="capawesome_nodejs/" />
+${exclude('    ')}
 </full-backup-content>
 `;
 
 const DATA_EXTRACTION_RULES = `<?xml version="1.0" encoding="utf-8"?>
 <data-extraction-rules>
     <cloud-backup>
-        <exclude domain="file" path="capawesome_nodejs/" />
+${exclude('        ')}
     </cloud-backup>
     <device-transfer>
         <exclude domain="file" path="capawesome_nodejs/" />

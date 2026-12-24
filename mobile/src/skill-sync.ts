@@ -7,6 +7,7 @@
 import { SkillSync } from '@coactos/client-core';
 import { sameOrg, skillsPending } from './org-skills';
 import { skillStore, type SkillOffer } from './personal-space';
+import { onlySendable, waitingForChoice } from './restored-orgs';
 import { IS_WEB, knownOrgs, openOrg } from './session';
 
 const RETRY_MS = 60_000;
@@ -28,7 +29,7 @@ export async function syncSkills(opened?: string): Promise<void> {
   try {
     const [state, orgs] = await Promise.all([skillStore.syncState(), knownOrgs()]);
     const due = orgs.map((o) => o.url).filter((url) => skillsPending(state, url).pending && !(opened && sameOrg(url, opened)));
-    const outcomes = await engine.sync(opened ? [opened, ...due] : due);
+    const outcomes = await engine.sync(await onlySendable(opened ? [opened, ...due] : due));
     if (retry) clearTimeout(retry);
     retry = [...outcomes.values()].includes('pending') ? setTimeout(() => { retry = null; void syncSkills(); }, RETRY_MS) : null;
   } catch (err) {
@@ -38,15 +39,18 @@ export async function syncSkills(opened?: string): Promise<void> {
 
 /**
  * Levels the joined organizations have on record for this person: those recorded in
- * Spaces before skills were the person's own, and, on a phone that was set up again,
- * what the previous one had sent. Organizations that cannot be reached are left out.
+ * Spaces before skills were the person's own, and what another phone of theirs has sent.
+ * Organizations that cannot be reached are left out, and what a restored phone still has
+ * to settle with one is asked about there (restored-orgs.ts), not twice.
  */
 export async function recordedSkills(): Promise<SkillOffer[]> {
   const { revision } = await skillStore.syncState();
-  const found = await Promise.allSettled((await knownOrgs()).map(async ({ url }) => {
+  const orgs = await knownOrgs();
+  const waiting = await waitingForChoice(orgs.map((o) => o.url));
+  const found = await Promise.allSettled(orgs.map(async ({ url }) => {
     const s = await openOrg(url);
     const mine = await s.api.mySkills(await s.token());
-    return [...mine.earlier, ...(mine.revision > revision ? mine.skills : [])]
+    return [...mine.earlier, ...(mine.revision > revision && !waiting.includes(url) ? mine.skills : [])]
       .map(({ name, description, category, mastery }) => ({ org: url, name, description, category, mastery }));
   }));
   return found.flatMap((f) => (f.status === 'fulfilled' ? f.value : []));

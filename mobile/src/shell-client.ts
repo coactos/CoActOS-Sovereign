@@ -27,6 +27,13 @@ const KEY = 'coactos-shell:instances';
 function read(): SavedInstance[] { try { return JSON.parse(localStorage.getItem(KEY) ?? '[]') as SavedInstance[]; } catch { return []; } }
 function write(list: SavedInstance[]): void { localStorage.setItem(KEY, JSON.stringify(list)); }
 
+/** The name the agent's keys are kept under; it is needed to unlock them. */
+const NAME_KEY = 'coactos-shell:identity-name';
+export const identityName = {
+  get: (): string => { try { return localStorage.getItem(NAME_KEY) ?? ''; } catch { return ''; } },
+  set: (name: string): void => { try { localStorage.setItem(NAME_KEY, name); } catch { /* storage unavailable */ } },
+};
+
 /** The organizations this shell has signed into (localStorage). */
 export const instances = {
   list: (): SavedInstance[] => read(),
@@ -77,6 +84,13 @@ export class ShellClient {
       return { kind: 'apply', instance: link.instance, orgName: info.orgName };
     }
     throw new Error(`A coactos://${link.kind} link is not how you set up or join an organization.`);
+  }
+
+  /** Sign in to an organization this identity already belongs to, and remember it. */
+  async signInTo(address: string): Promise<SavedInstance> {
+    const me = await this.client(address).me(await this.accessToken(address));
+    instances.save({ url: address, orgName: me.org.name, role: me.isOrgAdmin ? 'founding_admin' : 'member', vtnDid: me.org.vtnDid ?? null });
+    return instances.list().find((i) => i.url === address)!;
   }
 
   /** Submit an application to join, signing with the agent's identity. */

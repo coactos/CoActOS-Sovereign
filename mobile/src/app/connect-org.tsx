@@ -12,6 +12,8 @@ import { Body, Button, Card, ErrorText, Field } from '../ui';
 import { TabScreen } from '../tabs';
 import { QrScanner } from '../qr-scanner';
 import { shellClient, instances } from '../shell-client';
+import { orgAddress } from '../restore-rules';
+import { waitingForChoice } from '../restored-orgs';
 import { orgParam } from '../session';
 import { profile } from '../profile';
 
@@ -37,13 +39,8 @@ export default function ConnectOrg() {
   const connect = async () => {
     setConnecting(true); setConnectErr(null);
     try {
-      const c = shellClient();
-      let base = url.trim().replace(/\/*$/, '');
-      try { const u = new URL(base); if (u.pathname && u.pathname !== '/') base = u.origin; } catch { /* keep as typed */ }
-      const token = await c.accessToken(base);
-      const me = await c.client(base).me(token);
-      instances.save({ url: base, orgName: me.org.name, role: me.isOrgAdmin ? 'founding_admin' : 'member', vtnDid: me.org.vtnDid ?? null });
-      router.replace(`/org/${orgParam(base)}`);
+      const { url: base } = await shellClient().signInTo(orgAddress(url));
+      router.replace((await waitingForChoice([base])).length ? '/restored' as never : `/org/${orgParam(base)}`);
     } catch (e) { setConnectErr((e as Error).message); }
     finally { setConnecting(false); }
   };

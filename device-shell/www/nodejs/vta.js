@@ -62,8 +62,17 @@ export async function createVtaLayer(home) {
   } catch (e) {
     console.error('[vta] WAL checkpoint failed:', e);
   }
-  const ds = new SqliteDataSource(dbPath);
-  return EmbeddedVtaLayer.open(ds, store);
+  openDb = new SqliteDataSource(dbPath);
+  return EmbeddedVtaLayer.open(openDb, store);
+}
+
+let openDb = null;
+
+/** Let go of the trust database's file, so that a restore can put another in its place. */
+export async function closeVtaLayer() {
+  const db = openDb;
+  openDb = null;
+  if (db) await db.close();
 }
 
 /** One bridge op per `AgentHost` method (mirrors mobile/src/shell-host.ts). */

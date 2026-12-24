@@ -14,11 +14,11 @@
     "build:web": "node scripts/build-web.mjs",
     "bundle:vta": "node scripts/bundle-vta.mjs",
     "android:init": "cap add android && node scripts/patch-icons.mjs",
-    "sync": "npm run bundle:vta && npm run setup && npm run check-bridge && cap sync android && node scripts/patch-android-backup.mjs && node scripts/patch-icons.mjs && node ../scripts/sync-device-version.mjs",
+    "sync": "node scripts/build-web.mjs --if-changed && npm run bundle:vta && npm run setup && npm run check-bridge && cap sync android && node scripts/patch-android-backup.mjs && node scripts/patch-icons.mjs && node ../scripts/sync-device-version.mjs",
     "android:build": "npm run sync && node scripts/gradle.mjs assembleDebug",
     "icons": "node scripts/patch-icons.mjs --assets",
     "ios:init": "npm run setup -- --ios && cap add ios && node scripts/patch-ios-scanner.mjs && node scripts/patch-icons.mjs",
-    "ios:sync": "npm run bundle:vta && npm run setup -- --ios && cap sync ios && node scripts/patch-ios-scanner.mjs && node scripts/patch-icons.mjs && node ../scripts/sync-device-version.mjs",
+    "ios:sync": "node scripts/build-web.mjs --if-changed && npm run bundle:vta && npm run setup -- --ios && cap sync ios && node scripts/patch-ios-scanner.mjs && node scripts/patch-icons.mjs && node ../scripts/sync-device-version.mjs",
     "ios:build": "npm run ios:sync && xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath ios/App/build ARCHS=arm64 build",
     "android:gradle": "node scripts/gradle.mjs"
   },
@@ -31,8 +31,10 @@
     "@capacitor/android": "^8.5.3",
     "@capacitor/camera": "^8.2.8",
     "@capacitor/core": "^8.5.3",
+    "@capacitor/filesystem": "^8.1.7",
     "@capacitor/ios": "^8.5.3",
     "@capacitor/push-notifications": "^8.1.3",
+    "@capacitor/share": "^8.0.4",
     "@capawesome/capacitor-nodejs": "^0.3.1"
   }
 }

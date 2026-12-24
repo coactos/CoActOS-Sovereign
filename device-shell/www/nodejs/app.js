@@ -11,6 +11,7 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 let storePromise = null;
+let openDb = null;
 
 /** The app context whose key signs (CoActOS is one context on the person's VTA). */
 const APP_CONTEXT_ID = 'coactos';
@@ -20,10 +21,19 @@ export function openAppDb(home) {
   storePromise ??= (async () => {
     const { AppStore, SqliteDataSource } = await import('./vta.bundle.mjs');
     mkdirSync(join(home, 'trust-apps', 'coactos'), { recursive: true });
-    const db = new SqliteDataSource(join(home, 'trust-apps', 'coactos', 'coactos.db'));
-    return AppStore.open(db);
+    openDb = new SqliteDataSource(join(home, 'trust-apps', 'coactos', 'coactos.db'));
+    return AppStore.open(openDb);
   })();
   return storePromise;
+}
+
+/** Let go of the app database's file, so that a restore can put another in its place. */
+export async function closeAppDb() {
+  await storePromise?.catch(() => { /* it never opened */ });
+  storePromise = null;
+  const db = openDb;
+  openDb = null;
+  if (db) await db.close();
 }
 
 /** One bridge op per `AppStore` method. */
@@ -62,6 +72,11 @@ export function registerAppOps(channel, run, send, getStore, getLayer) {
   aon('app.skill.recordSync', (s, p) => s.recordSkillSync(String(p.org ?? ''), p.outcome));
   aon('app.skill.suggest', (s, p) => s.suggestSkills(p.offers));
   aon('app.skill.decide', (s, p) => s.decideSkillOffers(p.offers, p.take));
+
+  // After a restore: what still has to be settled with each organization.
+  aon('app.restore.state', (s) => s.restoreState());
+  aon('app.restore.orgsTaken', (s) => s.restoredOrgsTaken());
+  aon('app.restore.settle', (s, p) => s.settleRestoredOrg(String(p.org ?? ''), p.held, p.choice));
 
   // The person's own documents, and copying in the ones a server still holds.
   aon('app.document.list', (s) => s.listDocuments());

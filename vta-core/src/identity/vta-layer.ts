@@ -42,6 +42,7 @@ import {
   artifactDigest, buildSignatureCredential, credentialDigest, verifySignatureCredential,
   type SignatureClaim, type SignatureIntent, type VerifiedSignature,
 } from '../credentials/signature-credential.js';
+import { sealBackup } from '../backup/backup-file.js';
 import { listSignatureCredentials, recordSignatureCredential } from '../credentials/signature-store.js';
 import {
   buildPeerVrc, signHandshake, verifyHandshake, verifyPeerVrc,
@@ -195,7 +196,8 @@ export interface SelfAttestationRequest {
   taskContext?: string;
 }
 
-const ROOT_SEED_KEY = 'vta.rootSeed';
+/** Where the secret store keeps the root seed. */
+export const ROOT_SEED_KEY = 'vta.rootSeed';
 const DELEGATION_DAYS = 365;
 const RENEW_WITHIN_DAYS = 30;
 
@@ -215,6 +217,18 @@ export async function seedFromMnemonic(mnemonic: string): Promise<Uint8Array> {
 export async function candidateSigningKeys(mnemonic: string, count = 8): Promise<Uint8Array[]> {
   const seed = await seedFromMnemonic(mnemonic);
   return Array.from({ length: count }, (_, i) => rotationKeyPair(seed, i).publicKey);
+}
+
+/** Fails unless the log resolves to `did` and the seed holds the identity's current key. */
+export function requireSeedControls(rootSeed: Uint8Array, did: string, log: RotationLogEntry[]): void {
+  const latest = log.at(-1);
+  if (!latest) throw new VtaLayerError('This identity has no history to check.');
+  const document = new ScidVhMethod({
+    store: { getLog: () => log, getLatestEntry: () => latest } as never,
+  }).resolve(did);
+  if (!ed25519PublicKeysEqual(rotationKeyPair(rootSeed, latest.version).publicKey, extractEd25519PublicKey(document))) {
+    throw new VtaLayerError('This recovery phrase does not control that identity.');
+  }
 }
 
 export class EmbeddedVtaLayer implements AgentHost {
@@ -247,6 +261,14 @@ export class EmbeddedVtaLayer implements AgentHost {
     return fromB64(s);
   }
 
+  /**
+   * There is an identity here but not its key: the phone's own backup brought the rest
+   * back, and never holds the key. The 24 words are the only way to it.
+   */
+  async needsWords(): Promise<boolean> {
+    return Boolean(await this.#self()) && !await this.#secrets.get(ROOT_SEED_KEY);
+  }
+
   async getVta(): Promise<VtaSummary | null> {
     const self = await this.#self();
     if (!self) return null;
@@ -276,21 +298,18 @@ export class EmbeddedVtaLayer implements AgentHost {
   async restoreFromSeedPhrase(mnemonic: string, did: string, log: RotationLogEntry[], name: string): Promise<VtaSummary> {
     if (await this.#self()) throw new VtaLayerError('This device already has a VTA.');
     const rootSeed = await seedFromMnemonic(mnemonic);
-    const document = new ScidVhMethod({
-      store: { getLog: () => log, getLatestEntry: () => log.at(-1) } as never,
-    }).resolve(did);
-    const current = extractEd25519PublicKey(document);
-    const latestVersion = log.at(-1)!.version;
-    const index = rotationKeyPair(rootSeed, latestVersion).publicKey;
-    if (!ed25519PublicKeysEqual(index, current)) {
-      throw new VtaLayerError('This recovery phrase does not control that identity.');
-    }
+    requireSeedControls(rootSeed, did, log);
     await this.#persist(rootSeed, name.trim() || 'Me', did, log);
     return (await this.getVta())!;
   }
 
   async exportSeedPhrase(): Promise<string> {
     return exportSeedPhrase(rotationKeyPair(await this.#rootSeed(), 0)).mnemonic;
+  }
+
+  /** Encrypt a backup that only this identity's 24 words open. */
+  async sealBackup(content: Uint8Array): Promise<Uint8Array> {
+    return sealBackup(await this.#rootSeed(), content);
   }
 
   async #persist(rootSeed: Uint8Array, name: string, did: string, log: RotationLogEntry[]): Promise<void> {

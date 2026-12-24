@@ -4,7 +4,7 @@ import { Pressable, Text, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import * as Clipboard from 'expo-clipboard';
 import { Body, Button, Card, Checkbox, ErrorText, Field, SectionTitle, shortDid, useTheme } from '../ui';
-import { InfoIcon, LinkIcon, LockIcon, ScanIcon } from '../icons';
+import { DocumentIcon, InfoIcon, LinkIcon, LockIcon, ScanIcon } from '../icons';
 import { TabScreen } from '../tabs';
 import { profile, type ProfileClaim, type ProfileRow } from '../profile';
 import { EarlierProfiles, SharedProfileView } from '../profile-choice';
@@ -209,6 +209,7 @@ export default function Profile() {
         </Card>
       ) : null}
       <Button label="Show my recovery phrase" kind="secondary" icon={<LockIcon color={t.accent} size={18} />} onPress={() => router.push('/phrase')} />
+      <Button label="Back up this phone" kind="secondary" icon={<DocumentIcon color={t.accent} size={18} />} onPress={() => router.push('/personal?back=1' as never)} />
       <Button label="Connect to an organization" kind="secondary" icon={<LinkIcon color={t.accent} size={18} />} onPress={() => router.push('/connect-org')} />
       <Button label="Scan a code" kind="secondary" icon={<ScanIcon color={t.accent} size={18} />} onPress={() => router.push('/add')} />
       <Button label="Diagnostics" kind="link" icon={<InfoIcon color={t.muted} size={16} />} onPress={() => router.push('/diagnostics')} />

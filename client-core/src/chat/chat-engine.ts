@@ -141,8 +141,20 @@ export class ChatEngine {
 
   readonly #seen = new Set<string>();
 
-  /** Fetch and open sender keys delivered to this device since last time. */
+  /**
+   * Fetch and open sender keys delivered to this device since last time. The server gives
+   * them in parts; a phone that was just restored starts from the first one.
+   */
   async syncKeys(): Promise<number> {
+    let opened = 0;
+    for (;;) {
+      const part = await this.#syncKeysOnce();
+      opened += part.opened;
+      if (!part.more) return opened;
+    }
+  }
+
+  async #syncKeysOnce(): Promise<{ opened: number; more: boolean }> {
     const cursor = Number(await this.#store.get('keys:cursor') ?? 0);
     const { envelopes, cursor: next } = await this.#api.chatKeyEnvelopes(await this.#token(), cursor);
     let opened = 0;
@@ -164,7 +176,7 @@ export class ChatEngine {
       }
     }
     await this.#store.set('keys:cursor', String(next));
-    return opened;
+    return { opened, more: envelopes.length > 0 && next > cursor };
   }
 
   // ── helpers ─────────────────────────────────────────────────────────────

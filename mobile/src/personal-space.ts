@@ -105,6 +105,18 @@ export const profileChoice = {
   syncState: () => request<ProfileSyncState[]>('app.profile.syncState', {}),
 };
 
+/** Set once this phone was restored. `settled` lists the organizations that may be sent things again. */
+export interface RestoreState {
+  source: 'words' | 'backup' | 'phone'; restoredAt: number; backupAt: number | null; skillRevision: number;
+  orgs: unknown[] | null; settled: string[];
+}
+export const restoredData = {
+  state: () => request<RestoreState | null>('app.restore.state', {}),
+  orgsTaken: () => request<void>('app.restore.orgsTaken', {}),
+  settle: (org: string, held: { skillRevision: number; skills: SkillInput[]; profileRevision: number }, choice: 'same' | 'theirs' | 'mine') =>
+    request<void>('app.restore.settle', { org, held, choice }),
+};
+
 export interface OwnDocumentSummary {
   uuid: string; title: string; description: string; docType: DocumentType; tags: string[];
   version: number; createdAt: number; updatedAt: number;

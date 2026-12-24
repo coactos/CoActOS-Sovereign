@@ -13,10 +13,11 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 
 const read = (rel) => readFileSync(new URL(`../${rel}`, import.meta.url), 'utf8');
-const writeIfExists = (rel, content) => {
+/** The platform projects are generated, so either one may be missing (CI makes only Android). */
+const updateIfExists = (rel, change) => {
   const p = new URL(`../${rel}`, import.meta.url);
   if (!existsSync(p)) return false;
-  writeFileSync(p, content);
+  writeFileSync(p, change(read(rel)));
   return true;
 };
 
@@ -37,7 +38,7 @@ const wrote = [];
 
 // Android (applicationId org.coactos.sovereign; versionName/versionCode follow VERSION).
 const gradleRel = 'device-shell/android/app/build.gradle';
-if (writeIfExists(gradleRel, read(gradleRel)
+if (updateIfExists(gradleRel, (s) => s
   .replace(/\bversionCode\s+\d+/, `versionCode ${versionCode}`)
   .replace(/versionName\s+"[^"]*"/, `versionName "${version}"`))) {
   wrote.push('android');
@@ -45,7 +46,7 @@ if (writeIfExists(gradleRel, read(gradleRel)
 
 // iOS (CFBundleShortVersionString = MARKETING_VERSION; CFBundleVersion = CURRENT_PROJECT_VERSION).
 const pbxRel = 'device-shell/ios/App/App.xcodeproj/project.pbxproj';
-if (writeIfExists(pbxRel, read(pbxRel)
+if (updateIfExists(pbxRel, (s) => s
   .replace(/CURRENT_PROJECT_VERSION = \d+;/g, `CURRENT_PROJECT_VERSION = ${versionCode};`)
   .replace(/MARKETING_VERSION = [^;]+;/g, `MARKETING_VERSION = ${version};`))) {
   wrote.push('ios');

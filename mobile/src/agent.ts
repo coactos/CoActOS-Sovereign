@@ -51,9 +51,14 @@ export function request<T = unknown>(op: string, payload: Record<string, unknown
   });
 }
 
-/** Create (or unlock) the device agent's identity. Returns its DID + name. */
+/** Unlock this phone's identity. Fails when there is none: see `createIdentity`, or restore one (backup.ts). */
 export function openAgent(name: string, passphrase: string): Promise<{ did: string | null; name: string | null }> {
   return request<{ did: string | null; name: string | null }>('open', { name, passphrase });
+}
+
+/** Make a new identity on a phone that has none. */
+export function createIdentity(name: string, passphrase: string): Promise<{ did: string | null; name: string | null }> {
+  return request<{ did: string | null; name: string | null }>('open', { name, passphrase, create: true });
 }
 
 /** The active identity, when the agent is opened. */

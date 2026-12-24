@@ -12,6 +12,7 @@ import { IS_WEB, knownOrgs, orgParam, WEB_INSTANCE } from '../session';
 import { PERSONAL_PLACE } from '../place';
 import { TabScreen } from '../tabs';
 import { currentOrg } from '../shell-client';
+import { BackupSection } from '../backup-section';
 import { DocumentsSection } from '../documents-section';
 import { ProfileChoice } from '../profile-choice';
 import { SkillsSection } from '../skills-section';
@@ -127,6 +128,8 @@ export default function Personal() {
     <>
       <Body muted>Your own space, separate from every organization. Your documents and assets stay on this phone. Your skills and profiles are kept here too; each organization you join gets the skills you do not hide from it and the one profile you choose.</Body>
       {summary ? <Body muted>{summary.assets} asset{summary.assets === 1 ? '' : 's'} · {summary.shared} shared</Body> : null}
+
+      <BackupSection />
 
       <DocumentsSection orgs={orgs} />
 

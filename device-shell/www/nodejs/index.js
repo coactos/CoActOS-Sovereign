@@ -9,8 +9,9 @@ import { createRequire } from 'node:module';
 // (resolved through its runtime, not from node_modules).
 const require = createRequire(import.meta.url);
 const { channel, app } = require('bridge');
-import { createVtaLayer, registerVtaOps } from './vta.js';
-import { openAppDb, registerAppOps } from './app.js';
+import { closeVtaLayer, createVtaLayer, registerVtaOps } from './vta.js';
+import { closeAppDb, openAppDb, registerAppOps } from './app.js';
+import { registerBackupOps } from './backup.js';
 
 // CRITICAL: set P2PTS_HOME to a writable path BEFORE importing the stack. The
 // app-api has a module-level side effect (AgentRegistry -> ensureP2ptsHome mkdir)
@@ -30,11 +31,13 @@ let stack = null;
 let handle = null;
 let started = false;
 
+const nodeHost = async () => (await import('@p2p-trust-stack/app-api')).createNodeHost({ home: process.env.P2PTS_HOME });
+
 /** Create (or unlock) the device agent and start it. Idempotent. */
-async function open(passphrase, name = AGENT_NAME) {
+async function openStack(passphrase, name) {
   if (stack) return stack;
-  const { createAgentStack, createNodeHost } = await import('@p2p-trust-stack/app-api');
-  const host = createNodeHost({ home: process.env.P2PTS_HOME });
+  const { createAgentStack } = await import('@p2p-trust-stack/app-api');
+  const host = await nodeHost();
   // Adopt the agent handle so the shell can also read the VTA's rotation log
   // (needed to present the identity for instance setup/join, §1/§2).
   handle = host.agentExists(name)
@@ -42,11 +45,28 @@ async function open(passphrase, name = AGENT_NAME) {
     : await host.createAgent({ name, passphrase });
   stack = await createAgentStack({ host, adopt: handle });
   if (!started) { await stack.start(); started = true; }
-  // The CoActOS identity lives in the app-trust layer — the *same* layer the phone
-  // app runs — so the app can sign in to orgs and sign ceremonies exactly as on a
-  // phone. Create it on first open.
+  return stack;
+}
+
+async function closeStack() {
+  const [s, h] = [stack, handle];
+  stack = null; handle = null; started = false;
+  if (s) await s.stop();
+  else if (h) await h.stop();
+}
+
+/**
+ * Open this phone's identity. The CoActOS identity lives in the app-trust layer, the
+ * same layer the phone app runs. A new one is made only when the person asked for that
+ * (`create`): someone who already has an identity must be able to restore it instead.
+ */
+async function open(passphrase, name = AGENT_NAME, create = false) {
   const layer = await getVtaLayer();
-  if (!(await layer.getVta())) await layer.createVta(String(name || AGENT_NAME));
+  const known = await layer.getVta();
+  if (!known && !create) throw new Error('There is no identity on this phone yet.');
+  if (await layer.needsWords()) throw new Error('This phone needs your 24 words before it can be unlocked.');
+  await openStack(passphrase, name);
+  if (!known) await layer.createVta(String(name || AGENT_NAME));
   return stack;
 }
 
@@ -55,9 +75,10 @@ const run = (step, fn) => { void fn().catch((e) => fail(step, e)); };
 // ---------------------------------------------------------------------------
 // Operations (one event each; the WebView replies on `message`/`ready`).
 // ---------------------------------------------------------------------------
-channel.on('open', ({ id, name, passphrase } = {}) => run('open', async () => {
+channel.on('open', ({ id, name, passphrase, create } = {}) => run('open', async () => {
   try {
-    await open(String(passphrase ?? ''), String(name ?? ''));
+    await backup.ready();
+    await open(String(passphrase ?? ''), String(name ?? ''), create === true);
     const me = await (await getVtaLayer()).getVta();
     send('open', { id, ok: true, result: { did: me?.did ?? null, name: me?.name ?? null } });
   } catch (e) {
@@ -266,15 +287,30 @@ on('delegationsRevoke', (s, p) => s.delegations.revoke(String(p.uuid ?? '')));
 // The same layer the phone app runs (`vta-core`'s EmbeddedVtaLayer), inside the
 // agent. The WebView drives it as an `AgentHost` over the bridge (mobile/src/
 // shell-host.ts), so the app behaves identically to an Android device.
+// A restore that was cut short is undone before anything is opened.
+const backup = registerBackupOps(channel, run, send, {
+  home: process.env.P2PTS_HOME,
+  stack: {
+    exists: async (name) => (await nodeHost()).agentExists(name),
+    open: async (name, passphrase) => (await openStack(passphrase, name)).profiles,
+    close: closeStack,
+    remove: async (name) => (await nodeHost()).deleteAgent(name),
+  },
+  profiles: () => { if (!stack) throw new Error('Unlock the app first.'); return stack.profiles; },
+  layer: () => openLayer(),
+  store: () => openAppDb(process.env.P2PTS_HOME),
+  closeStores: async () => { await vtaLayer?.catch(() => {}); vtaLayer = null; await closeVtaLayer(); await closeAppDb(); },
+});
 let vtaLayer = null;
-const getVtaLayer = async () => (vtaLayer ??= await createVtaLayer(process.env.P2PTS_HOME));
+const openLayer = () => (vtaLayer ??= createVtaLayer(process.env.P2PTS_HOME));
+const getVtaLayer = async () => { await backup.ready(); return openLayer(); };
 registerVtaOps(channel, run, send, getVtaLayer);
 
 // ── CoActOS app data layer (P3a) ────────────────────────────────────────────
 // The device's PersonalSpace (and, later, its group-Space replicas) live in a
 // SQLite app DB, separate from the stack trust DB (`@coactos/app-core`), and
 // reference the stack by UUID/DID only. See docs/plan.md §6.
-const getAppStore = () => openAppDb(process.env.P2PTS_HOME);
+const getAppStore = async () => { await backup.ready(); return openAppDb(process.env.P2PTS_HOME); };
 // The attesting op needs the VTA layer too (a self-issued VSC is signed there).
 registerAppOps(channel, run, send, getAppStore, getVtaLayer);
 

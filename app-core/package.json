@@ -13,6 +13,7 @@
     "test": "node --experimental-strip-types --no-warnings --loader ../test-loader.mjs --test test/*.test.ts"
   },
   "dependencies": {
+    "@coactos/vta-core": "*",
     "@p2p-trust-stack/core": "0.2.0"
   }
 }

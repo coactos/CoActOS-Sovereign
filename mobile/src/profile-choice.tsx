@@ -6,7 +6,8 @@ import { isShared, profileFor, sharedProfile, type EarlierProfile, type SharedPr
 import { sameOrg } from './org-skills';
 import { profileChoice, type ProfileSyncState } from './personal-space';
 import { profile, type ProfileClaim, type ProfileRow } from './profile';
-import { orgProfileOf, syncProfiles } from './profile-sync';
+import { orgProfileOf } from './org-profile';
+import { syncProfiles } from './profile-sync';
 import { Body, Button, Card, ErrorText, Segmented, useTheme } from './ui';
 
 /** A profile as an organization's members see it. */

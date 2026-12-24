@@ -28,6 +28,10 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      # The web UI (Expo) and the agent bundler belong to the main workspace.
+      - name: Install workspace deps
+        run: npm ci
+
       - name: Install device-shell deps
         working-directory: device-shell
         run: npm ci

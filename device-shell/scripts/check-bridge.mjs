@@ -24,11 +24,13 @@ const SENDERS = [
   { label: 'profile', file: path.join(REPO, 'mobile', 'src', 'profile.ts') },
   { label: 'connections', file: path.join(REPO, 'mobile', 'src', 'connections.ts') },
   { label: 'spaces', file: path.join(REPO, 'mobile', 'src', 'spaces.ts') },
+  { label: 'backup', file: path.join(REPO, 'mobile', 'src', 'backup.ts') },
 ];
 const HANDLERS = [
   { label: 'agent-node', file: path.join(ROOT, 'www', 'nodejs', 'index.js') },
   { label: 'vta-layer', file: path.join(ROOT, 'www', 'nodejs', 'vta.js') },
   { label: 'app-layer', file: path.join(ROOT, 'www', 'nodejs', 'app.js') },
+  { label: 'backup', file: path.join(ROOT, 'www', 'nodejs', 'backup.js') },
 ];
 
 const read = (f) => (fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : '');
@@ -39,9 +41,9 @@ const sentBy = {};
 for (const { label, file } of SENDERS) {
   sentBy[label] = uniq([...read(file).matchAll(/request(?:<[^>]*>)?\(\s*'([^']+)'/g)].map((m) => m[1]));
 }
-// Node registers ops via `channel.on('op')`, the local `on('op')` helper, or vta.js's `von('op')`.
+// Node registers ops via `channel.on('op')`, the local `on('op')` helper, vta.js's `von('op')` or backup.js's `bon('op')`.
 const handled = uniq(HANDLERS.flatMap(({ file }) =>
-  [...read(file).matchAll(/(?:\bvon|(?:channel\.)?on)\(\s*'([^']+)'/g)].map((m) => m[1])));
+  [...read(file).matchAll(/(?:\b[vb]on|(?:channel\.)?on)\(\s*'([^']+)'/g)].map((m) => m[1])));
 
 const sent = uniq(Object.values(sentBy).flat());
 

@@ -207,6 +207,23 @@ export interface SkillSuggestion {
   current: SkillLevel | null;
 }
 
+/** How this phone came by what is on it, and which organizations the person has settled since. */
+export interface RestoreState {
+  /** `phone`: the phone's own automatic backup, which leaves out keys and profiles. */
+  source: 'words' | 'backup' | 'phone'; restoredAt: number;
+  /** When the backup was made; null when only the words were used. */
+  backupAt: number | null;
+  /** The revision the restored skills had; 0 when none were restored. */
+  skillRevision: number;
+  /** The organization list from the backup, until the app has taken it over. */
+  orgs: unknown[] | null;
+  settled: string[];
+}
+/** What an organization holds for the person. */
+export interface HeldByOrg { skillRevision: number; skills: NewSkill[]; profileRevision: number }
+/** `same`: nothing to choose. `theirs`: take over what the organization has. `mine`: this phone's replaces it. */
+export type RestoreChoice = 'same' | 'theirs' | 'mine';
+
 const rank = (l: SkillLevel) => SKILL_LEVELS.indexOf(l);
 /** The same rule as client-core's `skillKey`. */
 const skillKey = (name: string) => name.normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase();
@@ -815,6 +832,117 @@ export class AppStore {
     const r = await db.get<{ revision: number }>('SELECT revision FROM skill_state WHERE id = 1');
     if (!r) throw new Error('The skills on this device could not be read.');
     return r.revision;
+  }
+
+  // ── Backup and restore ────────────────────────────────────────────────────
+
+  async backupState(): Promise<{ madeAt: number; mark: string } | null> {
+    const r = await this.#tx((tx) => tx.get<{ made_at: number; mark: string }>('SELECT * FROM backup_state WHERE id = 1'));
+    return r ? { madeAt: r.made_at, mark: r.mark } : null;
+  }
+
+  async recordBackup(madeAt: number, mark: string): Promise<void> {
+    if (!Number.isSafeInteger(madeAt) || !mark) throw new Error('This backup could not be recorded.');
+    await this.#tx((tx) => tx.run('INSERT INTO backup_state (id, made_at, mark) VALUES (1, ?, ?) ON CONFLICT (id) DO UPDATE SET made_at = excluded.made_at, mark = excluded.mark', madeAt, mark));
+  }
+
+  /** Changes whenever something of the person's own does; not when an organization is merely sent a copy. */
+  async contentMark(): Promise<unknown[]> {
+    return this.#tx(async (tx) => [
+      await tx.all('SELECT uuid, version, updated_at FROM document ORDER BY uuid'),
+      await tx.all('SELECT uuid, name, description, category, mastery FROM skill ORDER BY uuid'),
+      await tx.all('SELECT skill_uuid, org FROM skill_hidden ORDER BY skill_uuid, org'),
+      await tx.all('SELECT uuid, version, status, attestation_uuid FROM asset ORDER BY uuid'),
+      await tx.all('SELECT uuid, revoked_at FROM asset_permission ORDER BY uuid'),
+      await tx.all('SELECT org, profile_uuid FROM profile_choice ORDER BY org'),
+    ]);
+  }
+
+  /** Every organization this phone has sent something to. */
+  async sentTo(): Promise<string[]> {
+    return (await this.#db.all<{ org: string }>('SELECT org FROM skill_sync UNION SELECT org FROM profile_sync ORDER BY org')).map((r) => r.org);
+  }
+
+  async restoreState(): Promise<RestoreState | null> {
+    return this.#tx(async (tx) => {
+      const r = await tx.get<{ source: RestoreState['source']; restored_at: number; backup_at: number | null; skill_revision: number; orgs: string | null }>('SELECT * FROM restore_state WHERE id = 1');
+      if (!r) return null;
+      const settled = await tx.all<{ org: string }>('SELECT org FROM restore_org ORDER BY org');
+      return { source: r.source, restoredAt: r.restored_at, backupAt: r.backup_at, skillRevision: r.skill_revision, orgs: r.orgs ? JSON.parse(r.orgs) as unknown[] : null, settled: settled.map((o) => o.org) };
+    });
+  }
+
+  /** This phone's data was just restored: hold everything back until each organization is settled. */
+  async markRestored(from: { source: 'words' } | { source: 'phone'; orgs: unknown[] } | { source: 'backup'; backupAt: number; orgs: unknown[]; profiles: Record<string, string> }): Promise<void> {
+    await this.#tx(async (tx) => {
+      const backup = from.source === 'words' ? null : from.source === 'phone' ? { ...from, backupAt: null, profiles: {} as Record<string, string> } : from;
+      await tx.run('DELETE FROM restore_org');
+      await tx.run('DELETE FROM restore_state');
+      await tx.run('INSERT INTO restore_state (id, source, restored_at, backup_at, skill_revision, orgs) VALUES (1, ?, ?, ?, ?, ?)',
+        from.source, Date.now(), backup?.backupAt ?? null, await this.#skillRevision(tx), backup ? JSON.stringify(backup.orgs) : null);
+      if (!backup) return;
+      // The profiles were made again, so they have new ids.
+      for (const c of await tx.all<{ org: string; profile_uuid: string }>('SELECT * FROM profile_choice')) {
+        const now = backup.profiles[c.profile_uuid];
+        if (now) await tx.run('UPDATE profile_choice SET profile_uuid = ? WHERE org = ?', now, c.org);
+        else await tx.run('DELETE FROM profile_choice WHERE org = ?', c.org);
+      }
+      await tx.run('UPDATE skill_sync SET error = NULL');
+      await tx.run('UPDATE profile_sync SET error = NULL');
+    });
+  }
+
+  async restoredOrgsTaken(): Promise<void> {
+    await this.#tx((tx) => tx.run('UPDATE restore_state SET orgs = NULL'));
+  }
+
+  /**
+   * The person has settled what happens with what an organization holds for them. After
+   * this it is sent changes again. Taking over its skills shows nobody more than before:
+   * a skill it does not have stays hidden from it, and one that only it has stays hidden
+   * from the organizations settled earlier.
+   */
+  async settleRestoredOrg(org: string, held: HeldByOrg, choice: RestoreChoice): Promise<void> {
+    const key = orgKey(org);
+    if (!['same', 'theirs', 'mine'].includes(choice) || !Array.isArray(held?.skills) || ![held.skillRevision, held.profileRevision].every(Number.isSafeInteger)) {
+      throw new Error('What this organization has could not be read.');
+    }
+    const theirs = held.skills.map(skillFields);
+    await this.#tx(async (tx) => {
+      const state = await tx.get<{ source: string }>('SELECT source FROM restore_state WHERE id = 1');
+      if (!state) throw new Error('This phone was not restored.');
+      if (choice === 'theirs' && held.skillRevision > 0) {
+        const others = (await tx.all<{ org: string }>('SELECT org FROM restore_org WHERE had_skills = 1 AND org != ?', key)).map((o) => o.org);
+        const own = new Map((await tx.all<SkillRow>('SELECT * FROM skill')).map((r) => [r.name_key, r]));
+        for (const s of theirs) {
+          const mine = own.get(skillKey(s.name));
+          if (!mine) {
+            const uuid = await this.#insertSkill(tx, s);
+            for (const o of others) await tx.run('INSERT OR IGNORE INTO skill_hidden (skill_uuid, org) VALUES (?, ?)', uuid, o);
+            continue;
+          }
+          // Newer than the backup: theirs counts. Between organizations: the highest level does.
+          const next = state.source === 'backup' ? s : {
+            name: mine.name, description: mine.description || s.description, category: mine.category || s.category,
+            mastery: rank(s.mastery) > rank(mine.mastery) ? s.mastery : mine.mastery,
+          };
+          await tx.run('UPDATE skill SET name = ?, description = ?, category = ?, mastery = ?, updated_at = ? WHERE uuid = ?', next.name, next.description, next.category, next.mastery, now(), mine.uuid);
+          await tx.run('DELETE FROM skill_hidden WHERE skill_uuid = ? AND org = ?', mine.uuid, key);
+        }
+        const has = new Set(theirs.map((s) => skillKey(s.name)));
+        for (const [k, r] of own) if (!has.has(k)) await tx.run('INSERT OR IGNORE INTO skill_hidden (skill_uuid, org) VALUES (?, ?)', r.uuid, key);
+      }
+      // Anything sent from now on must count as newer than what is there.
+      if (choice === 'same') await tx.run('UPDATE skill_state SET revision = max(revision, ?) WHERE id = 1', held.skillRevision);
+      else await tx.run('UPDATE skill_state SET revision = max(revision + 1, ?, ?) WHERE id = 1', held.skillRevision + 1, Date.now());
+      if (held.profileRevision > 0) {
+        await tx.run(
+          `INSERT INTO profile_sync (org, content, revision) VALUES (?, '', ?)
+           ON CONFLICT (org) DO UPDATE SET content = '', revision = max(revision, excluded.revision)`, key, held.profileRevision,
+        );
+      }
+      await tx.run('INSERT OR REPLACE INTO restore_org (org, settled_at, had_skills) VALUES (?, ?, ?)', key, Date.now(), held.skillRevision > 0 ? 1 : 0);
+    });
   }
 
   // ── Join requests (petitions) — the Space's rules decide; this is a mirror ──

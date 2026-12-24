@@ -40,8 +40,8 @@ export function RecoveryPhraseScreen({ mnemonic, onDone, confirm = true }: { mne
   return (
     <Screen title="Your recovery phrase">
       <Body>
-        These 24 words are the only way to recover your identity if you lose this phone. Write them down on paper and keep
-        them somewhere safe. Anyone with these words can act as you. Never share them, and never type them into a website.
+        You need these 24 words to bring your identity back if you lose this phone, and to open a backup file. Write them
+        down on paper and keep them somewhere safe. Anyone with these words can act as you. Never share them. Type them only into the CoActOS app, never into a website.
       </Body>
       <Card>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>

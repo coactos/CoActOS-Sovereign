@@ -3,24 +3,18 @@
  * Runs when an organization is opened and after every change; one that could not be
  * reached is tried again every minute while the app is open.
  */
-import { ProfileSync, profileFor, sharedProfile, type MyOrgProfile } from '@coactos/client-core';
+import { ProfileSync, profileFor, sharedProfile } from '@coactos/client-core';
+import { orgProfileOf } from './org-profile';
 import { sameOrg } from './org-skills';
 import { profileChoice } from './personal-space';
 import { profile } from './profile';
+import { onlySendable } from './restored-orgs';
 import { IS_WEB, knownOrgs, openOrg } from './session';
 
 const RETRY_MS = 60_000;
 
 /** Organizations to send to even if they confirmed the latest: the one just opened may have lost its copy. */
 const always = new Set<string>();
-
-export async function orgProfileOf(org: string): Promise<MyOrgProfile> {
-  const s = await openOrg(org);
-  try { return await s.api.myProfile(await s.token()); } catch (e) {
-    if ((e as { status?: number }).status === 404) throw new Error('This organization’s server needs an update before it can take your profile.');
-    throw e;
-  }
-}
 
 const engine = new ProfileSync({
   snapshot: async (org) => {
@@ -49,7 +43,7 @@ export async function syncProfiles(opened?: string): Promise<void> {
   try {
     const orgs = (await knownOrgs()).map((o) => o.url).filter((url) => !(opened && sameOrg(url, opened)));
     if (opened) always.add(opened);
-    const outcomes = await engine.sync(opened ? [opened, ...orgs] : orgs);
+    const outcomes = await engine.sync(await onlySendable(opened ? [opened, ...orgs] : orgs));
     if (retry) clearTimeout(retry);
     retry = [...outcomes.values()].includes('pending') ? setTimeout(() => { retry = null; void syncProfiles(); }, RETRY_MS) : null;
   } catch (err) {
