@@ -7,12 +7,12 @@ import { IS_WEB, orgParam } from './session';
 import { SectionTitle, Tiles } from './ui';
 import {
   AgreementsIcon, BoardIcon, ChatIcon, CheckIcon, DecisionsIcon, FinancesIcon, InfoIcon, LinkIcon, LockIcon, MeetingsIcon,
-  MembersIcon, MetricsIcon, PlusIcon, ProfileIcon, PurposeIcon, RolesIcon, RulesIcon, SkillsIcon, SparkIcon, TensionsIcon, VotesIcon,
+  MembersIcon, MetricsIcon, PaymentsIcon, PlusIcon, ProfileIcon, PurposeIcon, RolesIcon, RulesIcon, SkillsIcon, SparkIcon, TensionsIcon, VotesIcon,
 } from './icons';
 
 const ICONS: Record<OrgFunctionKey, (props: { color: string; size?: number }) => ReactNode> = {
   members: MembersIcon, profile: ProfileIcon, skills: SkillsIcon, chats: ChatIcon, meetings: MeetingsIcon,
-  membership: CheckIcon, devices: LinkIcon,
+  membership: CheckIcon, devices: LinkIcon, payments: PaymentsIcon, paymentSettings: PaymentsIcon,
   purpose: PurposeIcon, roles: RolesIcon, decisions: DecisionsIcon, decisionLog: BoardIcon, votes: VotesIcon, tensions: TensionsIcon,
   agreements: AgreementsIcon, rules: RulesIcon, metrics: MetricsIcon, finances: FinancesIcon,
   applications: PlusIcon, landing: InfoIcon, ai: SparkIcon, audit: LockIcon,

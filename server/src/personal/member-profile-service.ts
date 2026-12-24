@@ -4,6 +4,8 @@
  * were chosen per organization (app.profile_mirrors) also hold private details, so only
  * their owner can read those, until the phone says it has the originals.
  */
+import { isPayDetail } from '@coactos/client-core/payments';
+import type { NotificationService } from '../notifications/notification-service.js';
 import type { EarlierProfile, SharedProfile, SharedProfileDetail } from '@coactos/client-core/profiles';
 import { IdentityError } from '../identity/member-identity.js';
 import type { AuthedMember } from '../identity/member-service.js';
@@ -16,7 +18,8 @@ interface MirroredProfile { uuid?: string; label?: string; purpose?: string | nu
 
 export class MemberProfileService {
   readonly #db: Db;
-  constructor(deps: { db: Db }) { this.#db = deps.db; }
+  readonly #notify: NotificationService;
+  constructor(deps: { db: Db; notifications: NotificationService }) { this.#db = deps.db; this.#notify = deps.notifications; }
 
   async mine(m: AuthedMember) {
     const row = (await this.#db.query('SELECT * FROM app.member_profiles WHERE identity_uuid = $1', [m.identityUuid])).rows[0];
@@ -53,6 +56,8 @@ export class MemberProfileService {
       return { key: text(d.key, 'key', 1, 200), value: text(d.value, 'value', 1, 4000) };
     });
 
+    const links = (list: SharedProfileDetail[]) => JSON.stringify(list.filter(isPayDetail).map((d) => [d.key, d.value]).sort());
+    let linksBefore = '[]';
     const c = await this.#db.connect();
     try {
       await c.query('BEGIN');
@@ -61,6 +66,7 @@ export class MemberProfileService {
         await c.query('ROLLBACK');
         return { applied: false, revision: row.revision as number };
       }
+      if (row) linksBefore = links(row.details as SharedProfileDetail[]);
       const before = ((await c.query('SELECT profiles FROM app.profile_mirrors WHERE identity_uuid = $1', [m.identityUuid])).rows[0]?.profiles ?? []) as MirroredProfile[];
       const keep = before.filter((e) => !e.uuid || !held.has(e.uuid));
       if (row && row.profile_uuid !== uuid && !held.has(row.profile_uuid)) {
@@ -82,6 +88,10 @@ export class MemberProfileService {
       throw err;
     } finally {
       c.release();
+    }
+    // Money sent to a link nobody noticed changing is gone, so its owner always hears of it.
+    if (links(details) !== linksBefore) {
+      await this.#notify.notify([m.identityUuid], { kind: 'payment.link_changed', title: 'Your payment links changed', body: 'If this was not you, tell an admin at once.', link: 'my-profile' });
     }
     return { applied: true, revision };
   }

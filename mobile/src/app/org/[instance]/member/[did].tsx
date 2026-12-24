@@ -35,6 +35,7 @@ export default function MemberProfile() {
                 const { id } = await s.api.startConversation(tok, { kind: 'direct', did: member.did });
                 router.push(`${base}/chat/${id}` as never);
               })} />
+              {me.payments?.members ? <Button label="Pay or ask for money" kind="secondary" onPress={() => router.push(`${base}/pay-member/${encodeURIComponent(member.did)}` as never)} /> : null}
               <Button label="Connect" kind="secondary" onPress={() => router.push(`${base}/connect-member` as never)} />
             </>
           )}

@@ -37,6 +37,9 @@ const engine = new ProfileSync({
 
 let retry: ReturnType<typeof setTimeout> | null = null;
 
+/** Whether an organization has not received your latest profile change yet. It is tried again by itself. */
+export const profileWaiting = (): boolean => retry !== null;
+
 /** Send to every joined organization whose copy is out of date, and to `opened` in any case. Never throws. */
 export async function syncProfiles(opened?: string): Promise<void> {
   if (IS_WEB) return;

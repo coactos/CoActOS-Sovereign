@@ -2,14 +2,14 @@
 import type { Me } from '@coactos/client-core';
 
 export type OrgFunctionKey =
-  | 'members' | 'profile' | 'skills' | 'chats' | 'meetings' | 'membership' | 'devices'
+  | 'members' | 'profile' | 'skills' | 'chats' | 'meetings' | 'membership' | 'devices' | 'payments'
   | 'purpose' | 'roles' | 'decisions' | 'decisionLog' | 'votes' | 'tensions' | 'agreements' | 'rules' | 'metrics' | 'finances'
-  | 'applications' | 'landing' | 'ai' | 'audit';
+  | 'applications' | 'landing' | 'paymentSettings' | 'ai' | 'audit';
 
 export interface OrgFunction { key: OrgFunctionKey; label: string; /** Under `/org/<instance>`. */ path: string }
 export type OrgFunctionGroup = 'Organization' | 'Governance' | 'Admin';
 
-type Viewer = Pick<Me, 'isOrgAdmin' | 'can'>;
+type Viewer = Pick<Me, 'isOrgAdmin' | 'can' | 'payments'>;
 type Entry = OrgFunction & { shown?: (me: Viewer) => boolean };
 
 const admin = (me: Viewer) => me.isOrgAdmin;
@@ -21,6 +21,7 @@ const ENTRIES: Record<OrgFunctionGroup, Entry[]> = {
     { key: 'skills', label: 'My skills', path: 'skills' },
     { key: 'chats', label: 'Chat', path: 'chats' },
     { key: 'meetings', label: 'Meetings', path: 'meetings' },
+    { key: 'payments', label: 'Payments', path: 'payments', shown: (me) => Boolean(me.payments?.members || me.payments?.org || me.payments?.mine) },
     { key: 'membership', label: 'For you', path: '' },
     { key: 'devices', label: 'Signed-in computers', path: 'devices' },
   ],
@@ -39,6 +40,8 @@ const ENTRIES: Record<OrgFunctionGroup, Entry[]> = {
   Admin: [
     { key: 'applications', label: 'Applications', path: 'join-requests', shown: (me) => me.can['org.invite'] },
     { key: 'landing', label: 'Landing page', path: 'landing', shown: admin },
+    // Absent on servers from before payments.
+    { key: 'paymentSettings', label: 'Payment settings', path: 'payment-settings', shown: (me) => me.payments !== undefined && me.can['payments.manage'] },
     { key: 'ai', label: 'AI settings', path: 'ai-settings', shown: admin },
     { key: 'audit', label: 'Audit log', path: 'audit', shown: admin },
   ],

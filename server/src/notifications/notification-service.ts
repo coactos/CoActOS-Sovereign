@@ -26,6 +26,7 @@ export type NotificationKind =
   | 'task.assigned'
   | 'org.applied' | 'org.accepted'
   | 'purpose.changed'
+  | 'payment.requested' | 'payment.answered' | 'payment.paid' | 'payment.failed' | 'payment.refunded' | 'payment.renewal' | 'payment.settings' | 'payment.link_changed'
   | 'decision.final_review' | 'decision.final_review_done'
   | 'relationship.requested' | 'relationship.accepted' | 'relationship.completed'
   | 'meeting.invited' | 'meeting.changed' | 'meeting.cancelled' | 'meeting.reminder' | 'meeting.rsvp' | 'meeting.minutes';

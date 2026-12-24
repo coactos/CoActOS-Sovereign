@@ -1,6 +1,6 @@
 /** A person's organization card: who they are here, with the profile and skills they chose to show. */
 import { Pressable, Text, View } from 'react-native';
-import { SKILL_LEVEL_LABELS, type MemberSummary } from '@coactos/client-core';
+import { isPayDetail, SKILL_LEVEL_LABELS, type MemberSummary } from '@coactos/client-core';
 import { Avatar } from './avatar';
 import { HEADING, useTheme } from './theme';
 import { Badge } from './ui';
@@ -13,7 +13,7 @@ export function MemberCard({ member: m, orgName, you, onPress }: { member: CardM
   const full = !onPress;
   const since = new Date(m.joinedAt).toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
   const skills = m.skills ?? [];
-  const details = m.profile?.details ?? [];
+  const details = (m.profile?.details ?? []).filter((d) => !isPayDetail(d)); // those have a Pay button
   const body = (
     <>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>

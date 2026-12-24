@@ -142,8 +142,8 @@ export function extractJson(text: string): Record<string, unknown> {
 export class KeyBox {
   readonly #key: Buffer;
 
-  constructor(instanceSecret: string) {
-    this.#key = Buffer.from(hkdfSync('sha256', instanceSecret, 'coactos', 'coactos ai provider api keys v1', 32));
+  constructor(instanceSecret: string, use = 'coactos ai provider api keys v1') {
+    this.#key = Buffer.from(hkdfSync('sha256', instanceSecret, 'coactos', use, 32));
   }
 
   seal(plain: string): string {

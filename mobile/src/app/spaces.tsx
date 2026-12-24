@@ -50,7 +50,7 @@ export default function Lobby() {
   const [busy, setBusy] = useState(false);
   const place = placeFor(currentOrg.get(), orgs);
   const activeUrl = place.kind === 'org' ? place.org.url : null;
-  const [activeMeta, setActiveMeta] = useState<{ me: Me; ai: boolean } | null>(null);
+  const [activeMeta, setActiveMeta] = useState<{ url: string; me: Me; ai: boolean } | null>(null);
   const [unreachable, setUnreachable] = useState<string | null>(null);
 
   /**
@@ -190,8 +190,9 @@ export default function Lobby() {
   }, [loadOrgs, router]);
   useFocusEffect(reload);
 
-  useEffect(() => {
-    setActiveMeta(null);
+  // Again whenever the Lobby comes back into view: what is on may have just been changed in settings.
+  useFocusEffect(useCallback(() => {
+    setActiveMeta((m) => (m?.url === activeUrl ? m : null));
     setUnreachable(null);
     if (!activeUrl) return;
     let live = true;
@@ -208,13 +209,13 @@ export default function Lobby() {
           const tok = await c.accessToken(activeUrl);
           [me, ai] = await Promise.all([c.client(activeUrl).me(tok), c.client(activeUrl).aiStatus(tok).then((s) => s.enabled, () => false)]);
         }
-        if (live) setActiveMeta({ me, ai });
+        if (live) setActiveMeta({ url: activeUrl, me, ai });
       } catch (e) {
         if (live) setUnreachable((e as Error).message);
       }
     })();
     return () => { live = false; };
-  }, [activeUrl]);
+  }, [activeUrl]));
 
   const accept = async (inv: Invitation) => {
     setBusy(true); setError(null); setMessage(null);

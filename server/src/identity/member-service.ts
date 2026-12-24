@@ -521,6 +521,15 @@ export class MemberService {
       signedInWith: m.deviceId ? 'linked-browser' : m.hasContext ? 'coactos-key' : 'vta-key',
       /** What the governance rules let this member do at organization level. */
       can: await this.deps.governance.permissions(m, null),
+      payments: await this.#payments(m),
+    };
+  }
+
+  async #payments(m: AuthedMember) {
+    const on = (await this.deps.db.query('SELECT kind FROM app.payment_providers WHERE enabled')).rows.map((r) => r.kind as string);
+    return {
+      members: on.includes('members'), org: on.includes('stripe') || on.includes('link'),
+      mine: Boolean((await this.deps.db.query('SELECT 1 FROM app.payments WHERE payer = $1 OR payee = $1 LIMIT 1', [m.identityUuid])).rowCount),
     };
   }
 

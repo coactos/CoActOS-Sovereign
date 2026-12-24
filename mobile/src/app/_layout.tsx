@@ -1,7 +1,9 @@
-import { Stack, router } from 'expo-router';
+import { Stack, router, usePathname } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { useState } from 'react';
-import { ScrollView, Text } from 'react-native';
+import { useEffect, useState, useSyncExternalStore } from 'react';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { appLock, needsUnlock } from '../app-lock';
+import { inDeviceShell } from '../device-bridge';
 import { Actions, Body, Button, Card, PageTitle, useTheme } from '../ui';
 import { PAGE_WIDTH, TOP_INSET } from '../theme';
 import { runProbe } from '../probe';
@@ -11,9 +13,15 @@ if (process.env.EXPO_PUBLIC_AUTORUN_PROBE === '1') void runProbe();
 
 export default function RootLayout() {
   const t = useTheme();
+  const path = usePathname();
+  const unlocked = useSyncExternalStore(appLock.subscribe, appLock.isUnlocked, appLock.isUnlocked);
+  // On the phone nothing shows before the identity is unlocked, however the page was reached.
+  const locked = inDeviceShell() && needsUnlock(path, unlocked);
+  useEffect(() => { if (locked) router.replace('/shell'); }, [locked]);
   return (
     <>
       <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: t.bg } }} />
+      {locked ? <View style={[StyleSheet.absoluteFill, { backgroundColor: t.bg }]} /> : null}
       <StatusBar style="auto" />
     </>
   );

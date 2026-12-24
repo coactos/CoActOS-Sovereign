@@ -3,6 +3,7 @@
  * `request(op, payload)` correlates the agent's reply by id. Used when the app
  * runs inside `device-shell` — outside it, the app uses the instance REST client.
  */
+import { appLock } from './app-lock';
 import { deviceAgent, onAgentMessage, type AgentMessage } from './device-bridge';
 
 let seq = 0;
@@ -34,7 +35,7 @@ export function request<T = unknown>(op: string, payload: Record<string, unknown
   if (!plugin) return Promise.reject(new Error('Not inside the device shell.'));
   const id = `${Date.now().toString(36)}-${++seq}`;
   return new Promise<T>((resolve, reject) => {
-    pending.set(id, { resolve: resolve as (v: unknown) => void, reject });
+    pending.set(id, { resolve: (v) => { appLock.succeeded(op); resolve(v as T); }, reject });
     const deadline = Date.now() + 10_000;
     const send = () => {
       void plugin.send({ eventName: op, args: [{ id, ...payload }] }).catch((e) => {

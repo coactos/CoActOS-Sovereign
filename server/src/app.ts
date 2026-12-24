@@ -43,6 +43,8 @@ import { MeetingService } from './meetings/meeting-service.js';
 import { PurposeService } from './purpose/purpose-service.js';
 import { MetricsService } from './metrics/metrics-service.js';
 import { FinanceService } from './finances/finance-service.js';
+import { PaymentService } from './payments/payment-service.js';
+import { renderPaymentDonePage } from './payments/done-page.js';
 import { AiService } from './ai/ai-service.js';
 import { DecisionAssistant } from './ai/decision-assistant.js';
 import { ConversationService } from './ai/conversations.js';
@@ -88,6 +90,8 @@ export interface AppDeps {
   push?: PushSender;
   /** Credentials for a self-hosted push sender (APNs key + FCM service account). */
   pushConfig?: PushConfig;
+  /** A stand-in for Stripe, for tests only. There is no setting for it. */
+  stripeApi?: string;
   /** Per-IP limit on API requests per minute (default 600), and per-member limit on changes (default 120). */
   requestsPerMinute?: number;
   writesPerMinute?: number;
@@ -168,6 +172,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const purpose = new PurposeService({ db: deps.db, governance, notifications });
   const metrics = new MetricsService({ db: deps.db });
   const finances = new FinanceService({ db: deps.db, governance });
+  const payments = new PaymentService({ db: deps.db, governance, notifications, instanceSecret: readSecret(deps.secretsDir, 'session_secret'), publicUrl: deps.publicUrl, stripeApi: deps.stripeApi });
   const ai = new AiService({ db: deps.db, instanceSecret: readSecret(deps.secretsDir, 'session_secret') });
   const assistant = new DecisionAssistant({ db: deps.db, ai, governance, decisions, purpose, notifications });
   // As in CoActOS, finalizing runs the AI check (when set up) and keeps its summary with the record.
@@ -176,7 +181,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const relationships = new RelationshipService({ db: deps.db, trust: deps.trust.ds, notifications, domain: deps.domain, publicUrl: deps.publicUrl });
   const personalAssets = new PersonalSpaceService({ db: deps.db });
   const memberSkills = new MemberSkillService({ db: deps.db });
-  const memberProfiles = new MemberProfileService({ db: deps.db });
+  const memberProfiles = new MemberProfileService({ db: deps.db, notifications });
   const audit = new AuditLog({ db: deps.db });
   // A community's rules live on the stack (catalog + bindings); this reads and sets them.
   const policy = new PolicyService({ db: deps.db, trust: deps.trust, governance });
@@ -362,6 +367,10 @@ document.addEventListener('click', function (e) {
     return reply.status(card ? 200 : 404).type('text/html; charset=utf-8').header('cache-control', 'no-store')
       .send(renderCardPage(card, new URL(deps.publicUrl).host));
   });
+
+  // Where Stripe's page sends people back to. It proves nothing, so it promises nothing.
+  app.get<{ Querystring: { ok?: string } }>('/payments/done', async (req, reply) =>
+    reply.type('text/html; charset=utf-8').header('cache-control', 'no-store').send(renderPaymentDonePage(req.query.ok === '1')));
 
   // ── open join and apply ──────────────────────────────────────────────────
   app.get('/join', { preHandler: limit(authLimiter) }, async (_req, reply) => {
@@ -719,6 +728,31 @@ document.addEventListener('click', function (e) {
   app.put<Body>(`${API}/purpose`, auth, async (req) => purpose.update(req.member!, req.body ?? {}));
   app.get<{ Querystring: { circleId?: string; period?: string } }>(`${API}/metrics`, auth, async (req) =>
     metrics.dashboard(req.member!, { circleId: req.query.circleId || null, period: req.query.period }));
+
+  // ── payments ────────────────────────────────────────────────────────────
+  app.get(`${API}/payments`, auth, async (req) => payments.overview(req.member!));
+  app.post<Body>(`${API}/payments/start`, auth, async (req) => payments.start(req.member!, req.body ?? {}));
+  app.post<Id>(`${API}/payments/:id/check`, auth, async (req) => payments.check(req.member!, req.params.id));
+  app.post<Id>(`${API}/payments/:id/stop-renewal`, auth, async (req) => payments.stopRenewal(req.member!, req.params.id));
+  app.post<Id>(`${API}/payments/:id/dismiss`, auth, async (req) => payments.dismiss(req.member!, req.params.id));
+  app.post<Body>(`${API}/payments/requests`, auth, async (req) => payments.request(req.member!, req.body ?? {}));
+  app.post<Id & Body>(`${API}/payments/requests/:id`, auth, async (req) => payments.answer(req.member!, req.params.id, req.body ?? {}));
+  app.get(`${API}/payments/settings`, auth, async (req) => payments.settings(req.member!));
+  app.put<Body>(`${API}/payments/settings/members`, auth, async (req) => payments.setMembers(req.member!, req.body ?? {}));
+  app.put<Body>(`${API}/payments/settings/stripe`, auth, async (req) => payments.setStripe(req.member!, req.body ?? {}));
+  app.delete(`${API}/payments/settings/stripe`, auth, async (req) => payments.removeStripe(req.member!));
+  app.put<Body>(`${API}/payments/settings/link`, auth, async (req) => payments.setLink(req.member!, req.body ?? {}));
+  app.post<Body>(`${API}/payments/items`, auth, async (req) => payments.createItem(req.member!, req.body ?? {}));
+  app.patch<Id & Body>(`${API}/payments/items/:id`, auth, async (req) => payments.archiveItem(req.member!, req.params.id, req.body ?? {}));
+  app.get<Id>(`${API}/payments/items/:id/standing`, auth, async (req) => payments.standing(req.member!, req.params.id));
+  app.get<{ Querystring: { before?: string } }>(`${API}/payments/all`, auth, async (req) => payments.all(req.member!, req.query.before));
+  app.post<Body>(`${API}/payments/record`, auth, async (req) => payments.record(req.member!, req.body ?? {}));
+  // Stripe's messages are signed over the exact bytes, so this one route keeps them as they came.
+  await app.register(async (hook) => {
+    hook.removeAllContentTypeParsers();
+    hook.addContentTypeParser('*', { parseAs: 'buffer' }, (_req, body, done) => done(null, body));
+    hook.post(`${API}/payments/stripe/events`, async (req) => payments.stripeEvent(Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0), req.headers['stripe-signature']));
+  });
 
   // ── finances ────────────────────────────────────────────────────────────
   type FinQ = { Querystring: { circleId?: string; kind?: string } };

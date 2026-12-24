@@ -100,7 +100,7 @@ export default function Shell() {
       const next = await openWith(agentName, passphrase);
       if (!next.offerEnroll) router.replace('/spaces');
     }
-    catch (e) { setError((e as Error).message); }
+    catch (e) { setError(/wrong passphrase/i.test((e as Error).message) ? 'That is not the right passphrase. Please try again.' : (e as Error).message); }
     finally { setBusy(false); }
   };
 

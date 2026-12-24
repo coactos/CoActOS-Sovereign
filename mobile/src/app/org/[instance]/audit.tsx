@@ -36,6 +36,11 @@ const WORDS: Array<[RegExp, string]> = [
   [/\/ai\/conversations/, 'Used the AI assistant'],
   [/\/relationships/, 'Confirmed knowing someone'],
   [/\/calendar\/feed$/, 'Changed their calendar feed'],
+  [/\/payments\/settings/, 'Changed payment settings'],
+  [/\/payments\/items/, 'Changed what the organization collects for'],
+  [/\/payments\/(record|:id\/dismiss)/, 'Recorded a payment by hand'],
+  [/\/payments\/requests/, 'Asked for or answered a reimbursement'],
+  [/\/payments/, 'Opened or changed a payment'],
   [/\/chat\//, 'Changed a conversation'],
 ];
 

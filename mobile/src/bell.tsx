@@ -1,7 +1,9 @@
 /** The notification bell in the corner of every page, with a red dot while something is unread. */
-import { useCallback } from 'react';
+import { useCallback, useSyncExternalStore } from 'react';
 import { Pressable, View } from 'react-native';
 import { useFocusEffect, useNavigationContainerRef, usePathname, useRouter } from 'expo-router';
+import { appLock } from './app-lock';
+import { inDeviceShell } from './device-bridge';
 import { BellIcon } from './icons';
 import { useNotifications, watchNotifications } from './notification-center';
 import { isOpen } from './route-stack';
@@ -13,11 +15,12 @@ export function Bell() {
   const here = usePathname() === '/notifications';
   const navigation = useNavigationContainerRef();
   const orgs = useNotifications();
+  const unlocked = useSyncExternalStore(appLock.subscribe, appLock.isUnlocked, appLock.isUnlocked);
   // Back to the list that is already open, so that going back and forth does not pile up pages behind Back.
   const open = () => (isOpen(navigation.getRootState(), 'notifications') ? router.dismissTo('/notifications' as never) : router.push('/notifications' as never));
   useFocusEffect(useCallback(() => { void watchNotifications(); }, []));
   // Notifications come from organizations: with none joined there is nothing to show.
-  if (!orgs.length) return null;
+  if (!orgs.length || (inDeviceShell() && !unlocked)) return null;
   const unread = orgs.reduce((n, o) => n + o.unread, 0);
   return (
     <Pressable

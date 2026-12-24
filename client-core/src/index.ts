@@ -18,3 +18,4 @@ export * from './finances.js';
 export * from './skills.js';
 export * from './org-sync.js';
 export * from './profiles.js';
+export * from './payments.js';

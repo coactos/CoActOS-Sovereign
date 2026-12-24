@@ -40,7 +40,7 @@ export default function Finances() {
       // Balances are the organization's, so its own rule applies to them, not the Space's.
       circleId ? { balances: [] } : s.api.financeBalances(tok),
     ]);
-    return { dash, tx: tx.transactions, budgets: budgets.budgets, balances: balances.balances };
+    return { dash, tx: tx.transactions, fromPayments: tx.fromPaymentsMinor ?? 0, budgets: budgets.budgets, balances: balances.balances };
   }, [circleId]);
 
   const [kind, setKind] = useState<TransactionKind>('expense');
@@ -191,6 +191,12 @@ export default function Finances() {
       ) : null}
 
       <SectionTitle>Activity</SectionTitle>
+      {data?.fromPayments ? (
+        <View style={{ flexDirection: 'row', paddingVertical: 4, borderBottomWidth: 0.5, borderColor: t.border }}>
+          <Text style={{ color: t.fg, flex: 1, fontSize: 14 }}>Donations and fees from members, in total</Text>
+          <Text style={{ color: t.ok, fontWeight: '600', fontSize: 14 }}>+{money(data.fromPayments, dash?.currency ?? 'USD')}</Text>
+        </View>
+      ) : null}
       {data?.tx.length ? (
         data.tx.slice(0, 50).map((x) => (
           <View key={x.id} style={{ flexDirection: 'row', paddingVertical: 4, borderBottomWidth: 0.5, borderColor: t.border }}>
@@ -202,7 +208,7 @@ export default function Finances() {
             </Text>
           </View>
         ))
-      ) : <Body muted>Nothing recorded yet.</Body>}
+      ) : data?.fromPayments ? null : <Body muted>Nothing recorded yet.</Body>}
     </Screen>
   );
 }

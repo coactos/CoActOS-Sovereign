@@ -25,6 +25,9 @@ import { isFinancePeriod, type FinancePeriod, type TransactionKind } from '@coac
 
 const DEFAULT_CURRENCY = 'USD';
 
+/** SQL: this transaction is the Finances side of a member's payment. */
+const FROM_PAYMENT = 'EXISTS (SELECT 1 FROM app.payments p WHERE p.transaction_id = t.id)';
+
 /** Whose view, and of which circles (null: the whole organization). */
 type Scope = { m: AuthedMember; ids: string[] | null };
 
@@ -114,6 +117,12 @@ export class FinanceService {
     const params: unknown[] = [];
     const conds: string[] = [inScope('t', scope, params)];
     if (kind) { params.push(kind); conds.push(`t.kind = $${params.length}`); }
+    // Who paid is between them and those who manage payments; others get those as one total.
+    const all = await this.#gov.can(m, 'payments.manage', null);
+    const fromPayments = all ? 0 : Number((await this.#db.query(
+      `SELECT coalesce(sum(t.amount_minor), 0) AS n FROM app.transactions t WHERE ${conds.join(' AND ')} AND t.voided_at IS NULL AND ${FROM_PAYMENT}`, params,
+    )).rows[0].n);
+    if (!all) conds.push(`NOT ${FROM_PAYMENT}`);
     const rows = await this.#db.query(
       `SELECT t.*, c.name AS circle_name, m.display_name AS recorded_by_name
          FROM app.transactions t LEFT JOIN app.circles c ON c.id = t.circle_id
@@ -122,7 +131,7 @@ export class FinanceService {
         ORDER BY t.occurred_on DESC, t.recorded_at DESC LIMIT 300`,
       params,
     );
-    return { transactions: rows.rows.map((r) => this.#txShape(r)) };
+    return { transactions: rows.rows.map((r) => this.#txShape(r)), ...(fromPayments ? { fromPaymentsMinor: fromPayments } : {}) };
   }
 
   async createTransaction(m: AuthedMember, body: Record<string, unknown>) {
@@ -156,6 +165,7 @@ export class FinanceService {
 
   async updateTransaction(m: AuthedMember, id: string, body: Record<string, unknown>) {
     const row = await this.#transactionRow(id);
+    await this.#notFromPayment(id);
     await this.#requireWrite(m, row.kind as TransactionKind, row.circle_id ?? null);
     const cols: Array<[string, unknown]> = [];
     if (body.amountMinor !== undefined) cols.push(['amount_minor', money(body.amountMinor, 'amountMinor', 1)]);
@@ -190,6 +200,7 @@ export class FinanceService {
 
   async voidTransaction(m: AuthedMember, id: string) {
     const row = await this.#transactionRow(id);
+    await this.#notFromPayment(id);
     await this.#requireWrite(m, row.kind as TransactionKind, row.circle_id ?? null);
     await this.#db.query('UPDATE app.transactions SET voided_at = now(), voided_by = $2 WHERE id = $1 AND voided_at IS NULL', [id, m.identityUuid]);
     return this.#transactionView(id);
@@ -296,6 +307,12 @@ export class FinanceService {
     await this.#db.query('UPDATE app.balances SET voided_at = now(), voided_by = $2 WHERE id = $1 AND voided_at IS NULL', [id, m.identityUuid]);
     return this.#balanceView(id);
   }
+  /** What Stripe confirmed is changed by Stripe: a refund there changes it here. */
+  async #notFromPayment(id: string) {
+    const p = (await this.#db.query(`SELECT 1 FROM app.payments WHERE transaction_id = $1 AND provider = 'stripe'`, [id])).rows[0];
+    if (p) throw new IdentityError('This came from a payment through Stripe. Refund it there, and it changes here.', 409);
+  }
+
   // ── helpers ────────────────────────────────────────────────────────────────
 
   async #requireWrite(m: AuthedMember, kind: TransactionKind, circleId: string | null) {

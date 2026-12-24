@@ -3,17 +3,17 @@ import { useCallback, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import * as Clipboard from 'expo-clipboard';
-import { Actions, Body, Button, Card, Checkbox, ErrorText, Field, SectionTitle, shortDid, useTheme } from '../ui';
+import { Actions, Body, Button, Card, Checkbox, ErrorText, Field, SectionTitle, Segmented, shortDid, useTheme } from '../ui';
 import { DocumentIcon, InfoIcon, LinkIcon, LockIcon, ScanIcon } from '../icons';
 import { TabScreen } from '../tabs';
 import { profile, type ProfileClaim, type ProfileRow } from '../profile';
 import { EarlierProfiles, SharedProfileView } from '../profile-choice';
 import { profileChoice } from '../personal-space';
-import { syncProfiles } from '../profile-sync';
+import { profileWaiting, syncProfiles } from '../profile-sync';
 import { sameOrg } from '../org-skills';
 import { biometricSupport, enrolledAgent, forgetBiometric, type BiometricSupport } from '../biometric';
 import { browserClient, IS_WEB, knownOrgs } from '../session';
-import { isShared, profileFor, VERSION, type MyOrgProfile } from '@coactos/client-core';
+import { isPayDetail, isShared, PAY_SERVICES, payDetailKey, payLink, profileFor, VERSION, type MyOrgProfile } from '@coactos/client-core';
 
 export default function Profile() {
   const t = useTheme();
@@ -43,7 +43,7 @@ export default function Profile() {
       try {
         setMe(await profile.identity());
         setProfiles(await profile.listProfiles());
-        setPending((await profile.syncStatus()).pending);
+        setPending(profileWaiting());
         setBio(await biometricSupport());
         setEnrolled(enrolledAgent());
         // Which organizations get which profile, so that a change says who will see it.
@@ -74,7 +74,7 @@ export default function Profile() {
       await fn();
       reload();
       if (openUuid && (await profile.listProfiles()).some((p) => p.uuid === openUuid)) await refreshClaims(openUuid);
-      void syncProfiles();
+      void syncProfiles().then(() => setPending(profileWaiting()));
       return true;
     } catch (e) { setError((e as Error).message); return false; }
   };
@@ -92,6 +92,16 @@ export default function Profile() {
     await profile.addClaim({ profileUuid: openUuid, claimKey: claimKey.trim(), claimValue: claimValue.trim() || null, disclosure: 'discretionary' });
     setClaimKey(''); setClaimValue('');
   });
+  const addPayLink = async (service: string, typed: string) => {
+    const link = payLink(service, typed);
+    if (!openUuid || !link) return false;
+    return change(async () => {
+      const key = payDetailKey(link.service);
+      const had = claims.find((c) => c.claimKey === key);
+      if (had) await profile.updateClaim(had.uuid, { claimValue: link.url, disclosure: 'always' });
+      else await profile.addClaim({ profileUuid: openUuid, claimKey: key, claimValue: link.url, disclosure: 'always' });
+    });
+  };
   if (IS_WEB) return <WebProfile />;
 
   const disableBio = async () => {
@@ -180,7 +190,8 @@ export default function Profile() {
               {usedBy[p.uuid]?.length ? <Body muted style={{ fontSize: 14 }}>What you share here goes to {usedBy[p.uuid].join(', ')} at once.</Body> : null}
               <Field label="New detail (for example, role)" value={claimKey} onChangeText={setClaimKey} />
               <Field label="What it says" value={claimValue} onChangeText={setClaimValue} />
-              <Button label="Add detail" kind="secondary" onPress={() => void addClaim()} disabled={!claimKey.trim()} />
+              <Button label="Add detail" kind="secondary" onPress={() => void addClaim()} disabled={!claimKey.trim() || isPayDetail({ key: claimKey.trim() })} />
+              <View style={{ marginTop: 12 }}><PayLinkForm onAdd={addPayLink} /></View>
             </View>
           ) : null}
         </Card>
@@ -188,7 +199,7 @@ export default function Profile() {
       <Field label="New profile name" value={label} onChangeText={setLabel} />
       <Button label="Create profile" onPress={() => void createProfile()} disabled={!label.trim()} />
 
-      {pending ? <Body muted>A profile change is still syncing to the server.</Body> : null}
+      {pending ? <Body muted>An organization has not received your latest change yet. It is sent again automatically.</Body> : null}
 
       <SectionTitle>This device</SectionTitle>
       {bio.available ? (
@@ -218,6 +229,33 @@ export default function Profile() {
       </Body>
       <Body muted style={{ fontSize: 14 }}>CoActOS {VERSION}</Body>
     </TabScreen>
+  );
+}
+
+const OTHER = 'Other';
+/** Where people can pay you back. The link is checked, so that a known name leads to that service. */
+function PayLinkForm({ onAdd }: { onAdd: (service: string, typed: string) => Promise<boolean> }) {
+  const [open, setOpen] = useState(false);
+  const [service, setService] = useState<string>(PAY_SERVICES[0].name);
+  const [other, setOther] = useState('');
+  const [typed, setTyped] = useState('');
+  const name = service === OTHER ? other : service;
+  const link = name.trim() ? payLink(name, typed) : null;
+  if (!open) return <Button label="Add a payment link" kind="secondary" onPress={() => setOpen(true)} />;
+  return (
+    <>
+      <Segmented label="Payment service" value={service} onChange={(s) => { setService(s); setTyped(''); }} options={[...PAY_SERVICES.map((s) => [s.name, s.name] as [string, string]), [OTHER, OTHER]]} />
+      {service === OTHER ? <Field label="Name of the service" value={other} onChangeText={setOther} maxLength={60} /> : null}
+      <Field label="Your payment link" value={typed} onChangeText={setTyped} autoCapitalize="none" autoCorrect={false}
+        placeholder={PAY_SERVICES.find((s) => s.name === service)?.example ?? 'https://'} />
+      <Body muted style={{ fontSize: 14 }}>
+        {link ? `People will be sent to ${link.host}.` : typed.trim() ? `This is not a secure ${service === OTHER ? '' : `${service} `}link yet.` : 'Shared with every organization that gets this profile. Use it for gifts and paying each other back, not for sales.'}
+      </Body>
+      <Actions>
+        <Button label="Save the payment link" disabled={!link} onPress={() => void onAdd(name, typed).then((ok) => { if (ok) { setOpen(false); setTyped(''); setOther(''); } })} />
+        <Button label="Cancel" kind="ghost" onPress={() => setOpen(false)} />
+      </Actions>
+    </>
   );
 }
 

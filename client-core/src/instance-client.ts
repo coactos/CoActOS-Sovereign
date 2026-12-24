@@ -6,7 +6,8 @@ import type { DecisionType, Position, PositionKind, ProcessMode, VoteOption, Vot
 import type { SpaceModuleState } from './space-modules.js';
 import type { DecisionLog, DecisionTask, DecisionTaskInput, Task, TaskInput, Workboard, WorkboardColumn } from './workboards.js';
 import type { DocumentDetail, DocumentEvent, DocumentSummary } from './documents.js';
-import type { FinanceBalance, FinanceBudget, FinanceDashboard, FinancePeriod, FinanceTransaction, NewBalance, NewBudget, NewTransaction, TransactionKind } from './finances.js';
+import type { FeeStanding, NewPaymentItem, Payment, PaymentItem, PaymentSettings, PaymentsOverview } from './payments.js';
+import type { FinanceTransactions, FinanceBalance, FinanceBudget, FinanceDashboard, FinancePeriod, FinanceTransaction, NewBalance, NewBudget, NewTransaction, TransactionKind } from './finances.js';
 import type { SharedSkill, SkillLevel, SkillSnapshot } from './skills.js';
 import type { MemberIcon, MyOrgProfile, ProfileSend, SharedProfile } from './profiles.js';
 
@@ -87,6 +88,8 @@ export interface Me {
   org: { name: string; vtnDid: string; domain: string };
   signedInWith: 'coactos-key' | 'linked-browser';
   can: Permissions;
+  /** Which payments are switched on. Absent on servers from before payments. */
+  payments?: { members: boolean; org: boolean; /** You have payments of your own here, whatever is on now. */ mine: boolean };
 }
 
 export interface CircleSummary {
@@ -1138,6 +1141,65 @@ export class InstanceClient {
     return this.#call<MetricsDashboard>('GET', `/api/v1/metrics${q.size ? `?${q}` : ''}`, { token });
   }
 
+  // ── payments ───────────────────────────────────────────────────────────
+  payments(token: string) {
+    return this.#call<PaymentsOverview>('GET', '/api/v1/payments', { token });
+  }
+  /** Ask for the payment page of something the organization collects for. */
+  startPayment(token: string, body: { itemId: string; amountMinor?: number }) {
+    return this.#call<{ payment: Payment; url: string }>('POST', '/api/v1/payments/start', { token, body });
+  }
+  /** Ask Stripe now, in case its message has not arrived. */
+  checkPayment(token: string, id: string) {
+    return this.#call<{ payment: Payment }>('POST', `/api/v1/payments/${encodeURIComponent(id)}/check`, { token, body: {} });
+  }
+  stopRenewal(token: string, id: string) {
+    return this.#call<{ payment: Payment }>('POST', `/api/v1/payments/${encodeURIComponent(id)}/stop-renewal`, { token, body: {} });
+  }
+  requestReimbursement(token: string, body: { payerDid: string; amountMinor: number; reason: string }) {
+    return this.#call<{ payment: Payment }>('POST', '/api/v1/payments/requests', { token, body });
+  }
+  answerReimbursement(token: string, id: string, answer: 'sent' | 'received' | 'declined' | 'cancelled') {
+    return this.#call<{ payment: Payment }>('POST', `/api/v1/payments/requests/${encodeURIComponent(id)}`, { token, body: { answer } });
+  }
+  paymentSettings(token: string) {
+    return this.#call<PaymentSettings>('GET', '/api/v1/payments/settings', { token });
+  }
+  setMemberPayments(token: string, enabled: boolean) {
+    return this.#call<PaymentSettings>('PUT', '/api/v1/payments/settings/members', { token, body: { enabled } });
+  }
+  setStripe(token: string, body: { apiKey?: string; enabled?: boolean; confirmed?: boolean }) {
+    return this.#call<PaymentSettings>('PUT', '/api/v1/payments/settings/stripe', { token, body });
+  }
+  removeStripe(token: string) {
+    return this.#call<PaymentSettings>('DELETE', '/api/v1/payments/settings/stripe', { token });
+  }
+  setPaymentLink(token: string, body: { url?: string; enabled?: boolean; confirmed?: boolean }) {
+    return this.#call<PaymentSettings>('PUT', '/api/v1/payments/settings/link', { token, body });
+  }
+  createPaymentItem(token: string, body: NewPaymentItem) {
+    return this.#call<{ item: PaymentItem }>('POST', '/api/v1/payments/items', { token, body });
+  }
+  archivePaymentItem(token: string, id: string, archived: boolean) {
+    return this.#call<{ item: PaymentItem }>('PATCH', `/api/v1/payments/items/${encodeURIComponent(id)}`, { token, body: { archived } });
+  }
+  /** Who has paid a fee, and who is behind. For those who manage payments. */
+  feeStanding(token: string, id: string) {
+    return this.#call<{ item: PaymentItem; members: FeeStanding[] }>('GET', `/api/v1/payments/items/${encodeURIComponent(id)}/standing`, { token });
+  }
+  /** Everyone's payments, newest first. For those who manage payments. */
+  allPayments(token: string, before?: string) {
+    return this.#call<{ payments: Payment[]; more: boolean }>('GET', `/api/v1/payments/all${before ? `?before=${encodeURIComponent(before)}` : ''}`, { token });
+  }
+  /** Money that arrived outside Stripe. */
+  recordPayment(token: string, body: { paymentId: string } | { itemId: string; did: string; amountMinor?: number }) {
+    return this.#call<{ payment: Payment }>('POST', '/api/v1/payments/record', { token, body });
+  }
+  /** Money from the organization's own link that never arrived. */
+  dismissPayment(token: string, id: string) {
+    return this.#call<{ payment: Payment }>('POST', `/api/v1/payments/${encodeURIComponent(id)}/dismiss`, { token, body: {} });
+  }
+
   // ── finances ───────────────────────────────────────────────────────────
   finances(token: string, opts: { circleId?: string } = {}) {
     const q = new URLSearchParams();
@@ -1148,7 +1210,7 @@ export class InstanceClient {
     const q = new URLSearchParams();
     if (opts.circleId) q.set('circleId', opts.circleId);
     if (opts.kind) q.set('kind', opts.kind);
-    return this.#call<{ transactions: FinanceTransaction[] }>('GET', `/api/v1/finances/transactions${q.size ? `?${q}` : ''}`, { token });
+    return this.#call<FinanceTransactions>('GET', `/api/v1/finances/transactions${q.size ? `?${q}` : ''}`, { token });
   }
   createTransaction(token: string, body: NewTransaction) {
     return this.#call<{ transaction: FinanceTransaction }>('POST', '/api/v1/finances/transactions', { token, body });

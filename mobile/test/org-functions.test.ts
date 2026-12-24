@@ -7,7 +7,7 @@ import { orgFunctions } from '../src/org-functions.js';
 const viewer = (isOrgAdmin: boolean, allowed: string[] = []) => ({
   isOrgAdmin, can: Object.fromEntries(GOVERNED_ACTIONS.map((a) => [a.action, isOrgAdmin || allowed.includes(a.action)])) as Permissions,
 });
-const keys = (v: ReturnType<typeof viewer>) => orgFunctions(v).flatMap((g) => g.items.map((i) => i.key));
+const keys = (v: Parameters<typeof orgFunctions>[0]) => orgFunctions(v).flatMap((g) => g.items.map((i) => i.key));
 
 test('every member finds the directory, organization roles and their own skills', () => {
   const member = keys(viewer(false));
@@ -24,8 +24,17 @@ test('admin functions are left out for members, and follow the rules where a rul
   for (const k of ['finances', 'applications', 'landing', 'ai', 'audit'] as const) assert.ok(admin.includes(k), k);
 });
 
+test('payments stay out of sight until they are switched on; their settings are for those who manage them', () => {
+  const off = { members: false, org: false, mine: false };
+  assert.ok(!keys(viewer(true)).includes('paymentSettings'), 'a server from before payments');
+  assert.deepEqual(keys({ ...viewer(false), payments: off }).filter((k) => /payment/.test(k)), []);
+  assert.deepEqual(keys({ ...viewer(false), payments: { ...off, members: true } }).filter((k) => /payment/.test(k)), ['payments']);
+  assert.deepEqual(keys({ ...viewer(false), payments: { ...off, mine: true } }).filter((k) => /payment/.test(k)), ['payments'], 'to stop a renewal after an admin switched payments off');
+  assert.deepEqual(keys({ ...viewer(false, ['payments.manage']), payments: off }).filter((k) => /payment/.test(k)), ['paymentSettings']);
+});
+
 test('every entry leads to a screen', () => {
-  for (const { path } of orgFunctions(viewer(true)).flatMap((g) => g.items)) {
+  for (const { path } of orgFunctions({ ...viewer(true), payments: { members: true, org: true, mine: false } }).flatMap((g) => g.items)) {
     assert.ok(existsSync(new URL(`../src/app/org/[instance]/${path || 'index'}.tsx`, import.meta.url)), path);
   }
 });

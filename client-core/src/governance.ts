@@ -54,7 +54,8 @@ export type GovernedAction =
   | 'finance.view'
   | 'finance.enter'
   | 'finance.revenue'
-  | 'finance.manage';
+  | 'finance.manage'
+  | 'payments.manage';
 
 export interface ActionInfo {
   action: GovernedAction;
@@ -87,6 +88,7 @@ export const GOVERNED_ACTIONS: readonly ActionInfo[] = [
   { action: 'finance.enter', label: 'Log expenses and balances', description: 'Record expenses and the bank balance.', orgOnly: false, inGroup: true },
   { action: 'finance.revenue', label: 'Log revenue', description: 'Record money coming in.', orgOnly: false, inGroup: true },
   { action: 'finance.manage', label: 'Manage budgets', description: 'Create, change and close budget allocations.', orgOnly: false, inGroup: true },
+  { action: 'payments.manage', label: 'Manage payments', description: 'Choose how the organization takes payments, and see who paid. Everyone else sees only their own payments.', orgOnly: true, inGroup: false },
 ];
 
 export const ACTION_INFO: Readonly<Record<GovernedAction, ActionInfo>> =
@@ -127,6 +129,7 @@ export const DEFAULT_RULES: Readonly<Record<GovernedAction, RuleCondition>> = {
   'finance.enter': MEMBERS,
   'finance.revenue': ADMINS,
   'finance.manage': MEMBERS,
+  'payments.manage': { actor_is_org_admin: true },
 };
 
 /**

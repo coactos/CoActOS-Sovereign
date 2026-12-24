@@ -100,6 +100,12 @@ export interface FinanceDashboard {
   you: { canView: boolean; canEnter: boolean; canRevenue: boolean; canManage: boolean };
 }
 
+export interface FinanceTransactions {
+  transactions: FinanceTransaction[];
+  /** Members' payments, as one total, for viewers who may not see them one by one. */
+  fromPaymentsMinor?: number;
+}
+
 export interface NewTransaction {
   circleId?: string | null;
   budgetId?: string | null;
