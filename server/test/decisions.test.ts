@@ -109,7 +109,7 @@ test('a full consent process ends in a signed, verifiable decision record', asyn
   // Anyone can verify the signature from the signer's log alone, and re-check the unsigned inputs.
   const vc = signed.signers[0].vc!;
   const v = verifySignatureCredential(vc, {
-    log: verifyVtaLog(grace.did, (await api().didLog(grace.did)).rotationLog).log,
+    log: verifyVtaLog(grace.did, (await api().didLog(a, grace.did)).rotationLog).log,
     expect: { signedDigest: artifactDigest(rec), intent: 'attest-outcome', artifactType: 'decision-record' },
   });
   assert.equal(v.signerDid, grace.did);

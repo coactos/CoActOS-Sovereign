@@ -37,11 +37,11 @@ export default function Restore() {
       if (way === 'backup') {
         ({ name: who } = await restore.fromBackup({ file: file!.data, mnemonic: words, passphrase }));
       } else {
-        const { keys } = await restore.checkWords(words);
+        await restore.checkWords(words);
         const url = orgAddress(address);
         const api = shellClient().client(url);
         const { orgName } = await organizationAt(api, url);
-        const found = await findIdentity(api, keys, orgName);
+        const found = await findIdentity(api, (ch) => restore.prove({ mnemonic: words, ...ch }), url, orgName);
         ({ name: who } = await restore.fromWords({ mnemonic: words, ...found, name: name.trim(), passphrase }));
       }
       // The identity is on this phone now. What follows can be done again later.

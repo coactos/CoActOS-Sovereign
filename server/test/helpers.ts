@@ -9,6 +9,7 @@ import { createSqliteDb, migrateSqlite, type Db } from '../src/db/sqlite.ts';
 import { openTrustDb, type TrustDb } from '../src/trust/trust-db.ts';
 import { createServer } from 'node:net';
 import { InstanceClient } from '@coactos/client-core';
+import { proveRestoreWords } from '../../app-core/src/device-backup.ts';
 import type { FastifyInstance } from 'fastify';
 import { initSecrets, readSecret } from '../src/secrets.ts';
 import { buildApp } from '../src/app.ts';
@@ -92,4 +93,11 @@ export async function startInstance(domain = 'org.example.com', opts: { authRequ
 /** For tests whose groups are started by ordinary members: an admin opens group.create, which is for organization admins by default. */
 export async function letMembersCreateGroups(inst: RunningInstance, adminToken: string): Promise<void> {
   await new InstanceClient(inst.url).setRule(adminToken, null, 'group.create', { actor_is_verified_member: true });
+}
+
+/** What the phone does with the 24 words: prove it holds their keys, and get the identity back. */
+export async function proveAndRestore(inst: RunningInstance, mnemonic: string): Promise<{ did: string; rotationLog: string[] }> {
+  const api = new InstanceClient(inst.url);
+  const { nonce, domain } = await api.restoreChallenge();
+  return api.restoreIdentity({ nonce, ...await proveRestoreWords({ mnemonic, domain, nonce }) });
 }

@@ -23,8 +23,8 @@ import {
   TRUST_SCHEMA_VERSION,
 } from '@coactos/vta-core';
 import { ExpoSqliteDataSource } from '@coactos/vta-core/expo';
-import { EmbeddedVtaLayer, candidateSigningKeys, generateUuid } from '@coactos/vta-core';
-import { CoactosClient, InstanceClient, decodeLog } from '@coactos/client-core';
+import { EmbeddedVtaLayer, generateUuid } from '@coactos/vta-core';
+import { CoactosClient, decodeLog } from '@coactos/client-core';
 import { installedPolyfills } from './polyfills';
 import { secureStore } from './device';
 
@@ -233,12 +233,10 @@ if (LIVE_SETUP_LINK) {
     const invite = await api.createInvite(await c1.accessToken(joined.instance), { maxUses: 3 });
     console.log(`PROBE_INVITE ${invite.joinUrl}`);
 
-    // Restore the same VTA on a second, empty layer using only the phrase + the instance.
-    const pub = new InstanceClient(joined.instance);
-    const [k0] = await candidateSigningKeys(created.mnemonic, 1);
-    const { did } = await pub.lookupByKey(Buffer.from(k0).toString('base64'));
+    // Restore the same VTA on a second, empty layer using the phrase + the log the instance has.
+    const { did, rotationLog } = await api.didLog(await c1.accessToken(joined.instance), created.did);
     const phone2 = await open(2);
-    await phone2.restoreFromSeedPhrase(created.mnemonic, did, decodeLog((await pub.didLog(did)).rotationLog), 'Probe Admin');
+    await phone2.restoreFromSeedPhrase(created.mnemonic, did, decodeLog(rotationLog), 'Probe Admin');
     const c2 = new CoactosClient(phone2);
     const me2 = await c2.client(joined.instance).me(await c2.accessToken(joined.instance));
     assert(me2.did === created.did, 'restored device signed in as someone else');

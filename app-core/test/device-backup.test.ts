@@ -8,7 +8,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { SqliteDataSource } from '@p2p-trust-stack/core/db/sqlite-data-source.js';
 import { artifactDigest, EmbeddedVtaLayer, encodeRotationLogEntry, openBackup, sealBackup, seedFromMnemonic, type HandshakeMessage } from '@coactos/vta-core';
 import {
-  APP_SCHEMA_VERSION, AppStore, backupStatus, checkRestoreWords, createBackup, recoverInterruptedRestore, restoreFromBackup, restoreFromWords,
+  APP_SCHEMA_VERSION, AppStore, backupStatus, checkRestoreWords, proveRestoreWords, createBackup, recoverInterruptedRestore, restoreFromBackup, restoreFromWords,
   setLockedDataAside, unlockWithWords,
   type RestoreDeps, type SavedOrg,
 } from '../src/index.ts';
@@ -281,8 +281,12 @@ test('something left on a phone without an identity is moved aside, not deleted'
 test('the words and the public log bring the identity back; a log that does not match them does not', async () => {
   const old = await pat();
   const log = await wireLog(await old.deps.layer());
-  const { keys } = await checkRestoreWords(old.mnemonic);
-  assert.equal(new Set(keys).size, 4);
+  await checkRestoreWords(old.mnemonic);
+  const ask = { mnemonic: old.mnemonic, domain: 'acme.example.com', nonce: 'n'.repeat(43) };
+  const { proofs } = await proveRestoreWords(ask);
+  assert.equal(new Set(proofs.map((p) => p.publicKey)).size, 4);
+  assert.ok(!JSON.stringify(proofs).includes(old.mnemonic.split(' ')[0] + ' '));
+  for (const bad of [{ domain: 'a\nb' }, { nonce: 'short' }, { nonce: `${ask.nonce}\nx` }]) await assert.rejects(proveRestoreWords({ ...ask, ...bad }), says(/does not understand/));
   await assert.rejects(checkRestoreWords('one two three'), says(/not valid/));
 
   const p = phone();

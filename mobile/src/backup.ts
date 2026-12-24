@@ -5,7 +5,7 @@
  */
 import { Directory, Filesystem } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
-import { VERSION } from '@coactos/client-core';
+import { VERSION, type RestoreProof } from '@coactos/client-core';
 import { request } from './agent';
 import { backupFileName, destinationOf, type BackupStatus, type Destination } from './backup-reminder';
 import { instances, type SavedInstance } from './shell-client';
@@ -65,8 +65,10 @@ export interface Restored { did: string; name: string; madeAt: number | null; or
 
 /** The words go to the agent on this phone and nowhere else. */
 export const restore = {
-  /** Fails when the words are not a valid phrase. The keys are public ones. */
-  checkWords: (mnemonic: string) => request<{ keys: string[] }>('restore.checkWords', { mnemonic }),
+  /** Fails when the words are not a valid phrase. */
+  checkWords: (mnemonic: string) => request<void>('restore.checkWords', { mnemonic }),
+  /** Signed on this phone, for one organization and one try. What comes back holds public keys and signatures only. */
+  prove: (p: { mnemonic: string; domain: string; nonce: string }) => request<{ proofs: RestoreProof[] }>('restore.prove', p),
   fromBackup: (p: { file: string; mnemonic: string; passphrase: string }) => request<Restored>('restore.fromBackup', p),
   /** The phone's own backup brought everything back but the key. */
   needsWords: () => request<boolean>('restore.needsWords'),

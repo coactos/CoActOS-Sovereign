@@ -17,12 +17,14 @@ import { verifyPeerVrc } from '@coactos/vta-core';
 import type { Db, DbClient } from '../db/sqlite.js';
 import type { TrustDb } from '../trust/trust-db.js';
 import * as identitiesRepo from '@p2p-trust-stack/core/db/repositories/identities-repo.js';
+import * as didDocumentsRepo from '@p2p-trust-stack/core/db/repositories/did-documents-repo.js';
 import { admitWithCredential, isRevoked } from '../trust/membership-credentials.js';
 import {
   IdentityError,
   identityUuidOf,
   registerIdentity,
   registerVta,
+  signatureVerifies,
   storedLog,
   verifyContextSignature,
   verifyDelegationFor,
@@ -31,11 +33,17 @@ import {
   type VerifiedPresentation,
 } from './member-identity.js';
 import { issueAccessToken, verifyAccessToken, type AccessClaims } from './tokens.js';
-import { DelegationError, extractEd25519PublicKey } from '@coactos/vta-core';
+import { DelegationError, encodeRotationLogEntry, extractEd25519PublicKey, primitives, type VerifiedDelegation } from '@coactos/vta-core';
 import type { DeviceService } from './device-service.js';
 import type { GovernanceService } from '../governance/governance-service.js';
 
 const CHALLENGE_TTL_S = 5 * 60;
+/** Restore challenges are not for a DID (the phone does not know it yet), so they carry this instead. */
+const RESTORE = 'restore';
+const MAX_RESTORE_KEYS = 8;
+/** A key nobody holds, to check a signature against when there is no other. */
+const NOBODYS_KEY = primitives.generateEd25519KeyPair().publicKey;
+const signInFailed = () => new IdentityError('Sign-in did not work. Check that you are a member of this organization and that this device still has access, then try again.', 401);
 const sha256hex = (s: string) => createHash('sha256').update(s).digest('hex');
 
 export interface MemberServiceDeps {
@@ -88,22 +96,30 @@ export class MemberService {
     if (typeof did !== 'string' || !did.startsWith('did:scid:vh:') || did.length > 200) {
       throw new IdentityError('did must be a did:scid:vh identifier');
     }
+    return this.#newChallenge(did);
+  }
+
+  async #newChallenge(subject: string) {
     const nonce = randomBytes(32).toString('base64url');
     const expiresAt = new Date(Date.now() + CHALLENGE_TTL_S * 1000);
     await this.deps.db.query('DELETE FROM app.auth_challenges WHERE expires_at < now()');
-    await this.deps.db.query('INSERT INTO app.auth_challenges (nonce, did, expires_at) VALUES ($1, $2, $3)', [nonce, did, expiresAt]);
+    await this.deps.db.query('INSERT INTO app.auth_challenges (nonce, did, expires_at) VALUES ($1, $2, $3)', [nonce, subject, expiresAt]);
     return { nonce, domain: this.deps.domain, expiresAt };
   }
 
   /** Consume a challenge nonce: it must exist, belong to this DID, be unexpired and unused. */
   async #consumeChallenge(client: DbClient | Db, did: string, nonce: unknown) {
     if (typeof nonce !== 'string') throw new IdentityError('nonce is required');
+    if (!await this.#takeChallenge(client, did, nonce)) throw new IdentityError('That sign-in challenge is invalid or expired. Try again.', 401);
+  }
+
+  async #takeChallenge(client: DbClient | Db, subject: string, nonce: string): Promise<boolean> {
     const r = await client.query(
       `UPDATE app.auth_challenges SET used_at = now()
         WHERE nonce = $1 AND did = $2 AND used_at IS NULL AND expires_at > now()
-        RETURNING nonce`, [nonce, did],
+        RETURNING nonce`, [nonce, subject],
     );
-    if (!r.rowCount) throw new IdentityError('That sign-in challenge is invalid or expired. Try again.', 401);
+    return Boolean(r.rowCount);
   }
 
   // ── invites ─────────────────────────────────────────────────────────────
@@ -371,64 +387,109 @@ export class MemberService {
 
   // ── sign-in ─────────────────────────────────────────────────────────────
 
+  /**
+   * Every failure before the signature is proven gets one answer, whoever is asking.
+   * What is the matter with someone's access is told only to the holder of its key.
+   */
   async login(body: { did?: unknown; nonce?: unknown; signature?: unknown; delegation?: unknown; deviceId?: unknown; signingKey?: unknown }) {
-    const did = body.did;
+    const { did, nonce, signature, deviceId } = body;
     if (typeof did !== 'string') throw new IdentityError('did is required');
+    if (typeof nonce !== 'string') throw new IdentityError('nonce is required');
+    if (typeof signature !== 'string') throw new IdentityError('signature is required');
+    if (deviceId !== undefined && typeof deviceId !== 'string') throw new IdentityError('deviceId must be text');
+
+    if (!await this.#takeChallenge(this.deps.db, did, nonce)) throw signInFailed();
     const identityUuid = identityUuidOf(did);
-    const member = (await this.deps.db.query('SELECT display_name FROM app.members WHERE identity_uuid = $1', [identityUuid])).rows[0];
-    if (!member) throw new IdentityError('You are not a member of this organization.', 403);
+    const isMember = (await this.deps.db.query('SELECT 1 FROM app.members WHERE identity_uuid = $1', [identityUuid])).rowCount === 1;
+    const statement = signedStatement('login', this.deps.domain, nonce, did);
+    /** Without a key to check against, the same work is done and the answer is no. */
+    const prove = (key: Uint8Array | null | undefined) => {
+      const good = signatureVerifies(key ?? NOBODYS_KEY, statement, signature);
+      if (!key || !good) throw signInFailed();
+    };
+    const signedIn = (dev?: string) => {
+      const { token, expiresAt } = issueAccessToken(this.deps.sessionSecret, { sub: identityUuid, did, aud: this.deps.domain, ...(dev ? { dev } : {}) });
+      return { accessToken: token, expiresAt };
+    };
 
     // A device may sign in directly with its VTA root key — the stack-agent model,
     // where the UI holds no context key. Verified against the stored rotation log.
     if (body.signingKey === 'vta') {
-      const log = await storedLog(this.deps.trust.ds, did);
-      if (!log.length) throw new IdentityError('No identity record for this member.', 403);
-      const vtaKey = extractEd25519PublicKey(log.at(-1)!.didDocument);
-      await this.#consumeChallenge(this.deps.db, did, body.nonce);
-      verifyContextSignature(vtaKey, signedStatement('login', this.deps.domain, body.nonce as string, did), body.signature);
-      const { token, expiresAt } = issueAccessToken(this.deps.sessionSecret, { sub: identityUuid, did, aud: this.deps.domain });
-      return { accessToken: token, expiresAt };
+      const latest = isMember ? (await storedLog(this.deps.trust.ds, did)).at(-1) : undefined;
+      prove(latest && extractEd25519PublicKey(latest.didDocument));
+      return signedIn();
     }
 
+    const ctx = isMember ? (await this.deps.db.query(
+      'SELECT signing_public_key, valid_until, revoked_at FROM app.member_contexts WHERE identity_uuid = $1', [identityUuid],
+    )).rows[0] as { signing_public_key: Buffer; valid_until: Date; revoked_at: Date | null } | undefined : undefined;
+
     // A linked browser signs in with its own key (never the context key).
-    if (body.deviceId !== undefined) {
-      const live = await this.deps.db.query(
-        'SELECT 1 FROM app.member_contexts WHERE identity_uuid = $1 AND revoked_at IS NULL AND valid_until > now()', [identityUuid],
-      );
-      if (!live.rowCount) throw new IdentityError('Your CoActOS access has been revoked or has expired.', 401);
-      const key = await this.deps.devices.activeDeviceKey(body.deviceId, identityUuid);
-      await this.#consumeChallenge(this.deps.db, did, body.nonce);
-      verifyContextSignature(key, signedStatement('login', this.deps.domain, body.nonce as string, did), body.signature);
-      const { token, expiresAt } = issueAccessToken(this.deps.sessionSecret, {
-        sub: identityUuid, did, aud: this.deps.domain, dev: body.deviceId as string,
-      });
-      return { accessToken: token, expiresAt };
+    if (deviceId !== undefined) {
+      const device = isMember ? await this.deps.devices.signInKey(deviceId, identityUuid) : null;
+      prove(device?.publicKey);
+      if (!ctx || ctx.revoked_at || ctx.valid_until.getTime() <= Date.now()) throw new IdentityError('Your CoActOS access has been revoked or has expired.', 401);
+      if (!device!.active) throw new IdentityError('This browser is no longer linked. Link it again with your phone.', 401);
+      await this.deps.devices.markUsed(deviceId);
+      return signedIn(deviceId);
     }
 
     // A device may present a fresher delegation (renewal); accept it if the current root key signed it.
-    if (body.delegation !== undefined) {
-      const log = await storedLog(this.deps.trust.ds, did);
-      if (!log.length) throw new IdentityError('No identity record for this member.', 403);
-      try {
-        const verified = verifyDelegationFor(did, log.at(-1)!, body.delegation);
-        await upsertContext(this.deps.db, identityUuid, { delegation: verified, delegationVc: body.delegation });
-      } catch (err) {
-        if (err instanceof DelegationError) throw new IdentityError(err.message, 401);
-        throw err;
+    let renewal: VerifiedDelegation | null = null;
+    let refused: DelegationError | null = null;
+    if (isMember && body.delegation !== undefined) {
+      const latest = (await storedLog(this.deps.trust.ds, did)).at(-1);
+      if (latest) {
+        try { renewal = verifyDelegationFor(did, latest, body.delegation); } catch (err) {
+          refused = err instanceof DelegationError ? err : new DelegationError('The delegation could not be read.');
+        }
       }
     }
+    prove(renewal?.signingPublicKey ?? (ctx && new Uint8Array(ctx.signing_public_key)));
+    if (refused) throw new IdentityError(refused.message, 401);
+    if (ctx?.revoked_at) throw new IdentityError('This device’s CoActOS access has been revoked.', 401);
+    if (renewal) await upsertContext(this.deps.db, identityUuid, { delegation: renewal, delegationVc: body.delegation });
+    else if (ctx!.valid_until.getTime() <= Date.now()) throw new IdentityError('Your CoActOS access has expired; renew it on your device.', 401);
+    return signedIn();
+  }
 
-    const ctx = (await this.deps.db.query(
-      'SELECT signing_public_key, valid_until, revoked_at FROM app.member_contexts WHERE identity_uuid = $1', [identityUuid],
-    )).rows[0] as { signing_public_key: Buffer; valid_until: Date; revoked_at: Date | null } | undefined;
-    if (!ctx || ctx.revoked_at) throw new IdentityError('This device’s CoActOS access has been revoked.', 401);
-    if (ctx.valid_until.getTime() <= Date.now()) throw new IdentityError('Your CoActOS access has expired; renew it on your device.', 401);
+  // ── restoring on a new phone ────────────────────────────────────────────
 
-    await this.#consumeChallenge(this.deps.db, did, body.nonce);
-    verifyContextSignature(new Uint8Array(ctx.signing_public_key), signedStatement('login', this.deps.domain, body.nonce as string, did), body.signature);
+  async restoreChallenge() {
+    return this.#newChallenge(RESTORE);
+  }
 
-    const { token, expiresAt } = issueAccessToken(this.deps.sessionSecret, { sub: identityUuid, did, aud: this.deps.domain });
-    return { accessToken: token, expiresAt };
+  /**
+   * Give a member's identity (DID and rotation log) to whoever holds its signing key.
+   * Every signature is checked before anything is looked up.
+   */
+  async restoreIdentity(body: { nonce?: unknown; proofs?: unknown }) {
+    const { nonce } = body;
+    if (typeof nonce !== 'string') throw new IdentityError('nonce is required');
+    const proofs = (Array.isArray(body.proofs) ? body.proofs : []) as Array<{ publicKey?: unknown; signature?: unknown } | null>;
+    if (!proofs.length || proofs.length > MAX_RESTORE_KEYS) throw new IdentityError(`proofs must hold 1–${MAX_RESTORE_KEYS} signed keys`);
+    if (!await this.#takeChallenge(this.deps.db, RESTORE, nonce)) throw signInFailed();
+    const keys = proofs.map((p) => {
+      const key = Buffer.from(typeof p?.publicKey === 'string' ? p.publicKey : '', 'base64');
+      const statement = signedStatement('restore', this.deps.domain, nonce, key.toString('base64'));
+      if (key.length !== 32 || !signatureVerifies(new Uint8Array(key), statement, p?.signature)) throw signInFailed();
+      return key;
+    });
+    const ds = this.deps.trust.ds;
+    for (const key of keys) {
+      const row = await ds.get<{ identity_uuid: string }>(
+        `SELECT k.identity_uuid FROM keys k JOIN identities i ON i.uuid = k.identity_uuid
+          WHERE k.key_type = 'ed25519' AND k.public_key = ? AND i.role = 'vta' AND i.custody = 'remote' LIMIT 1`, key,
+      );
+      const doc = row ? await didDocumentsRepo.findPrimaryForIdentity(ds, row.identity_uuid) : null;
+      if (doc) return { did: doc.did as string, rotationLog: await this.rotationLog(doc.did) };
+    }
+    throw new IdentityError('No member uses that key here', 404);
+  }
+
+  /** A known identity's rotation log as it goes over the wire; empty when unknown. */
+  async rotationLog(did: string): Promise<string[]> {
+    return (await storedLog(this.deps.trust.ds, did)).map((e) => Buffer.from(encodeRotationLogEntry(e)).toString('base64'));
   }
 
   /** Resolve a bearer token to a current member (membership and context re-checked every time). */

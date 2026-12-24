@@ -61,10 +61,10 @@ test('in person: scan, compare the code, both confirm, each holds the other’s 
   // Each wallet holds both credentials; each verifies from the issuer's rotation log.
   const [rel] = await ada.client.relationships();
   assert.deepEqual([rel.peerName, rel.verified, rel.method], ['Bo', true, 'in_person']);
-  const boLog = verifyVtaLog(bo.did, (await api().didLog(bo.did)).rotationLog).log;
+  const boLog = verifyVtaLog(bo.did, (await api().didLog(await tok(ada), bo.did)).rotationLog).log;
   const v = verifyPeerVrc(rel.received, boLog, { issuer: bo.did, subject: ada.did });
   assert.equal(v.claim.relationshipType, 'peer-relationship');
-  assert.equal(v.claim.rfiDigest, (verifyPeerVrc(rel.issued, verifyVtaLog(ada.did, (await api().didLog(ada.did)).rotationLog).log)).claim.rfiDigest);
+  assert.equal(v.claim.rfiDigest, (verifyPeerVrc(rel.issued, verifyVtaLog(ada.did, (await api().didLog(await tok(bo), ada.did)).rotationLog).log)).claim.rfiDigest);
   assert.deepEqual((await bo.client.relationships()).map((r) => [r.peerName, r.verified]), [['Ada', true]]);
 
   // The instance kept nothing: no handshake and no credentials left.

@@ -13,7 +13,7 @@
 import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { SqliteDataSource } from '@p2p-trust-stack/core/db/sqlite-data-source.js';
-import { sha256 } from '@p2p-trust-stack/core/crypto/primitives.js';
+import { sha256, signEd25519 } from '@p2p-trust-stack/core/crypto/primitives.js';
 import type { RotationLogEntry } from '@p2p-trust-stack/core/did/rotation-types.js';
 import {
   BackupFileError, EmbeddedVtaLayer, ROOT_SEED_KEY, TRUST_SCHEMA_VERSION, checkBackupFile, decodeRotationLogEntry, encodeRotationLogEntry,
@@ -138,10 +138,28 @@ export async function backupStatus(input: Omit<BackupInput, 'home' | 'app'>): Pr
 
 // ── putting an identity back ────────────────────────────────────────────────
 
-/** Check the words, and give the public keys an organization can look the identity up by. */
-export async function checkRestoreWords(mnemonic: string, count = 4): Promise<{ keys: string[] }> {
-  const seed = await seedFromMnemonic(mnemonic);
-  return { keys: Array.from({ length: count }, (_, i) => b64(rotationKeyPair(seed, i).publicKey)) };
+/** Fails when the words are not a valid phrase. */
+export async function checkRestoreWords(mnemonic: string): Promise<void> {
+  await seedFromMnemonic(mnemonic);
+}
+
+export interface RestoreProof { publicKey: string; signature: string }
+
+/**
+ * Show an organization that this phone holds the identity's keys, so it gives the identity
+ * back. The text is client-core's `signedStatement('restore', …)`; it is put together here so
+ * that these keys sign nothing else.
+ */
+export async function proveRestoreWords(input: { mnemonic: string; domain: string; nonce: string }, count = 4): Promise<{ proofs: RestoreProof[] }> {
+  if (!/^[a-z0-9.:-]{1,255}$/i.test(input.domain) || !/^[\w-]{16,128}$/.test(input.nonce)) throw new Error('The organization sent something this app does not understand.');
+  const seed = await seedFromMnemonic(input.mnemonic);
+  return {
+    proofs: Array.from({ length: count }, (_, i) => {
+      const { publicKey, secretKey } = rotationKeyPair(seed, i);
+      const text = `coactos-restore/v1\n${input.domain}\n${input.nonce}\n${b64(publicKey)}`;
+      return { publicKey: b64(publicKey), signature: b64(signEd25519(new TextEncoder().encode(text), secretKey)) };
+    }),
+  };
 }
 
 export interface Restored { did: string; name: string; madeAt: number | null; orgs: SavedOrg[] }

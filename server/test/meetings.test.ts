@@ -160,7 +160,7 @@ test('the agenda fills from open tensions; "Decide now" opens a live consent dec
   const signed = await alan.client.signRequest(inst.url, ceremonyId);
   assert.equal(signed.status, 'complete');
   const v = verifySignatureCredential(signed.signers[0].vc!, {
-    log: verifyVtaLog(alan.did, (await api().didLog(alan.did)).rotationLog).log,
+    log: verifyVtaLog(alan.did, (await api().didLog(await tok(lin), alan.did)).rotationLog).log,
     expect: { signedDigest: artifactDigest(minutes), intent: 'attest-outcome', artifactType: 'meeting-minutes' },
   });
   assert.equal(v.signerDid, alan.did);

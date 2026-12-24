@@ -38,6 +38,7 @@ export function registerBackupOps(channel, run, send, deps) {
   bon('backup.status', async (c, p) => c.backupStatus(await state(p)));
 
   bon('restore.checkWords', (c, p) => c.checkRestoreWords(String(p.mnemonic ?? '')));
+  bon('restore.prove', (c, p) => c.proveRestoreWords({ mnemonic: String(p.mnemonic ?? ''), domain: String(p.domain ?? ''), nonce: String(p.nonce ?? '') }));
   bon('restore.fromBackup', (c, p) => alone(() => c.restoreFromBackup(deps, {
     file: new Uint8Array(Buffer.from(String(p.file ?? ''), 'base64')), mnemonic: String(p.mnemonic ?? ''), passphrase: String(p.passphrase ?? ''),
   })));

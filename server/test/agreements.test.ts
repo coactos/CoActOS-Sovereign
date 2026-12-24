@@ -70,7 +70,7 @@ test('a group agreement ratifies; a joiner is prompted and signs; a leaver drops
   // Each signature verifies against exactly the published text.
   const vc = graceSigned.signers[0].vc!;
   verifySignatureCredential(vc, {
-    log: verifyVtaLog(grace.did, (await api().didLog(grace.did)).rotationLog).log,
+    log: verifyVtaLog(grace.did, (await api().didLog(g, grace.did)).rotationLog).log,
     expect: { signedDigest: artifactDigest(d.versions[0].artifact), intent: 'assent', artifactId: d.versions[0].artifactId! },
   });
   assert.equal(d.versions[0].artifact!.content, 'We clean as we go and label leftovers.');

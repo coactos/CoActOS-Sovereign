@@ -144,6 +144,8 @@ export interface CommunityPolicy {
   catalog: string[];
 }
 
+export interface RestoreProof { publicKey: string; signature: string }
+
 export interface NewCircle {
   name: string;
   description?: string;
@@ -1506,12 +1508,18 @@ export class InstanceClient {
   }
 
   // ── identity resolution (the instance as a did:scid:vh anchor) ─────────
-  didLog(did: string) {
-    return this.#call<{ did: string; rotationLog: string[] }>('GET', `/api/v1/did/${encodeURIComponent(did)}/log`);
+  didLog(token: string, did: string) {
+    return this.#call<{ did: string; rotationLog: string[] }>('GET', `/api/v1/did/${encodeURIComponent(did)}/log`, { token });
   }
 
-  lookupByKey(publicKeyB64: string) {
-    return this.#call<{ did: string }>('GET', `/api/v1/did/lookup?publicKey=${encodeURIComponent(publicKeyB64)}`);
+  // ── restoring from the 24 words ─────────────────────────────────────────
+  restoreChallenge() {
+    return this.#call<{ nonce: string; domain: string; expiresAt: string }>('POST', '/api/v1/restore/challenge', { body: {} });
+  }
+
+  /** The identity one of these keys belongs to. Each key signs the `restore` statement. */
+  restoreIdentity(body: { nonce: string; proofs: RestoreProof[] }) {
+    return this.#call<{ did: string; rotationLog: string[] }>('POST', '/api/v1/restore/identity', { body });
   }
 }
 

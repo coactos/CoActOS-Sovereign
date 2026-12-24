@@ -1,5 +1,5 @@
 /** Restoring an identity: finding it at an organization, and what to ask before that organization is sent anything. */
-import { skillKey, type InstanceClient, type MyOrgProfile, type MySkills, type SharedProfile, type SharedSkill } from '@coactos/client-core';
+import { challengeIsFrom, skillKey, type InstanceClient, type MyOrgProfile, type MySkills, type RestoreProof, type SharedProfile, type SharedSkill } from '@coactos/client-core';
 import type { RestoreState } from './personal-space';
 
 /** An organization's address as a person types it: `acme.example.com`, or any page on it. Some browsers accept a space in it, as %20. */
@@ -25,14 +25,23 @@ export async function organizationAt(api: Pick<InstanceClient, 'info'>, address:
   return { orgName: info.orgName || host };
 }
 
-/** The identity these keys belong to, with its public log, as one organization has them. */
-export async function findIdentity(api: Pick<InstanceClient, 'lookupByKey' | 'didLog'>, keys: string[], orgName: string): Promise<{ did: string; log: string[] }> {
+/** The identity these words belong to, with its log, as one organization has them. `prove` signs with the words' keys. */
+export async function findIdentity(
+  api: Pick<InstanceClient, 'restoreChallenge' | 'restoreIdentity'>,
+  prove: (challenge: { domain: string; nonce: string }) => Promise<{ proofs: RestoreProof[] }>, address: string, orgName: string,
+): Promise<{ did: string; log: string[] }> {
   try {
-    for (const key of keys) {
-      let did: string;
-      try { ({ did } = await api.lookupByKey(key)); } catch (e) { if (statusOf(e) === 404) continue; throw e; }
-      return { did, log: (await api.didLog(did)).rotationLog };
-    }
+    const { nonce, domain } = await api.restoreChallenge().catch((e) => {
+      if (statusOf(e) !== 404) throw e;
+      throw new Error(`${orgName} needs a newer version of CoActOS on its server before your words can be used there. Ask its admins to update it, try another of your organizations, or use a backup file.`);
+    });
+    // What is signed is good at this organization only.
+    if (!challengeIsFrom(address, domain)) throw new Error(`${new URL(address).host} answers for another address, ${domain}. Check which one is your organization's.`);
+    const { proofs } = await prove({ nonce, domain });
+    try {
+      const { did, rotationLog } = await api.restoreIdentity({ nonce, proofs });
+      return { did, log: rotationLog };
+    } catch (e) { if (statusOf(e) !== 404) throw e; }
   } catch (e) {
     if (statusOf(e) === 429) throw new Error(`${orgName} has had too many tries. Wait a minute, then try again.`);
     if (statusOf(e) === 0) throw new Error(`${orgName} stopped answering. Check your connection, then try again. Nothing was changed.`);

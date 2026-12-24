@@ -210,16 +210,16 @@ export class DeviceService {
     return { revoked: true };
   }
 
-  /** For sign-in: the device's key if it is a live link of this member. */
-  async activeDeviceKey(deviceId: unknown, identityUuid: string): Promise<Uint8Array> {
-    if (typeof deviceId !== 'string') throw new IdentityError('deviceId is required');
+  /** For sign-in: the key this member's browser was linked with, and whether the link is still live. */
+  async signInKey(deviceId: string, identityUuid: string): Promise<{ publicKey: Uint8Array; active: boolean } | null> {
     const d = (await this.#db.query(
-      `SELECT public_key FROM app.linked_devices
-        WHERE id = $1 AND identity_uuid = $2 AND revoked_at IS NULL AND expires_at > now()`, [deviceId, identityUuid],
+      'SELECT public_key, revoked_at, expires_at FROM app.linked_devices WHERE id = $1 AND identity_uuid = $2', [deviceId, identityUuid],
     )).rows[0];
-    if (!d) throw new IdentityError('This browser is no longer linked. Link it again with your phone.', 401);
+    return d ? { publicKey: new Uint8Array(d.public_key), active: !d.revoked_at && d.expires_at.getTime() > Date.now() } : null;
+  }
+
+  async markUsed(deviceId: string): Promise<void> {
     await this.#db.query('UPDATE app.linked_devices SET last_used_at = now() WHERE id = $1', [deviceId]);
-    return new Uint8Array(d.public_key);
   }
 
   async isActive(deviceId: string): Promise<boolean> {

@@ -79,10 +79,14 @@ export function verifyDelegationFor(
 
 export function verifyContextSignature(publicKey: Uint8Array, statement: string, signatureB64: unknown): void {
   if (typeof signatureB64 !== 'string') throw new IdentityError('signature is required');
-  const sig = new Uint8Array(Buffer.from(signatureB64, 'base64'));
-  if (sig.length !== 64 || !primitives.verifyEd25519(sig, new TextEncoder().encode(statement), publicKey)) {
+  if (!signatureVerifies(publicKey, statement, signatureB64)) {
     throw new IdentityError('signature does not verify against the CoActOS context key', 401);
   }
+}
+
+export function signatureVerifies(publicKey: Uint8Array, statement: string, signatureB64: unknown): boolean {
+  const sig = new Uint8Array(Buffer.from(typeof signatureB64 === 'string' ? signatureB64 : '', 'base64'));
+  return sig.length === 64 && primitives.verifyEd25519(sig, new TextEncoder().encode(statement), publicKey);
 }
 
 /**

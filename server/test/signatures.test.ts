@@ -73,7 +73,7 @@ test('a role assignment produces two signatures, verifiable offline from the pho
   const kept = await grace.vta.listSignatures(done.artifactId);
   assert.equal(kept.length, 2);
   for (const k of kept) {
-    const log = verifyVtaLog(k.vc.issuer, (await api().didLog(k.vc.issuer)).rotationLog).log;
+    const log = verifyVtaLog(k.vc.issuer, (await api().didLog(await tok(grace), k.vc.issuer)).rotationLog).log;
     const v = verifySignatureCredential(k.vc, { log, expect: { signedDigest: artifactDigest(done.artifact), artifactId: done.artifactId } });
     assert.ok([ada.did, grace.did].includes(v.signerDid));
   }

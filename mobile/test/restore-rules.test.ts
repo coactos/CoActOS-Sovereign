@@ -21,16 +21,25 @@ test('an unreachable server, another website, an unknown identity and too many t
   await assert.rejects(organizationAt({ info: (async () => null) as never }, at), says(/no CoActOS organization at/));
   assert.deepEqual(await organizationAt({ info: (async () => ({ domain: 'x', orgName: 'Acme' })) as never }, at), { orgName: 'Acme' });
 
-  const asked: string[] = [];
+  const signed: unknown[] = [];
+  const prove = async (ch: { domain: string; nonce: string }) => { signed.push(ch); return { proofs: [{ publicKey: 'k', signature: 's' }] }; };
   const api = {
-    lookupByKey: async (k: string) => { asked.push(k); if (k !== 'b') await failing(404)(); return { did: 'did:x' }; },
-    didLog: async () => ({ did: 'did:x', rotationLog: ['e'] }),
+    restoreChallenge: async () => ({ nonce: 'n', domain: 'acme.example.com', expiresAt: '' }),
+    restoreIdentity: async (b: unknown) => { assert.deepEqual(b, { nonce: 'n', proofs: [{ publicKey: 'k', signature: 's' }] }); return { did: 'did:x', rotationLog: ['e'] }; },
   };
-  assert.deepEqual(await findIdentity(api, ['a', 'b', 'c'], 'Acme'), { did: 'did:x', log: ['e'] });
-  assert.deepEqual(asked, ['a', 'b']);
-  await assert.rejects(findIdentity(api, ['a', 'c'], 'Acme'), says(/Acme does not know an identity with these words/));
-  await assert.rejects(findIdentity({ ...api, lookupByKey: failing(429) }, ['a'], 'Acme'), says(/Wait a minute/));
-  await assert.rejects(findIdentity({ ...api, didLog: failing(0) }, ['b'], 'Acme'), says(/Nothing was changed/));
+  assert.deepEqual(await findIdentity(api, prove, at, 'Acme'), { did: 'did:x', log: ['e'] });
+  assert.deepEqual(signed, [{ nonce: 'n', domain: 'acme.example.com' }]);
+  await assert.rejects(findIdentity({ ...api, restoreIdentity: failing(404) }, prove, at, 'Acme'), says(/Acme does not know an identity with these words/));
+  await assert.rejects(findIdentity({ ...api, restoreChallenge: failing(429) }, prove, at, 'Acme'), says(/Wait a minute/));
+  await assert.rejects(findIdentity({ ...api, restoreIdentity: failing(0) }, prove, at, 'Acme'), says(/Nothing was changed/));
+
+  // Nothing is signed for an older server, or for one that names another organization.
+  signed.length = 0;
+  await assert.rejects(findIdentity({ ...api, restoreChallenge: failing(404) }, prove, at, 'Acme'), says(/newer version of CoActOS/));
+  await assert.rejects(findIdentity(api, prove, 'https://other.example.com', 'Other'), says(/answers for another address, acme.example.com/));
+  assert.deepEqual(signed, []);
+  const dev = { ...api, restoreChallenge: async () => ({ nonce: 'n', domain: 'localhost', expiresAt: '' }) };
+  assert.ok(await findIdentity(dev, prove, 'http://192.168.1.5:3001', 'Acme'), 'a development server');
 });
 
 test('the person is asked only when an organization has something newer that differs', () => {

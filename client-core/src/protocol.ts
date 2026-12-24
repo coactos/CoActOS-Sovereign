@@ -6,15 +6,29 @@
 /** The app context CoActOS provisions on a person's VTA. */
 export const CONTEXT_ID = 'coactos';
 
-export type SignedPurpose = 'setup' | 'join' | 'apply' | 'login' | 'link' | 'formalize' | 'listing' | 'petition' | 'endorse';
+export type SignedPurpose = 'setup' | 'join' | 'apply' | 'login' | 'link' | 'formalize' | 'listing' | 'petition' | 'endorse' | 'restore';
 
 /**
  * The exact text a device signs with its CoActOS context key. Binding the
  * purpose, instance domain, server nonce and DID prevents replay across
- * purposes, instances and identities.
+ * purposes, instances and identities. For `restore` the phone does not know its
+ * DID yet, so the public key (base64) that signs takes its place.
  */
 export function signedStatement(purpose: SignedPurpose, domain: string, nonce: string, did: string): string {
   return `coactos-${purpose}/v1\n${domain}\n${nonce}\n${did}`;
+}
+
+/**
+ * Whether a challenge naming `domain` may be signed for the organization at `address`: a
+ * signature is good at the domain it names, so that has to be the one we are talking to.
+ * Development servers call themselves `localhost`, or run on this computer.
+ */
+export function challengeIsFrom(address: string, domain: string): boolean {
+  try {
+    const at = new URL(address).hostname;
+    const named = new URL(`https://${domain}`).hostname;
+    return named === at || named === 'localhost' || ['localhost', '127.0.0.1', '[::1]'].includes(at);
+  } catch { return false; }
 }
 
 export type CoactosLink =

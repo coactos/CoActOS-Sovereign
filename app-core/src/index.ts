@@ -17,7 +17,7 @@ export type {
 } from './store.js';
 export { APP_MIGRATIONS, APP_SCHEMA_VERSION } from './migrations.js';
 export {
-  backupStatus, checkRestoreWords, createBackup, recoverInterruptedRestore, restoreFromBackup, restoreFromWords,
+  backupStatus, checkRestoreWords, createBackup, proveRestoreWords, recoverInterruptedRestore, restoreFromBackup, restoreFromWords,
   setLockedDataAside, unlockWithWords,
-  type BackupProfile, type ProfilesPort, type RestoreDeps, type Restored, type SavedOrg, type StackPort,
+  type BackupProfile, type ProfilesPort, type RestoreDeps, type RestoreProof, type Restored, type SavedOrg, type StackPort,
 } from './device-backup.js';

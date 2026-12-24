@@ -49,11 +49,9 @@ import { PersonalSpaceService } from './personal/personal-space-service.js';
 import { MemberSkillService } from './personal/member-skill-service.js';
 import { MemberProfileService } from './personal/member-profile-service.js';
 import { AuditLog } from './audit/audit-log.js';
-import { IdentityError, storedLog } from './identity/member-identity.js';
+import { IdentityError } from './identity/member-identity.js';
 import { RateLimiter } from './rate-limit.js';
 import { readSecret } from './secrets.js';
-import * as didDocumentsRepo from '@p2p-trust-stack/core/db/repositories/did-documents-repo.js';
-import { encodeRotationLogEntry } from '@coactos/vta-core';
 import { VERSION } from '@coactos/client-core/version';
 
 declare module 'fastify' {
@@ -831,24 +829,16 @@ document.addEventListener('click', function (e) {
     devices.revoke(req.member!, req.params.id));
 
   // ── identity resolution: this instance is a did:scid:vh anchor for its members ──
-  app.get<{ Params: { did: string } }>(`${API}/did/:did/log`, async (req, reply) => {
-    const log = await storedLog(deps.trust.ds, req.params.did);
-    if (!log.length) return reply.status(404).send({ error: 'Unknown DID' });
-    return { did: req.params.did, rotationLog: log.map((e) => Buffer.from(encodeRotationLogEntry(e)).toString('base64')) };
+  app.get<{ Params: { did: string } }>(`${API}/did/:did/log`, { preHandler: requireMember }, async (req, reply) => {
+    const rotationLog = await members.rotationLog(req.params.did);
+    if (!rotationLog.length) return reply.status(404).send({ error: 'Unknown DID' });
+    return { did: req.params.did, rotationLog };
   });
 
-  /** Restore helper: which member DID currently uses this signing key? */
-  app.get<{ Querystring: { publicKey?: string } }>(`${API}/did/lookup`, { preHandler: limit(lookupLimiter) }, async (req, reply) => {
-    const key = Buffer.from(String(req.query.publicKey ?? ''), 'base64');
-    if (key.length !== 32) return reply.status(400).send({ error: 'publicKey must be a base64 Ed25519 key' });
-    const row = await deps.trust.ds.get<{ identity_uuid: string }>(
-      `SELECT k.identity_uuid FROM keys k JOIN identities i ON i.uuid = k.identity_uuid
-        WHERE k.key_type = 'ed25519' AND k.public_key = ? AND i.role = 'vta' AND i.custody = 'remote' LIMIT 1`, key,
-    );
-    const doc = row ? await didDocumentsRepo.findPrimaryForIdentity(deps.trust.ds, row.identity_uuid) : null;
-    if (!doc) return reply.status(404).send({ error: 'No member uses that key here' });
-    return { did: doc.did };
-  });
+  /** Restoring from the 24 words: the phone proves it holds an identity's key, and gets that identity back. */
+  app.post(`${API}/restore/challenge`, { preHandler: limit(lookupLimiter) }, async () => members.restoreChallenge());
+  app.post<{ Body: Record<string, unknown> }>(`${API}/restore/identity`, { preHandler: limit(lookupLimiter) }, async (req) =>
+    members.restoreIdentity(req.body ?? {}));
 
   return app;
 }

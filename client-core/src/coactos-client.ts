@@ -13,7 +13,7 @@ import {
   type AppContextBundle,
   type RotationLogEntry,
 } from '@coactos/vta-core';
-import { CONTEXT_ID, linkFingerprint, parseCoactosLink, signedStatement, type SignedPurpose } from './protocol.js';
+import { CONTEXT_ID, linkFingerprint, parseCoactosLink, signedStatement, challengeIsFrom, type SignedPurpose } from './protocol.js';
 
 /** How long a browser's delegated keys stay valid (it can be linked again after). */
 const LINK_DELEGATION_DAYS = 90;
@@ -64,7 +64,11 @@ export class CoactosClient {
     return { did: bundle.vtaDid, rotationLog: encodeLog(await this.#agent.rotationLog()), delegation: bundle.delegation, bundle };
   }
 
-  #sign(bundle: AppContextBundle, purpose: SignedPurpose, domain: string, nonce: string): string {
+  /** Sign a challenge that `api` answered with, for that organization and no other. */
+  #sign(api: InstanceClient, bundle: AppContextBundle, purpose: SignedPurpose, domain: string, nonce: string): string {
+    if (!challengeIsFrom(api.baseUrl, domain)) {
+      throw new Error(`${new URL(api.baseUrl).host} answers for another address, ${domain}, so nothing was signed. Check your organization's address.`);
+    }
     const statement = signedStatement(purpose, domain, nonce, bundle.vtaDid);
     return b64(primitives.signEd25519(new TextEncoder().encode(statement), bundle.signingKeyPair.secretKey));
   }
@@ -83,7 +87,7 @@ export class CoactosClient {
     const p = await this.#presentation();
     const out = await api.setupEnroll({
       token, name: displayName, did: p.did, rotationLog: p.rotationLog, delegation: p.delegation,
-      signature: this.#sign(p.bundle, 'setup', challenge.domain, challenge.nonce),
+      signature: this.#sign(api, p.bundle, 'setup', challenge.domain, challenge.nonce),
     });
     return { instance: api.baseUrl, orgName: out.orgName, role: 'founding_admin' };
   }
@@ -94,7 +98,7 @@ export class CoactosClient {
     const challenge = await api.challenge(p.did);
     const out = await api.join({
       token, name: displayName, did: p.did, rotationLog: p.rotationLog, delegation: p.delegation,
-      nonce: challenge.nonce, signature: this.#sign(p.bundle, 'join', challenge.domain, challenge.nonce),
+      nonce: challenge.nonce, signature: this.#sign(api, p.bundle, 'join', challenge.domain, challenge.nonce),
     });
     return { instance: api.baseUrl, orgName: out.orgName, role: 'member' };
   }
@@ -106,7 +110,7 @@ export class CoactosClient {
     const challenge = await api.challenge(p.did);
     const out = await api.applyToJoin({
       token, name: displayName, did: p.did, rotationLog: p.rotationLog, delegation: p.delegation,
-      nonce: challenge.nonce, signature: this.#sign(p.bundle, 'apply', challenge.domain, challenge.nonce),
+      nonce: challenge.nonce, signature: this.#sign(api, p.bundle, 'apply', challenge.domain, challenge.nonce),
     });
     return { instance: api.baseUrl, orgName: out.orgName, applied: out.applied };
   }
@@ -120,7 +124,7 @@ export class CoactosClient {
     const challenge = await api.challenge(bundle.vtaDid);
     const res = await api.login({
       did: bundle.vtaDid, nonce: challenge.nonce, delegation: bundle.delegation,
-      signature: this.#sign(bundle, 'login', challenge.domain, challenge.nonce),
+      signature: this.#sign(api, bundle, 'login', challenge.domain, challenge.nonce),
     });
     this.#tokens.set(api.baseUrl, { accessToken: res.accessToken, expiresAt: Date.parse(res.expiresAt) });
     return res.accessToken;
@@ -167,7 +171,7 @@ export class CoactosClient {
     const api = this.client(instance);
     const bundle = await this.#context();
     const ch = await api.challenge(bundle.vtaDid);
-    const signature = this.#sign(bundle, 'formalize', ch.domain, `${ch.nonce}:${circleId}`);
+    const signature = this.#sign(api, bundle, 'formalize', ch.domain, `${ch.nonce}:${circleId}`);
     return api.formalizeCircle(await this.accessToken(instance), circleId, { nonce: ch.nonce, signature });
   }
 
@@ -191,7 +195,7 @@ export class CoactosClient {
     const api = this.client(instance);
     const bundle = await this.#context();
     const ch = await api.challenge(bundle.vtaDid);
-    const signature = this.#sign(bundle, 'listing', ch.domain, `${ch.nonce}:${circleId}`);
+    const signature = this.#sign(api, bundle, 'listing', ch.domain, `${ch.nonce}:${circleId}`);
     return api.setSpaceListing(await this.accessToken(instance), circleId, { ...opts, nonce: ch.nonce, signature });
   }
 
@@ -210,7 +214,7 @@ export class CoactosClient {
     const api = this.client(instance);
     const bundle = await this.#context();
     const ch = await api.challenge(bundle.vtaDid);
-    const signature = this.#sign(bundle, 'petition', ch.domain, `${ch.nonce}:${circleId}`);
+    const signature = this.#sign(api, bundle, 'petition', ch.domain, `${ch.nonce}:${circleId}`);
     return api.filePetition(await this.accessToken(instance), circleId, {
       ...(message ? { message } : {}), nonce: ch.nonce, signature,
     });
@@ -221,7 +225,7 @@ export class CoactosClient {
     const api = this.client(instance);
     const bundle = await this.#context();
     const ch = await api.challenge(bundle.vtaDid);
-    const signature = this.#sign(bundle, 'endorse', ch.domain, `${ch.nonce}:${petitionId}`);
+    const signature = this.#sign(api, bundle, 'endorse', ch.domain, `${ch.nonce}:${petitionId}`);
     return api.endorsePetition(await this.accessToken(instance), petitionId, { nonce: ch.nonce, signature });
   }
 
@@ -289,7 +293,7 @@ export class CoactosClient {
     let kept = 0;
     for (const s of ceremony.signers) {
       if (!s.vc) continue;
-      const { rotationLog } = await api.didLog(s.did);
+      const { rotationLog } = await api.didLog(await this.accessToken(instance), s.did);
       await this.#agent.keepSignature(s.vc as never, rotationLog);
       kept++;
     }
@@ -364,7 +368,7 @@ export class CoactosClient {
     const tok = await this.accessToken(instance);
     let { session: s } = await api.connection(tok, sessionId);
     if (!s.peer || !s.request || !s.accept) return s;
-    const { rotationLog } = await api.didLog(s.peer.did);
+    const { rotationLog } = await api.didLog(tok, s.peer.did);
     const complete = () => this.#agent.completeRelationship({
       instance: s.instance, session: s.id, nonce: s.nonce, method: s.method,
       peer: { did: s.peer!.did, name: s.peer!.displayName, rotationLog },
