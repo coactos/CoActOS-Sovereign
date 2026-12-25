@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { actionWords, nameOf } from '../src/agent-words.js';
+import { actionWords, nameOf, useWords } from '../src/agent-words.js';
 
 test('what an agent did reads as a sentence, and a refusal says so', () => {
   assert.equal(actionWords({ tool: 'update_task', outcome: 'done' }), 'Updated a task');
@@ -14,4 +14,11 @@ test('what an agent did reads as a sentence, and a refusal says so', () => {
 test('an AI agent is always named as one', () => {
   assert.equal(nameOf({ displayName: 'Scribe', agent: true }), 'Scribe (AI agent)');
   assert.equal(nameOf({ displayName: 'Grace' }), 'Grace');
+});
+
+test('AI use says what was used, of what, and why an agent has stopped', () => {
+  const u = { month: '2026-12', spentCents: 120, limitCents: 1000, runs: 1, state: 'ok' as const };
+  assert.match(useWords(u).line, /^\$1\.20 of \$10\.00 in .+, over 1 run$/);
+  assert.equal(useWords(u).note, null);
+  assert.match(useWords({ ...u, state: 'resting' }).note!, /until next month/);
 });

@@ -1,5 +1,5 @@
 /** How the app says where an AI agent stands. */
-import type { AgentAction, AgentState } from '@coactos/client-core';
+import type { AgentAction, AgentState, AgentUse } from '@coactos/client-core';
 
 export const AGENT_STATE: Record<AgentState, { label: string; tone: 'muted' | 'ok' | 'danger' | 'warm' }> = {
   waiting: { label: 'Waiting for its sponsor', tone: 'warm' },
@@ -17,6 +17,16 @@ export const longDate = (d: string): string => new Date(d).toLocaleDateString(un
 
 /** A person's or agent's name, saying so when it is an AI agent. */
 export const nameOf = (p: { displayName: string; agent?: boolean }): string => (p.agent ? `${p.displayName} (AI agent)` : p.displayName);
+
+const dollars = (cents: number): string => `$${(cents / 100).toFixed(2)}`;
+/** "$1.20 of $10.00 in December, over 9 runs", and what to know when it has stopped. */
+export function useWords(u: AgentUse): { line: string; note: string | null } {
+  const month = new Date(`${u.month}-15T12:00:00`).toLocaleDateString(undefined, { month: 'long' });
+  return {
+    line: `${dollars(u.spentCents)} of ${dollars(u.limitCents)} in ${month}, over ${u.runs} run${u.runs === 1 ? '' : 's'}`,
+    note: u.state === 'resting' ? 'It has used its allowance, so it starts no new work until next month.' : u.state === 'trouble' ? 'Its last attempts to work failed. Whoever runs it can see why.' : null,
+  };
+}
 
 const DID: Record<string, string> = {
   update_task: 'Updated a task', comment_on_task: 'Commented on a task', draft_document: 'Drafted a document', revise_document: 'Revised its document',

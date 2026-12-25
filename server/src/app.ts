@@ -923,6 +923,7 @@ document.addEventListener('click', function (e) {
     return agents.login(req.body ?? {});
   });
   app.get(`${API}/agent/me`, { preHandler: requireAgent }, async (req) => agents.self(req.member!));
+  app.post<{ Body: Record<string, unknown> }>(`${API}/agent/use`, { preHandler: requireAgent }, async (req) => { req.auditNote = null; return agents.reportUse(req.member!, req.body ?? {}); });
   // Where an agent does its work: tools over the Model Context Protocol. Failures are answered in its own format.
   app.post(`${API}/agent/mcp`, async (req, reply) => {
     req.auditNote = null;

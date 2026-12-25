@@ -2,6 +2,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { AgentClient, InstanceClient, type McpMessage } from '@coactos/client-core';
+import { due } from '../src/agents/agent-tools.ts';
 import { deviceWithVta } from '../scripts/device-sim.ts';
 import { startInstance, type RunningInstance } from './helpers.ts';
 
@@ -285,4 +286,27 @@ test('with two roles it has to say which, and each reaches only its own group', 
   assert.ok(!(await use('list_tasks', { role: a, which: 'all' })).tasks.some((t: any) => t.name === 'Secret'));
   assert.ok((await use('list_tasks', { role: 'keeper', which: 'all' })).tasks.some((t: any) => t.name === 'Secret'));
   await refused('request_spending', { role: a, amount: 1, what_for: 'x' }, /no spending authority|not/i);
+});
+
+test('a due date is a day, and is late only once that day is over everywhere', async () => {
+  const at = (iso: string) => due({ dueDate: '2026-12-24T00:00:00.000Z', isCompleted: false }, Date.parse(iso));
+  assert.deepEqual(at('2026-12-25T05:50:00Z'), { dueDate: '2026-12-24', overdue: false }); // still the 24th in the Americas
+  assert.equal(at('2026-12-25T12:00:00Z').overdue, true);
+  assert.deepEqual(due({ dueDate: null, isCompleted: false }), { dueDate: null, overdue: false });
+  assert.equal(due({ dueDate: '2020-01-01', isCompleted: true }).overdue, false);
+});
+
+test('its program tells what AI it used: the sponsor sees it and hears once that it had to stop', async () => {
+  const use = { month: '2026-12', spentCents: 120, limitCents: 1000, runs: 9, state: 'ok' as const };
+  const seen = async (d: Dev) => (await api().agent(await tok(d), botId)).agent.use;
+  assert.equal(await seen(grace), null);
+  await bot.agent.reportUse(inst.url, use);
+  assert.deepEqual(await seen(grace), use);
+  const other = await deviceWithVta('Olu');
+  await other.client.useLink((await api().createInvite(await tok(ada), { maxUses: 1 })).joinUrl, 'Olu');
+  assert.equal(await seen(other), null);
+  for (const spentCents of [1000, 1001]) await bot.agent.reportUse(inst.url, { ...use, spentCents, state: 'resting' });
+  assert.equal((await told(grace, /used its AI allowance/)).length, 1);
+  await assert.rejects(bot.agent.reportUse(inst.url, { ...use, spentCents: -1 }), /whole number/);
+  await assert.rejects(bot.agent.reportUse(inst.url, { ...use, month: 'soon' }), /month/);
 });

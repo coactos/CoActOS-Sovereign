@@ -14,7 +14,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import {
   AGENT_SPONSORSHIP, SPONSOR_INTENT, SPONSORSHIP_DAYS, agentCode, buildSponsorStatement, primitives, verifySponsorCredential, type SponsorStatement,
 } from '@coactos/vta-core';
-import { AGENTS_PER_SPONSOR, type AgentSelf, type AgentView } from '@coactos/client-core/agents';
+import { AGENTS_PER_SPONSOR, type AgentSelf, type AgentUse, type AgentView } from '@coactos/client-core/agents';
 import { buildCoactosLink, signedStatement } from '@coactos/client-core/protocol';
 import type { Db } from '../db/sqlite.js';
 import type { TrustDb } from '../trust/trust-db.js';
@@ -207,7 +207,7 @@ export class AgentService {
       `INSERT INTO app.agents (identity_uuid, did, name, about, rotation_log, delegation) VALUES ($1, $2, $3, $4, $5, $6)
        ON CONFLICT (identity_uuid) DO UPDATE SET name = EXCLUDED.name, about = EXCLUDED.about, rotation_log = EXCLUDED.rotation_log,
          delegation = EXCLUDED.delegation, status = 'waiting', created_at = now(), paused_at = NULL, paused_by = NULL, paused_as = NULL,
-         pause_reason = '', ended_at = NULL, ended_by = NULL`,
+         pause_reason = '', ended_at = NULL, ended_by = NULL, ai_use = NULL`,
       [id, did, name, about, body.rotationLog, body.delegation],
     );
     const ceremonyId = await this.#ask(sponsor, await this.#row(id));
@@ -259,6 +259,27 @@ export class AgentService {
         responsibilities: x.responsibilities, decisionRights: x.decision_rights, circleName: x.circle_name, offeredBy: x.offered_by,
       })),
     };
+  }
+
+  /** The program that runs the agent says what it has used. The sponsor hears it once when the agent has to stop. */
+  async reportUse(a: AuthedMember, body: Record<string, unknown>): Promise<{ ok: true }> {
+    const count = (v: unknown, what: string): number => {
+      if (!Number.isInteger(v) || (v as number) < 0 || (v as number) > 1e9) throw new IdentityError(`${what} must be a whole number, 0 or more.`);
+      return v as number;
+    };
+    if (typeof body.month !== 'string' || !/^\d{4}-(0[1-9]|1[0-2])$/.test(body.month)) throw new IdentityError('month must look like 2027-01.');
+    if (body.state !== 'ok' && body.state !== 'resting' && body.state !== 'trouble') throw new IdentityError('state must be ok, resting or trouble.');
+    const use: AgentUse = { month: body.month, spentCents: count(body.spentCents, 'spentCents'), limitCents: count(body.limitCents, 'limitCents'), runs: count(body.runs, 'runs'), state: body.state };
+    const r = await this.#row(a.identityUuid);
+    const before = r.ai_use as AgentUse | null;
+    await this.#db.query('UPDATE app.agents SET ai_use = $2 WHERE identity_uuid = $1', [a.identityUuid, JSON.stringify(use)]);
+    if (use.state !== 'ok' && (before?.state !== use.state || before.month !== use.month)) {
+      const [title, text] = use.state === 'resting'
+        ? [`${r.name} has used its AI allowance for this month`, 'It starts no new work until next month, unless its limit is raised.']
+        : [`${r.name} could not work`, 'Its last attempts failed. Whoever runs it can see why.'];
+      await this.#tellSponsor(r, title, text, null);
+    }
+    return { ok: true };
   }
 
   /** An agent signs one thing: its acceptance of a role offered to it. Never an agreement, a decision or a sponsorship. */
@@ -405,7 +426,7 @@ export class AgentService {
       sponsor: r.sponsor_did ? { did: r.sponsor_did, displayName: r.sponsor_name } : null, validUntil: r.valid_until ?? null,
       paused: live && r.paused_at ? { by: pausedBy, as: r.paused_as, at: r.paused_at, reason: r.pause_reason } : null,
       roles: roles.map((x) => ({ id: x.id, name: x.name, circleName: x.circle_name })),
-      toSign,
+      toSign, use: manage ? r.ai_use ?? null : null,
       can: {
         pause: live && manage && (!r.paused_at || (!mine && r.paused_as === 'sponsor')),
         resume: live && manage && Boolean(r.paused_at) && this.#mayResume(m, r),

@@ -8,7 +8,7 @@ import type { DecisionLog, DecisionTask, DecisionTaskInput, Task, TaskComment, T
 import type { DocumentDetail, DocumentEvent, DocumentSummary } from './documents.js';
 import type { FeeStanding, NewPaymentItem, Payment, PaymentItem, PaymentSettings, PaymentsOverview } from './payments.js';
 import type { FinanceTransactions, FinanceBalance, FinanceBudget, FinanceDashboard, FinancePeriod, FinanceTransaction, NewBalance, NewBudget, NewTransaction, TransactionKind } from './finances.js';
-import type { AgentAction, AgentCard, AgentSelf, AgentView } from './agents.js';
+import type { AgentAction, AgentCard, AgentSelf, AgentUse, AgentView } from './agents.js';
 import type { RequiredSkill, RoleAction, RoleRequest, RoleSpending } from './roles.js';
 import type { SharedSkill, SkillLevel, SkillSnapshot } from './skills.js';
 import type { MemberIcon, MyOrgProfile, ProfileSend, SharedProfile } from './profiles.js';
@@ -1099,6 +1099,10 @@ export class InstanceClient {
 
   agentMe(token: string) {
     return this.#call<AgentSelf>('GET', '/api/v1/agent/me', { token });
+  }
+
+  agentReportUse(token: string, use: AgentUse) {
+    return this.#call<{ ok: true }>('POST', '/api/v1/agent/use', { token, body: use });
   }
 
   agentCredentials(token: string) {

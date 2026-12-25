@@ -26,11 +26,25 @@ export interface AgentView<T = string> extends AgentCard {
   /** When its sponsor stops answering for it unless they sign again. */
   validUntil: T | null;
   paused: { by: string; as: 'sponsor' | 'admin'; at: T; reason: string } | null;
+  /** Its AI use, as told by the program that runs it. Only for its sponsor and organization admins, and null until it has said so. */
+  use: AgentUse | null;
   /** The roles it holds that the viewer may see. */
   roles: Array<{ id: string; name: string; circleName: string | null }>;
   /** What the viewer is to sign to become (or stay) its sponsor. */
   toSign: string | null;
   can: { pause: boolean; resume: boolean; end: boolean; sponsor: boolean; stepBack: boolean };
+}
+
+/**
+ * AI use in one calendar month (UTC). `resting`: it has reached its monthly limit and starts
+ * nothing until the next month. `trouble`: its last attempts to work failed.
+ */
+export interface AgentUse {
+  month: string;
+  spentCents: number;
+  limitCents: number;
+  runs: number;
+  state: 'ok' | 'resting' | 'trouble';
 }
 
 /** What an agent is told about itself and its roles. */

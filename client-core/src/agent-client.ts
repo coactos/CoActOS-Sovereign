@@ -4,7 +4,7 @@
  * answers the roles it is offered.
  */
 import { agentCode, primitives, type AgentHost, type AppContextBundle } from '@coactos/vta-core';
-import type { AgentSelf } from './agents.js';
+import type { AgentSelf, AgentUse } from './agents.js';
 import { encodeLog } from './coactos-client.js';
 import { InstanceClient } from './instance-client.js';
 import { CONTEXT_ID, challengeIsFrom, parseCoactosLink, signedStatement } from './protocol.js';
@@ -86,6 +86,11 @@ export class AgentClient {
       expectedDigest: req.signedDigest, taskContext: req.taskContext, credentialStatus: req.credentialStatus,
     });
     return api.agentSubmitSignature(token, ceremonyId, vc);
+  }
+
+  /** Tell its sponsor how much AI it has used this month, and whether it had to stop. */
+  async reportUse(instance: string, use: AgentUse): Promise<void> {
+    await this.#api(instance).agentReportUse(await this.accessToken(instance), use);
   }
 
   async declineRole(instance: string, assignmentId: string): Promise<AgentSelf> {

@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import { Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { AGENT_STATE, endsSoon, longDate } from '../../../../agent-words';
+import { AGENT_STATE, endsSoon, longDate, useWords } from '../../../../agent-words';
 import { AgentActivity } from '../../../../agent-activity';
 import { RolesIcon } from '../../../../icons';
 import { useOrg } from '../../../../org-context';
@@ -65,6 +65,8 @@ export default function Agent() {
         {a.sponsor && a.validUntil ? line(a.state === 'unsponsored' ? 'Ended' : 'Until', longDate(a.validUntil)) : null}
         {a.endedAt ? line('Ended', longDate(a.endedAt)) : null}
         {line('Its code', a.code)}
+        {a.use && live ? line('AI use', useWords(a.use).line) : null}
+        {a.use && live && useWords(a.use).note ? <Body muted style={{ marginTop: 6, marginBottom: 0 }}>{useWords(a.use).note}</Body> : null}
       </Card>
 
       {live ? <SectionTitle>Its roles</SectionTitle> : null}
