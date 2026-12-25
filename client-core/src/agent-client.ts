@@ -57,10 +57,11 @@ export class AgentClient {
     return { instance: api.baseUrl, orgName: out.orgName, sponsor: out.sponsor, code: agentCode(bundle.vtaDid) };
   }
 
-  async accessToken(instance: string): Promise<string> {
+  /** `fresh`: sign in again even if the last sign-in still works, for a token that is handed on. */
+  async accessToken(instance: string, fresh = false): Promise<string> {
     const api = this.#api(instance);
     const cached = this.#tokens.get(api.baseUrl);
-    if (cached && cached.expiresAt - TOKEN_MARGIN_MS > Date.now()) return cached.accessToken;
+    if (!fresh && cached && cached.expiresAt - TOKEN_MARGIN_MS > Date.now()) return cached.accessToken;
     const bundle = await this.#context();
     const { nonce, signature } = await this.#prove(api, 'agent-login');
     const res = await api.agentLogin({ did: bundle.vtaDid, nonce, signature, delegation: bundle.delegation });
