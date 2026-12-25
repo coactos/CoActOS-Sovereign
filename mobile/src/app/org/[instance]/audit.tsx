@@ -2,9 +2,13 @@
 import { useState } from 'react';
 import { Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
+import { actionWords } from '../../../agent-words';
 import type { AuditEntry } from '@coactos/client-core';
 import { useLoad } from '../../../use-load';
 import { Badge, Body, Button, Card, ErrorText, Screen, Segmented, useTheme } from '../../../ui';
+
+/** What an AI agent did through the agent door. */
+const agentDid = (e: AuditEntry) => (e.params.tool ? actionWords({ tool: e.params.tool, outcome: e.status >= 400 ? 'refused' : 'done' }) : 'Used the agent door');
 
 /** Plain words for the routes people will see most (anything else shows its route). */
 const WORDS: Array<[RegExp, string]> = [
@@ -57,6 +61,7 @@ const WORDS: Array<[RegExp, string]> = [
 
 const describe = (e: AuditEntry) => {
   const key = `${e.method} ${e.route}`;
+  if (e.route.endsWith('/agent/mcp')) return agentDid(e);
   const word = WORDS.find(([r]) => r.test(key))?.[1];
   return word ?? key;
 };
@@ -95,7 +100,7 @@ export default function Audit() {
           </View>
           <Text style={{ color: t.muted, fontSize: 14 }}>
             {new Date(e.at).toLocaleString()} · {e.ip}{e.viaBrowser ? ' · linked browser' : ''}
-            {Object.keys(e.params).length ? ` · ${Object.entries(e.params).map(([k, v]) => `${k} ${v}`).join(', ')}` : ''}
+            {Object.keys(e.params).some((k) => k !== 'tool') ? ` · ${Object.entries(e.params).filter(([k]) => k !== 'tool').map(([k, v]) => `${k} ${v}`).join(', ')}` : ''}
           </Text>
         </View>
       ))}</Card> : null}

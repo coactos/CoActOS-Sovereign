@@ -33,7 +33,7 @@ export default function Documents() {
   const row = (d: DocumentSummary) => (
     <Row key={d.id} icon={<DocumentIcon color={t.fg} size={20} />}
       title={d.title}
-      subtitle={`${DOCUMENT_TYPE_LABELS[d.docType]} · v${d.version} · edited ${new Date(d.updatedAt).toLocaleDateString()}`}
+      subtitle={`${DOCUMENT_TYPE_LABELS[d.docType]} · v${d.version}${d.draftedBy ? ` · drafted by ${d.draftedBy} (AI agent)` : ''} · edited ${new Date(d.updatedAt).toLocaleDateString()}`}
       onPress={() => router.push(`${base}/document/${d.id}${scope}` as never)} />
   );
 

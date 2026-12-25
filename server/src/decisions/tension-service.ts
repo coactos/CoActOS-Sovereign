@@ -71,7 +71,7 @@ export class TensionService {
     else if (opts.circleId) { params.push(opts.circleId); where.push(`t.circle_id = $${params.length}`); }
     if (!opts.includeClosed) where.push("t.status IN ('open', 'processing')");
     const r = await this.#db.query(
-      `SELECT t.*, c.name AS circle_name, r.display_name AS raised_by_name, a.display_name AS about_name
+      `SELECT t.*, c.name AS circle_name, r.display_name || CASE WHEN r.kind = 'ai_agent' THEN ' (AI agent)' ELSE '' END AS raised_by_name, a.display_name AS about_name
          FROM app.tensions t JOIN app.members r ON r.identity_uuid = t.raised_by
          LEFT JOIN app.members a ON a.identity_uuid = t.about LEFT JOIN app.circles c ON c.id = t.circle_id
         WHERE ${where.join(' AND ')} ORDER BY t.created_at DESC LIMIT 200`, params,
@@ -81,7 +81,7 @@ export class TensionService {
 
   async get(m: AuthedMember, id: string) {
     const r = await this.#db.query(
-      `SELECT t.*, c.name AS circle_name, r.display_name AS raised_by_name, a.display_name AS about_name
+      `SELECT t.*, c.name AS circle_name, r.display_name || CASE WHEN r.kind = 'ai_agent' THEN ' (AI agent)' ELSE '' END AS raised_by_name, a.display_name AS about_name
          FROM app.tensions t JOIN app.members r ON r.identity_uuid = t.raised_by
          LEFT JOIN app.members a ON a.identity_uuid = t.about LEFT JOIN app.circles c ON c.id = t.circle_id
         WHERE t.id = $2 AND ${visibleTensionSql('t', '$1')}`, [m.identityUuid, id],

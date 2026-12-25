@@ -361,6 +361,11 @@ export class AgentService {
     )).rowCount);
   }
 
+  /** What an agent did is for its sponsor and organization admins. */
+  async requireMayManage(m: AuthedMember, id: string): Promise<void> {
+    if (!(await this.#mayManage(m, await this.#row(id)))) throw new IdentityError('Only its sponsor or an organization admin can see that.', 403);
+  }
+
   async #managed(m: AuthedMember, id: string): Promise<Row> {
     const r = await this.#row(id);
     if (!(await this.#mayManage(m, r))) throw new IdentityError('Only its sponsor or an organization admin can do that.', 403);

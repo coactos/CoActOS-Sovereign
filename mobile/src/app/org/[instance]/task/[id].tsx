@@ -5,6 +5,7 @@ import type { Task, TaskInput, TaskPriority } from '@coactos/client-core';
 import { ORG_SCOPE, PRIORITIES } from '@coactos/client-core';
 import { BoardIcon, DecisionsIcon } from '../../../../icons';
 import { orgParam } from '../../../../session';
+import { TaskComments } from '../../../../task-comments';
 import { useLoad } from '../../../../use-load';
 import { Actions, Body, Button, Card, Checkbox, ErrorText, Field, Row, Screen, SectionTitle, Segmented, useTheme } from '../../../../ui';
 
@@ -112,6 +113,7 @@ export default function TaskScreen() {
       {more ? null : <Button label="Add more detail" kind="link" onPress={() => setMore(true)} />}
       {!isNew ? (
         <>
+          <TaskComments circleId={circleId} taskId={id} />
           <MoveToBoard circleId={circleId} taskId={id} boardId={boardId} onMoved={() => router.back()} />
           <SectionTitle>Put it away</SectionTitle>
           {deleting ? (

@@ -15,6 +15,8 @@ import type { GovernanceService } from '../governance/governance-service.js';
 import type { DocumentType } from '@coactos/client-core/documents';
 
 const TYPES = new Set(['note', 'meeting_notes', 'specification', 'report', 'guideline', 'reference', 'plan', 'other']);
+/** The AI agent that drafted it, if one did. */
+const DRAFTED_BY = "(SELECT a.display_name FROM app.members a WHERE a.identity_uuid = d.created_by AND a.kind = 'ai_agent') AS drafted_by";
 const KINDS = new Set(['created', 'updated']);
 
 export class DocumentService {
@@ -31,7 +33,7 @@ export class DocumentService {
   async listGroup(m: AuthedMember, circleId: string): Promise<{ documents: unknown[] }> {
     await this.#assertCircleMember(circleId, m);
     const rows = (await this.#db.query(
-      `SELECT d.*, m.display_name AS updated_by_name
+      `SELECT d.*, m.display_name AS updated_by_name, ${DRAFTED_BY}
          FROM app.documents d LEFT JOIN app.members m ON m.identity_uuid = d.updated_by
         WHERE d.circle_id = $1 ORDER BY d.updated_at DESC`, [circleId],
     )).rows;
@@ -74,7 +76,7 @@ export class DocumentService {
   // ── read ──────────────────────────────────────────────────────────────────
 
   async get(m: AuthedMember, docId: string): Promise<{ document: unknown }> {
-    const d = (await this.#db.query('SELECT * FROM app.documents WHERE id = $1', [docId])).rows[0];
+    const d = (await this.#db.query(`SELECT d.*, ${DRAFTED_BY} FROM app.documents d WHERE d.id = $1`, [docId])).rows[0];
     if (!d) throw new IdentityError('No such document.', 404);
     await this.#assertMayAccess(m, d);
     return { document: detail(d) };
@@ -201,7 +203,7 @@ function summarize(d: Record<string, unknown>) {
   return {
     id: d.id, circleId: d.circle_id ?? null, title: d.title, description: d.description ?? '',
     docType: d.doc_type ?? 'note', tags: Array.isArray(d.tags) ? d.tags : [], version: Number(d.version ?? 1),
-    createdBy: d.created_by, updatedBy: d.updated_by ?? null, createdAt: iso(d.created_at), updatedAt: iso(d.updated_at),
+    createdBy: d.created_by, ...(d.drafted_by ? { draftedBy: d.drafted_by } : {}), updatedBy: d.updated_by ?? null, createdAt: iso(d.created_at), updatedAt: iso(d.updated_at),
   };
 }
 

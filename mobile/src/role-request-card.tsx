@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import { Text } from 'react-native';
 import type { RoleRequest } from '@coactos/client-core';
+import { nameOf } from './agent-words';
 import { requestReason, requestWords } from './role-words';
 import type { OrgSession } from './session';
 import { Actions, Body, Button, Card, Field, useTheme } from './ui';
@@ -18,7 +19,7 @@ export function RoleRequestCard({ request: r, act, showRole }: { request: RoleRe
     <Card>
       <Text style={{ color: t.fg, fontSize: 16, fontWeight: '600' }}>{requestWords(r)}</Text>
       <Body muted style={{ marginTop: 4, marginBottom: 0 }}>
-        {r.yours ? 'You asked' : `${r.requestedBy.displayName} asks`}{showRole ? ` as ${r.roleName}` : ''}{r.expense ? `, dated ${r.expense.occurredOn}` : ''}. {requestReason(r)}.
+        {r.yours ? 'You asked' : `${nameOf(r.requestedBy)} asks`}{showRole ? ` as ${r.roleName}` : ''}{r.expense ? `, dated ${r.expense.occurredOn}` : ''}. {requestReason(r)}.
       </Body>
       {r.canDecide ? (
         refusing ? (

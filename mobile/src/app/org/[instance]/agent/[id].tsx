@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { AGENT_STATE, endsSoon, longDate } from '../../../../agent-words';
+import { AgentActivity } from '../../../../agent-activity';
 import { RolesIcon } from '../../../../icons';
 import { useOrg } from '../../../../org-context';
 import { IS_WEB, orgParam } from '../../../../session';
@@ -69,6 +70,7 @@ export default function Agent() {
       {live ? <SectionTitle>Its roles</SectionTitle> : null}
       {live && !a.roles.length ? <Body muted>It holds no role. Offer it one from the role’s page.</Body> : null}
       {a.roles.map((r) => <Row key={r.id} icon={<RolesIcon color={t.accent} size={20} />} title={r.name} subtitle={r.circleName ?? 'Organization-wide'} onPress={() => router.push(`${base}/role/${r.id}` as never)} />)}
+      {a.state !== 'waiting' && (mine || me?.isOrgAdmin) ? <AgentActivity id={a.id} /> : null}
 
       {asking ? (
         <Card>

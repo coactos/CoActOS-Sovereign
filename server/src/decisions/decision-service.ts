@@ -7,6 +7,9 @@
  * - The proposer and the facilitator run it (start, advance, skip, reopen,
  *   pause, finalize); the proposer amends the proposal (every version kept).
  * - Participants comment, suggest, state positions and raise objections.
+ * - An AI agent may draft a proposal in the group of its role. It goes nowhere until a
+ *   member takes it on, and that member then runs it. An agent may also comment and object
+ *   there, with reasons, but is not a participant: it states no position.
  * - A group's decision is read by the group's members, organization admins and
  *   the people taking part in it; an organization-level one by everyone.
  * - Finalizing records the outcome and asks the attester (the decider, or the
@@ -42,6 +45,8 @@ function text(v: unknown, field: string, max: number, min = 0): string {
   if (s === null || s.length < min || s.length > max) throw new IdentityError(`${field} must be ${min}–${max} characters.`);
   return s;
 }
+
+const agentMark = (kind: unknown): { agent?: true } => (kind === 'ai_agent' ? { agent: true } : {});
 
 export class DecisionService {
   readonly #db: Db;
@@ -121,21 +126,22 @@ export class DecisionService {
       q('SELECT * FROM app.decision_steps WHERE decision_id = $1 ORDER BY position'),
       q(`SELECT p.*, m.did, m.display_name FROM app.decision_participants p JOIN app.members m USING (identity_uuid)
           WHERE p.decision_id = $1 ORDER BY (p.role = 'proposer') DESC, (p.role = 'facilitator') DESC, lower(m.display_name)`),
-      q(`SELECT o.*, m.did, m.display_name, r.display_name AS resolved_by_name FROM app.decision_objections o
+      q(`SELECT o.*, m.did, m.display_name, m.kind AS author_kind, r.display_name AS resolved_by_name FROM app.decision_objections o
            JOIN app.members m ON m.identity_uuid = o.raised_by LEFT JOIN app.members r ON r.identity_uuid = o.resolved_by
           WHERE o.decision_id = $1 ORDER BY o.created_at`),
-      q(`SELECT c.*, m.did, m.display_name FROM app.decision_comments c JOIN app.members m ON m.identity_uuid = c.author
+      q(`SELECT c.*, m.did, m.display_name, m.kind AS author_kind FROM app.decision_comments c JOIN app.members m ON m.identity_uuid = c.author
           WHERE c.decision_id = $1 ORDER BY c.created_at`),
       q(`SELECT v.version, v.text, v.note, v.edited_at, m.display_name FROM app.decision_proposal_versions v JOIN app.members m ON m.identity_uuid = v.edited_by
           WHERE v.decision_id = $1 ORDER BY v.version`),
       q('SELECT * FROM app.decision_records WHERE decision_id = $1'),
     ]);
-    const names = await this.#db.query('SELECT identity_uuid, did, display_name FROM app.members WHERE identity_uuid = ANY($1)',
+    const names = await this.#db.query('SELECT identity_uuid, did, display_name, kind FROM app.members WHERE identity_uuid = ANY($1)',
       [[d.proposed_by, d.facilitator].filter(Boolean)]);
     const person = (uuid: string | null) => {
       const x = names.rows.find((n) => n.identity_uuid === uuid);
-      return x ? { did: x.did as string, displayName: x.display_name as string } : null;
+      return x ? { did: x.did as string, displayName: x.display_name as string, ...agentMark(x.kind) } : null;
     };
+    const byAgent = person(d.proposed_by)?.agent === true;
     const current = steps.rows.find((s) => s.status === 'in_progress') ?? null;
     const isRunner = this.#isRunner(m, d);
     const me = participants.rows.find((p) => p.identity_uuid === m.identityUuid);
@@ -163,11 +169,11 @@ export class DecisionService {
         did: p.did, displayName: p.display_name, role: p.role, position: p.position as Position | null, positionAt: p.position_at,
       })),
       objections: objections.rows.map((o) => ({
-        id: o.id, stepId: o.step_id, raisedBy: { did: o.did, displayName: o.display_name }, text: o.text, status: o.status,
+        id: o.id, stepId: o.step_id, raisedBy: { did: o.did, displayName: o.display_name, ...agentMark(o.author_kind) }, text: o.text, status: o.status,
         resolution: o.resolution, resolvedBy: o.resolved_by_name, resolvedAt: o.resolved_at, createdAt: o.created_at,
       })),
       comments: comments.rows.map((c) => ({
-        id: c.id, stepId: c.step_id, parentId: c.parent_id, author: { did: c.did, displayName: c.display_name }, kind: c.kind,
+        id: c.id, stepId: c.step_id, parentId: c.parent_id, author: { did: c.did, displayName: c.display_name, ...agentMark(c.author_kind) }, kind: c.kind,
         content: c.content, suggestionStatus: c.suggestion_status, createdAt: c.created_at, editedAt: c.edited_at,
       })),
       proposalVersions: versions.rows.map((v) => ({ version: v.version, text: v.text, note: v.note, editedBy: v.display_name, editedAt: v.edited_at })),
@@ -179,7 +185,9 @@ export class DecisionService {
       tasks: await this.#boards?.tasksOf(m, id) ?? [],
       you: {
         isRunner,
-        isProposer: d.proposed_by === m.identityUuid,
+        // Whoever took on an AI agent's proposal stands in for the proposer.
+        isProposer: byAgent ? d.facilitator === m.identityUuid : d.proposed_by === m.identityUuid,
+        canTakeOn: byAgent && d.status === 'draft' && !d.facilitator && await this.#gov.can(m, 'decision.start', d.circle_id),
         isParticipant: Boolean(me),
         position: (me?.position ?? null) as Position | null,
         canFinalize: isRunner && d.status === 'active' && finalize.length === 0,
@@ -228,6 +236,7 @@ export class DecisionService {
     const proposal = text(body.proposal, 'proposal', 20000, 1);
     if (!isDecisionType(body.decisionType)) throw new IdentityError('decisionType must be consent, consensus, integrative, advice, consultative or individual_action');
     const type = body.decisionType;
+    if (m.agent && TEMPLATE_BY_TYPE[type].attester !== 'facilitator') throw new IdentityError('An AI agent can only propose what the group decides together: consent, consensus or integrative.', 403);
     const mode = body.mode === 'realtime' ? 'realtime' : 'async';
     const template = TEMPLATE_BY_TYPE[type];
 
@@ -271,13 +280,27 @@ export class DecisionService {
       }
       const roles = new Map<string, string>(participantUuids.map((u) => [u, 'participant']));
       if (facilitator) roles.set(facilitator, 'facilitator');
-      roles.set(m.identityUuid, 'proposer');
+      if (!m.agent) roles.set(m.identityUuid, 'proposer');
       for (const [u, role] of roles) {
         await c.query('INSERT INTO app.decision_participants (decision_id, identity_uuid, role) VALUES ($1, $2, $3)', [id, u, role]);
       }
       await c.query('INSERT INTO app.decision_proposal_versions (decision_id, version, text, note, edited_by) VALUES ($1, 1, $2, $3, $4)',
         [id, proposal, 'First proposal', m.identityUuid]);
       if (tensionId) await c.query("UPDATE app.tensions SET status = 'processing', decision_id = $2, updated_at = now() WHERE id = $1", [tensionId, id]);
+    });
+    return this.get(m, id);
+  }
+
+  /** A member takes on a proposal an AI agent drafted: from here they run it, and can change it first. */
+  async takeOn(m: AuthedMember, id: string) {
+    const d = await this.#visible(m, id);
+    if (!(await this.#byAgent(d))) throw new IdentityError('Only a proposal by an AI agent has to be taken on.', 409);
+    await this.#gov.require(m, 'decision.start', d.circle_id);
+    await this.#tx(async (c) => {
+      const r = await c.query("UPDATE app.decisions SET facilitator = $2, updated_at = now() WHERE id = $1 AND facilitator IS NULL AND status = 'draft'", [id, m.identityUuid]);
+      if (!r.rowCount) throw new IdentityError('Someone has already taken this on.', 409);
+      await c.query(`INSERT INTO app.decision_participants (decision_id, identity_uuid, role) VALUES ($1, $2, 'facilitator')
+        ON CONFLICT (decision_id, identity_uuid) DO UPDATE SET role = 'facilitator'`, [id, m.identityUuid]);
     });
     return this.get(m, id);
   }
@@ -360,7 +383,7 @@ export class DecisionService {
   /** The proposer amends the proposal. Positions already stated are cleared: people restate them on the new text. */
   async amend(m: AuthedMember, id: string, body: { text?: unknown; note?: unknown }) {
     const d = await this.#visible(m, id);
-    if (d.proposed_by !== m.identityUuid) throw new IdentityError('Only the proposer can change the proposal.', 403);
+    if (!(await this.#speaksForProposal(m, d))) throw new IdentityError('Only the proposer can change the proposal.', 403);
     if (!['draft', 'active', 'paused'].includes(d.status)) throw new IdentityError('This decision can no longer be changed.', 409);
     const next = text(body.text, 'text', 20000, 1);
     if (next === d.current_proposal) return this.get(m, id);
@@ -391,6 +414,7 @@ export class DecisionService {
   // ── participating ───────────────────────────────────────────────────────
 
   async setPosition(m: AuthedMember, id: string, body: { position?: unknown }) {
+    if (m.agent) throw new IdentityError('An AI agent states no position. It can object, with reasons.', 403);
     const d = await this.#visible(m, id);
     this.#requireActive(d);
     await this.#participant(m, id);
@@ -415,6 +439,9 @@ export class DecisionService {
     const step = await this.#positionsStep(id);
     if (!step) throw new IdentityError('Objections are raised from the objection or consent step on.', 409);
     const objection = text(body.text, 'objection', 4000, 1);
+    if (m.agent && (await this.#db.query("SELECT 1 FROM app.decision_objections WHERE decision_id = $1 AND raised_by = $2 AND status IN ('raised', 'resolving')", [id, m.identityUuid])).rowCount) {
+      throw new IdentityError('You already have an open objection to this decision.', 409);
+    }
     await this.#tx(async (c) => {
       await c.query('INSERT INTO app.decision_objections (id, decision_id, step_id, raised_by, text) VALUES ($1, $2, $3, $4, $5)',
         [newId(), id, step.id, m.identityUuid, objection]);
@@ -471,7 +498,7 @@ export class DecisionService {
     const c = (await this.#db.query("SELECT * FROM app.decision_comments WHERE id = $1 AND kind = 'suggestion'", [commentId])).rows[0];
     if (!c) throw new IdentityError('No such suggestion.', 404);
     const d = await this.#visible(m, c.decision_id);
-    if (d.proposed_by !== m.identityUuid) throw new IdentityError('Only the proposer decides what happens to suggestions.', 403);
+    if (!(await this.#speaksForProposal(m, d))) throw new IdentityError('Only the proposer decides what happens to suggestions.', 403);
     if (body.status !== 'integrated' && body.status !== 'declined' && body.status !== 'pending') throw new IdentityError('status must be integrated, declined or pending');
     await this.#db.query('UPDATE app.decision_comments SET suggestion_status = $2 WHERE id = $1', [commentId, body.status]);
     return this.get(m, c.decision_id);
@@ -502,11 +529,11 @@ export class DecisionService {
       this.#db.query(`SELECT m.did, m.display_name, p.role, p.position FROM app.decision_participants p JOIN app.members m USING (identity_uuid)
                         WHERE p.decision_id = $1 ORDER BY m.did`, [id]),
       this.#collectRecords(id),
-      this.#db.query('SELECT identity_uuid, did, display_name FROM app.members WHERE identity_uuid = ANY($1)', [[d.proposed_by, d.facilitator, attester].filter(Boolean)]),
+      this.#db.query('SELECT identity_uuid, did, display_name, kind FROM app.members WHERE identity_uuid = ANY($1)', [[d.proposed_by, d.facilitator, attester].filter(Boolean)]),
     ]);
     const who = (uuid: string | null) => {
       const p = people.rows.find((x) => x.identity_uuid === uuid);
-      return p ? { did: p.did, name: p.display_name } : null;
+      return p ? { did: p.did, name: p.display_name, ...(p.kind === 'ai_agent' ? { aiAgent: true } : {}) } : null;
     };
     const recordsDigest = artifactDigest(records);
     const c = circle?.rows[0];
@@ -648,7 +675,17 @@ export class DecisionService {
   }
 
   #isRunner(m: AuthedMember, d: Record<string, any>) {
-    return d.proposed_by === m.identityUuid || d.facilitator === m.identityUuid;
+    return !m.agent && (d.proposed_by === m.identityUuid || d.facilitator === m.identityUuid);
+  }
+
+  async #byAgent(d: Record<string, any>): Promise<boolean> {
+    return (await this.#db.query("SELECT 1 FROM app.members WHERE identity_uuid = $1 AND kind = 'ai_agent'", [d.proposed_by])).rowCount > 0;
+  }
+
+  /** The proposer, or for an AI agent's proposal the member who took it on. */
+  async #speaksForProposal(m: AuthedMember, d: Record<string, any>): Promise<boolean> {
+    if (m.agent) return false;
+    return d.proposed_by === m.identityUuid || (d.facilitator === m.identityUuid && await this.#byAgent(d));
   }
 
   async #runner(m: AuthedMember, id: string) {
@@ -664,6 +701,11 @@ export class DecisionService {
   }
 
   async #participant(m: AuthedMember, id: string) {
+    if (m.agent) {
+      const d = await this.#row(id);
+      if (!m.actingAs || m.actingAs.circleId !== (d.circle_id ?? null)) throw new IdentityError('This decision is outside your role.', 403);
+      return;
+    }
     const r = await this.#db.query('SELECT 1 FROM app.decision_participants WHERE decision_id = $1 AND identity_uuid = $2', [id, m.identityUuid]);
     if (!r.rowCount) throw new IdentityError('Only participants take part in this decision.', 403);
   }

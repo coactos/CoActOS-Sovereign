@@ -147,6 +147,7 @@ export class FinanceService {
 
   async createTransaction(m: AuthedMember, body: Record<string, unknown>) {
     const kind = kindOf(body.kind);
+    if (m.agent && (kind !== 'expense' || !body.roleId)) throw new IdentityError('An AI agent can only ask for an expense under its role.', 403);
     const circleId = body.circleId ? text(body.circleId, 'circleId', 1, 200) : null;
     if (circleId) await this.#circleExists(circleId);
     const roleId = body.roleId ? text(body.roleId, 'roleId', 1, 200) : null;
@@ -176,7 +177,8 @@ export class FinanceService {
   async #spendUnderRole(m: AuthedMember, role: Record<string, any>, tx: NewTx) {
     this.#maySpend(role, tx.currency);
     const alone = await this.#approvals.actsAlone(m, role as never);
-    const reason = !alone && (role.approvals as string[]).includes('expense') ? 'always' : 'over_limit';
+    // An AI agent only ever asks: a person approves each of its expenses.
+    const reason = m.agent || (!alone && (role.approvals as string[]).includes('expense')) ? 'always' : 'over_limit';
     if (reason === 'over_limit') {
       const id = await this.#insert(tx, m.identityUuid, role as SpendingRole);
       if (id) return this.#transactionView(id);

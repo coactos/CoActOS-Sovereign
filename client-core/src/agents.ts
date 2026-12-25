@@ -52,3 +52,25 @@ export function countMembers(members: ReadonlyArray<{ agent?: unknown }>): strin
   const agents = members.length - people;
   return agents ? `${people}, plus ${agents} AI agent${agents === 1 ? '' : 's'}` : String(people);
 }
+
+/** An agent may have this many requests, and this many proposals, waiting for people at a time. */
+export const WAITING_PER_AGENT = 5;
+/** The most an agent may change in 24 hours, over all its roles. */
+export const WRITES_PER_DAY = 200;
+/** What an agent may propose: only decisions the group makes together. */
+export const DECISION_TYPES_FOR_AGENTS = ['consent', 'consensus', 'integrative'] as const;
+
+/** One thing an agent did, asked approval for or was refused. */
+export interface AgentAction<T = string> {
+  id: number;
+  tool: string;
+  outcome: 'working' | 'done' | 'waiting' | 'refused';
+  at: T;
+  /** Who answered for it then. */
+  sponsor: string | null;
+  /** What it was about, and its page. Empty when it is in a group the viewer cannot open. */
+  about: string;
+  link: string | null;
+  role: string | null;
+  circleName: string | null;
+}

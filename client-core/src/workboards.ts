@@ -106,6 +106,14 @@ export interface Task {
   updatedAt: string;
 }
 
+export interface TaskComment {
+  id: string;
+  content: string;
+  createdAt: string;
+  mine: boolean;
+  author: { did: string; displayName: string; agent?: boolean };
+}
+
 export interface TaskBoardPosition {
   taskId: string;
   columnId: string;

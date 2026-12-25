@@ -11,6 +11,7 @@ import { useOrg } from '../../../../org-context';
 import { useLoad } from '../../../../use-load';
 import { IS_WEB, orgParam } from '../../../../session';
 import { COMMENT_KINDS, DECISION_STATUS } from '../../../../decision-words';
+import { nameOf } from '../../../../agent-words';
 import { Actions, ago, Badge, Body, Button, Card, CardTitle, ErrorText, Field, Note, Row, Screen, SectionTitle, Segmented, useTheme } from '../../../../ui';
 import { Avatar } from '../../../../avatar';
 import { day } from '../../../../board-columns';
@@ -60,13 +61,20 @@ export default function Decision() {
         {d.circleName ? <Badge label={d.circleName} /> : null}
       </View>
       <Body muted style={{ marginTop: 6 }}>
-        Proposed by {d.proposedBy.displayName}{d.facilitator ? `, facilitated by ${d.facilitator.displayName}` : ''}{d.voteTitle ? `, after the vote “${d.voteTitle}”` : ''}
+        Proposed by {nameOf(d.proposedBy)}{d.facilitator ? `, facilitated by ${d.facilitator.displayName}` : ''}{d.voteTitle ? `, after the vote “${d.voteTitle}”` : ''}
       </Body>
       <ErrorText error={error} />
 
       {data.record ? <Record data={data} base={base} onSign={(cid) => router.push(`${base}/sign/${cid}` as never)}
         onWithdraw={() => void act((s, tok) => s.api.withdrawDecisionRecord(tok, id))} /> : null}
       <Proposal data={data} act={act} />
+      {d.proposedBy.agent && d.status === 'draft' && !d.facilitator ? (
+        <Card strong>
+          <CardTitle>Waiting for a member</CardTitle>
+          <Note>An AI agent drafted this. Nobody is asked to decide until a member takes it on. They can change it first, and then run the decision.</Note>
+          {you.canTakeOn ? <Button label="Take it on" onPress={() => void act((s, tok) => s.api.decisionAction(tok, id, 'take-on'))} /> : null}
+        </Card>
+      ) : null}
       {d.conversationId ? <Button label="Open the chat" kind="link" onPress={() => router.push(`${base}/chat/${d.conversationId}` as never)} /> : null}
 
       {positionsOpen && you.isParticipant && positionKind ? (
@@ -90,7 +98,7 @@ export default function Decision() {
             <Card key={o.id}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
                 <Avatar did={o.raisedBy.did} name={o.raisedBy.displayName} size={32} />
-                <Text style={{ color: t.fg, fontSize: 16, fontWeight: '600', flex: 1 }}>{o.raisedBy.displayName}</Text>
+                <Text style={{ color: t.fg, fontSize: 16, fontWeight: '600', flex: 1 }}>{nameOf(o.raisedBy)}</Text>
                 <Badge label={o.status} tone={o.status === 'resolved' ? 'ok' : o.status === 'withdrawn' ? 'muted' : 'danger'} />
               </View>
               <Body style={{ marginTop: 8, marginBottom: 0 }}>{o.text}</Body>
@@ -399,7 +407,7 @@ function Discussion({ comments, canComment, isProposer, act, decisionId, default
     <View key={c.id} style={{ marginLeft: depth * 16, paddingVertical: 6, borderTopWidth: depth ? 0 : 0.5, borderColor: t.border }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap' }}>
         <View style={{ marginRight: 9 }}><Avatar did={c.author.did} name={c.author.displayName} size={28} /></View>
-        <Text style={{ color: t.fg, fontSize: 16, fontWeight: '600', marginRight: 8 }}>{c.author.displayName}</Text>
+        <Text style={{ color: t.fg, fontSize: 16, fontWeight: '600', marginRight: 8 }}>{nameOf(c.author)}</Text>
         {c.kind !== 'discussion' ? <Badge label={COMMENT_KINDS[c.kind] ?? c.kind} tone={c.kind === 'suggestion' ? 'accent' : 'muted'} /> : null}
         {c.suggestionStatus && c.suggestionStatus !== 'pending' ? <Badge label={c.suggestionStatus} tone={c.suggestionStatus === 'integrated' ? 'ok' : 'muted'} /> : null}
         <Text style={{ color: t.muted, fontSize: 14 }}>{ago(c.createdAt)}</Text>
@@ -425,7 +433,7 @@ function Discussion({ comments, canComment, isProposer, act, decisionId, default
       {canComment ? (
         <View style={{ marginTop: 8 }}>
           {replyTo ? (
-            <Text style={{ color: t.muted, fontSize: 14 }}>Replying to {replyTo.author.displayName} · <Text style={{ color: t.accent }} onPress={() => setReplyTo(null)}>cancel</Text></Text>
+            <Text style={{ color: t.muted, fontSize: 14 }}>Replying to {nameOf(replyTo.author)} · <Text style={{ color: t.accent }} onPress={() => setReplyTo(null)}>cancel</Text></Text>
           ) : (
             <Segmented label="Add" value={k} onChange={setKind}
               options={[['discussion', 'Comment'], ['clarification', 'Question'], ['suggestion', 'Suggestion'], ['advice', 'Advice']]} />

@@ -21,7 +21,7 @@ type RoleRow = { id: string; name: string; circle_id: string | null };
 export interface ApprovedAct { roleId: string; taskId: string | null; requestedBy: string; proposed: Record<string, any> }
 type CarryOut = (act: ApprovedAct) => Promise<{ transactionId?: string } | void>;
 
-const SELECT = `SELECT q.*, r.name AS role_name, r.circle_id, m.did, m.display_name, d.display_name AS decided_by_name, t.name AS task_name, t.circle_id AS task_circle
+const SELECT = `SELECT q.*, r.name AS role_name, r.circle_id, m.did, m.display_name, m.kind AS asked_by_kind, d.display_name AS decided_by_name, t.name AS task_name, t.circle_id AS task_circle
   FROM app.role_requests q JOIN app.roles r ON r.id = q.role_id JOIN app.members m ON m.identity_uuid = q.requested_by
   LEFT JOIN app.members d ON d.identity_uuid = q.decided_by LEFT JOIN app.tasks t ON t.id = q.task_id`;
 
@@ -74,6 +74,12 @@ export class RoleApprovalService {
     if (!rows.length) return [];
     const all = await this.holds(m.identityUuid, roleId) || await this.#gov.can(m, 'role.define', rows[0].circle_id);
     return Promise.all(rows.filter((r) => all || r.requested_by === m.identityUuid).map((r) => this.#shape(r, m)));
+  }
+
+  /** What the member asked for under a role, answered or not, latest first. */
+  async askedBy(m: AuthedMember, roleId: string): Promise<RoleRequest[]> {
+    const rows = (await this.#db.query(`${SELECT} WHERE q.role_id = $1 AND q.requested_by = $2 ORDER BY q.requested_at DESC, q.rowid DESC LIMIT 20`, [roleId, m.identityUuid])).rows;
+    return Promise.all(rows.map((r) => this.#shape(r, m)));
   }
 
   /** Open requests the member may answer, and their own. */
@@ -164,7 +170,7 @@ export class RoleApprovalService {
       id: q.id, roleId: q.role_id, roleName: q.role_name, circleId: q.circle_id ?? null, action: q.action, reason: q.reason, status: q.status,
       expense: q.action === 'expense' ? { amountMinor: p.amountMinor, currency: p.currency, category: p.category, description: p.description, occurredOn: p.occurredOn } : null,
       task: q.task_id ? { id: q.task_id, name: q.task_name, circleId: q.task_circle ?? null } : null,
-      requestedBy: { did: q.did, displayName: q.display_name }, requestedAt: (q.requested_at as Date).toISOString(),
+      requestedBy: { did: q.did, displayName: q.display_name, ...(q.asked_by_kind === 'ai_agent' ? { agent: true } : {}) }, requestedAt: (q.requested_at as Date).toISOString(),
       decidedBy: q.decided_by_name ?? null, decidedAt: q.decided_at ? (q.decided_at as Date).toISOString() : null, answer: q.answer,
       yours: q.requested_by === m.identityUuid, canDecide: q.status === 'open' && await this.#mayDecide(m, q),
     };

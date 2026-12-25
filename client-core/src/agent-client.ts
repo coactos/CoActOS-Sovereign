@@ -12,6 +12,21 @@ import { CONTEXT_ID, challengeIsFrom, parseCoactosLink, signedStatement } from '
 /** Renew the token this long before it expires. */
 const TOKEN_MARGIN_MS = 60_000;
 
+export type McpMessage = { jsonrpc?: string; id?: string | number | null; method?: string; params?: any; result?: any; error?: any };
+
+/** The headers the protocol wants beside a message: what the message itself says, so that the two agree. */
+export function mcpHeaders(message: McpMessage, version?: string): Record<string, string> {
+  const own = message.params?._meta?.['io.modelcontextprotocol/protocolVersion'];
+  const plain = (v: string) => (/^[\x21-\x7e]([\x20-\x7e]*[\x21-\x7e])?$/.test(v) ? v : `=?base64?${Buffer.from(v, 'utf8').toString('base64')}?=`);
+  const edition = typeof own === 'string' ? own : version;
+  return {
+    'content-type': 'application/json', accept: 'application/json, text/event-stream',
+    ...(edition ? { 'mcp-protocol-version': edition } : {}),
+    ...(typeof message.method === 'string' ? { 'mcp-method': plain(message.method) } : {}),
+    ...(typeof message.params?.name === 'string' ? { 'mcp-name': plain(message.params.name) } : {}),
+  };
+}
+
 export class AgentClient {
   readonly #host: AgentHost;
   readonly #fetch: typeof fetch | undefined;
@@ -74,6 +89,31 @@ export class AgentClient {
 
   async declineRole(instance: string, assignmentId: string): Promise<AgentSelf> {
     return this.#api(instance).agentDeclineRole(await this.accessToken(instance), assignmentId);
+  }
+
+  /**
+   * Pass one Model Context Protocol message on to the agent door and return its answer, if it
+   * has one. This signs in as the agent, so the program that sends the message never holds a key.
+   * `version`: the edition agreed on in `initialize`, for clients that begin with it.
+   */
+  async mcp(instance: string, message: McpMessage, version?: string): Promise<McpMessage | null> {
+    const api = this.#api(instance);
+    const send = async () => (this.#fetch ?? fetch)(`${api.baseUrl}/api/v1/agent/mcp`, {
+      method: 'POST', headers: { ...mcpHeaders(message, version), authorization: `Bearer ${await this.accessToken(instance)}` }, body: JSON.stringify(message),
+    });
+    const failed = (text: string): McpMessage | null => (message.id === undefined ? null : { jsonrpc: '2.0', id: message.id, error: { code: -32603, message: text } });
+    try {
+      let res = await send();
+      if (res.status === 401) { // the sign-in ran out, or the server's key changed
+        this.#tokens.delete(api.baseUrl);
+        res = await send();
+      }
+      if (res.status === 202) return null;
+      const answer = await res.json().catch(() => null) as McpMessage | null;
+      return answer?.jsonrpc === '2.0' ? answer : failed(typeof answer?.error === 'string' ? answer.error : `The organization’s server answered ${res.status}.`);
+    } catch (err) {
+      return failed((err as Error).message);
+    }
   }
 
   #api(instance: string): InstanceClient {

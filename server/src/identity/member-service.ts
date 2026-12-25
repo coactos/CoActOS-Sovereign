@@ -70,6 +70,8 @@ export interface AuthedMember {
   hasContext?: boolean;
   /** Set for an AI agent, which only ever comes in through the agent door (agents/agent-service.ts). */
   agent?: true;
+  /** The role an AI agent is acting in for this call. The door has checked that it holds it. */
+  actingAs?: { roleId: string; circleId: string | null };
 }
 
 export class MemberService {

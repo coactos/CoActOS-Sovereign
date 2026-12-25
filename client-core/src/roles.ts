@@ -29,7 +29,7 @@ export interface RoleRequest {
   status: 'open' | 'approved' | 'refused' | 'withdrawn';
   expense: { amountMinor: number; currency: string; category: string; description: string; occurredOn: string } | null;
   task: { id: string; name: string; circleId: string | null } | null;
-  requestedBy: { did: string; displayName: string };
+  requestedBy: { did: string; displayName: string; agent?: boolean };
   requestedAt: string;
   decidedBy: string | null;
   decidedAt: string | null;

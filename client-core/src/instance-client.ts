@@ -4,11 +4,11 @@ import type { AgreementKind, RatifyThreshold, SignerScope } from './agreements.j
 import type { AgendaItemKind, MeetingKind, Recurrence, Rsvp } from './meetings.js';
 import type { DecisionType, Position, PositionKind, ProcessMode, VoteOption, VoteResults, VoteType } from './decisions.js';
 import type { SpaceModuleState } from './space-modules.js';
-import type { DecisionLog, DecisionTask, DecisionTaskInput, Task, TaskInput, Workboard, WorkboardColumn } from './workboards.js';
+import type { DecisionLog, DecisionTask, DecisionTaskInput, Task, TaskComment, TaskInput, Workboard, WorkboardColumn } from './workboards.js';
 import type { DocumentDetail, DocumentEvent, DocumentSummary } from './documents.js';
 import type { FeeStanding, NewPaymentItem, Payment, PaymentItem, PaymentSettings, PaymentsOverview } from './payments.js';
 import type { FinanceTransactions, FinanceBalance, FinanceBudget, FinanceDashboard, FinancePeriod, FinanceTransaction, NewBalance, NewBudget, NewTransaction, TransactionKind } from './finances.js';
-import type { AgentCard, AgentSelf, AgentView } from './agents.js';
+import type { AgentAction, AgentCard, AgentSelf, AgentView } from './agents.js';
 import type { RequiredSkill, RoleAction, RoleRequest, RoleSpending } from './roles.js';
 import type { SharedSkill, SkillLevel, SkillSnapshot } from './skills.js';
 import type { MemberIcon, MyOrgProfile, ProfileSend, SharedProfile } from './profiles.js';
@@ -227,7 +227,8 @@ export interface CeremonyView {
 // ── decisions, votes, tensions ─────────────────────────────────────────────
 
 export type DecisionStatus = 'draft' | 'active' | 'paused' | 'finalizing' | 'completed' | 'cancelled';
-type Person = { did: string; displayName: string };
+/** `agent`: an AI agent. */
+type Person = { did: string; displayName: string; agent?: boolean };
 
 export interface DecisionSummary {
   id: string; title: string; decisionType: DecisionType; mode: ProcessMode; status: DecisionStatus;
@@ -262,7 +263,8 @@ export interface DecisionDetail {
   } | null;
   /** The tasks that follow from it, wherever they are now. */
   tasks?: DecisionTask[];
-  you: { isRunner: boolean; isProposer: boolean; isParticipant: boolean; position: Position | null; canFinalize: boolean; finalizeBlockers: string[] };
+  /** `canTakeOn`: an AI agent drafted it and it waits for a member to run it. */
+  you: { isRunner: boolean; isProposer: boolean; canTakeOn?: boolean; isParticipant: boolean; position: Position | null; canFinalize: boolean; finalizeBlockers: string[] };
 }
 
 export interface NewDecision {
@@ -1076,6 +1078,11 @@ export class InstanceClient {
     return this.#call<{ agent: AgentView }>('POST', `/api/v1/org/agents/${encodeURIComponent(id)}/${change}`, { token, body: { reason } });
   }
 
+  /** What it did, latest first, for its sponsor and organization admins. `before`: the id of the last one shown. */
+  agentActivity(token: string, id: string, before?: number) {
+    return this.#call<{ actions: AgentAction[] }>('GET', `/api/v1/org/agents/${encodeURIComponent(id)}/activity${before ? `?before=${before}` : ''}`, { token });
+  }
+
   // The agent door, for the program that runs an agent (see AgentClient).
 
   agentLink(linkToken: string) {
@@ -1122,7 +1129,7 @@ export class InstanceClient {
     return this.#call<DecisionDetail>('POST', '/api/v1/decisions', { token, body });
   }
   /** start | pause | resume | cancel | advance (skip: true to skip the current step). */
-  decisionAction(token: string, id: string, action: 'start' | 'pause' | 'resume' | 'cancel' | 'advance', body: Record<string, unknown> = {}) {
+  decisionAction(token: string, id: string, action: 'take-on' | 'start' | 'pause' | 'resume' | 'cancel' | 'advance', body: Record<string, unknown> = {}) {
     return this.#call<DecisionDetail>('POST', `/api/v1/decisions/${encodeURIComponent(id)}/${action}`, { token, body });
   }
   reopenDecisionStep(token: string, id: string, stepId: string, reason: string) {
@@ -1538,6 +1545,15 @@ export class InstanceClient {
   }
   createTask(token: string, circleId: string, body: TaskInput) {
     return this.#call<{ task: Task }>('POST', `/api/v1/circles/${encodeURIComponent(circleId)}/tasks`, { token, body });
+  }
+  taskComments(token: string, circleId: string, taskId: string) {
+    return this.#call<{ comments: TaskComment[] }>('GET', `/api/v1/circles/${encodeURIComponent(circleId)}/tasks/${encodeURIComponent(taskId)}/comments`, { token });
+  }
+  addTaskComment(token: string, circleId: string, taskId: string, content: string) {
+    return this.#call<{ comments: TaskComment[] }>('POST', `/api/v1/circles/${encodeURIComponent(circleId)}/tasks/${encodeURIComponent(taskId)}/comments`, { token, body: { content } });
+  }
+  removeTaskComment(token: string, circleId: string, taskId: string, commentId: string) {
+    return this.#call<{ comments: TaskComment[] }>('DELETE', `/api/v1/circles/${encodeURIComponent(circleId)}/tasks/${encodeURIComponent(taskId)}/comments/${encodeURIComponent(commentId)}`, { token });
   }
   /** The Decision Log of a circle, or of the organization (`ORG_SCOPE`). */
   decisionLog(token: string, circleId: string) {

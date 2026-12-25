@@ -24,4 +24,5 @@ export function requestWords(r: RoleRequest): string {
   if (r.expense) return `Record an expense of ${money(r.expense.amountMinor, r.expense.currency)}${r.expense.description ? ` for ${r.expense.description}` : ''}`;
   return `Finish the task “${r.task?.name ?? ''}”`;
 }
-export const requestReason = (r: RoleRequest): string => (r.reason === 'over_limit' ? 'Above the role’s spending limit' : 'This role always asks first');
+export const requestReason = (r: RoleRequest): string => (r.reason === 'over_limit' ? 'Above the role’s spending limit'
+  : r.requestedBy.agent && r.expense ? 'A person approves every expense of an AI agent' : 'This role always asks first');

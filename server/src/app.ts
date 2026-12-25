@@ -59,11 +59,15 @@ import { RateLimiter } from './rate-limit.js';
 import { readSecret } from './secrets.js';
 import { ORG_SCOPE } from '@coactos/client-core/workboards';
 import { AgentService } from './agents/agent-service.js';
+import { AgentTools, type CallNote } from './agents/agent-tools.js';
+import { answerMcp, mcpError } from './agents/mcp.js';
 import { VERSION } from '@coactos/client-core/version';
 
 declare module 'fastify' {
   interface FastifyRequest {
     member?: AuthedMember;
+    /** Set at the agent door: what to log of this call, or null for nothing. */
+    auditNote?: CallNote;
   }
 }
 
@@ -194,6 +198,10 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const memberSkills = new MemberSkillService({ db: deps.db });
   const memberProfiles = new MemberProfileService({ db: deps.db, notifications });
   const audit = new AuditLog({ db: deps.db });
+  const agentTools = new AgentTools({
+    db: deps.db, governance, notifications, roles, approvals, workboards, documents, spaceModules, decisions, tensions, agreements, finances, purpose,
+    onUnexpected: (err) => app.log.error(err),
+  });
   // A community's rules live on the stack (catalog + bindings); this reads and sets them.
   const policy = new PolicyService({ db: deps.db, trust: deps.trust, governance });
   const spaceDirectory = new SpaceDirectoryService({
@@ -209,15 +217,15 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   });
   // An accepted petition admits the person exactly as an admin adding them would.
   spaceDirectory.onMemberAdded = circles.onMemberAdded;
-  const pruneTimer = setInterval(() => { void audit.prune().catch((err) => app.log.error(err)); }, 6 * 3_600_000);
+  const pruneTimer = setInterval(() => { void Promise.all([audit.prune(), agentTools.prune()]).catch((err) => app.log.error(err)); }, 6 * 3_600_000);
   pruneTimer.unref();
   app.addHook('onClose', async () => { clearInterval(reminderTimer); clearInterval(pruneTimer); clearInterval(agentTimer); });
   // Audit: changes and sign-in attempts, after the response (bodies are never stored).
   app.addHook('onResponse', async (req, reply) => {
     const member = (req as { member?: AuthedMember }).member;
     const route = req.routeOptions?.url;
-    if (!audit.wants(req.method, route, Boolean(member))) return;
-    const params = { ...(req.params ?? {}) } as Record<string, unknown>;
+    if (!audit.wants(req.method, route, Boolean(member)) || req.auditNote === null) return;
+    const params = { ...(req.params ?? {}), ...req.auditNote?.params } as Record<string, unknown>;
     let identityUuid = member?.identityUuid ?? null;
     const did = (req as { auditDid?: unknown }).auditDid;
     if (!identityUuid && typeof did === 'string') {
@@ -228,7 +236,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       }
     }
     await audit.record({
-      identityUuid, deviceId: member?.deviceId ?? null, ip: req.ip, method: req.method, route, params, status: reply.statusCode,
+      identityUuid, deviceId: member?.deviceId ?? null, ip: req.ip, method: req.method, route, params, status: req.auditNote?.status ?? reply.statusCode,
     }).catch((err) => app.log.error(err));
   });
   // Per-IP limits on unauthenticated endpoints that do crypto or DB work.
@@ -569,6 +577,12 @@ document.addEventListener('click', function (e) {
     workboards.archiveTask(req.member!, boardScope(req.params.id), req.params.taskId, false));
   app.delete<TaskId>(`${API}/circles/:id/tasks/:taskId`, { preHandler: requireMember }, async (req) =>
     workboards.removeTask(req.member!, boardScope(req.params.id), req.params.taskId));
+  app.get<TaskId>(`${API}/circles/:id/tasks/:taskId/comments`, { preHandler: requireMember }, async (req) =>
+    workboards.comments(req.member!, boardScope(req.params.id), req.params.taskId));
+  app.post<TaskId & { Body: { content?: unknown } }>(`${API}/circles/:id/tasks/:taskId/comments`, { preHandler: requireMember }, async (req) =>
+    workboards.comment(req.member!, boardScope(req.params.id), req.params.taskId, req.body ?? {}));
+  app.delete<{ Params: { id: string; taskId: string; commentId: string } }>(`${API}/circles/:id/tasks/:taskId/comments/:commentId`, { preHandler: requireMember }, async (req) =>
+    workboards.removeComment(req.member!, boardScope(req.params.id), req.params.taskId, req.params.commentId));
   app.get<Id>(`${API}/circles/:id/decision-log`, { preHandler: requireMember }, async (req) =>
     workboards.decisionLog(req.member!, boardScope(req.params.id)));
   app.post<TaskId & { Body: Record<string, unknown> }>(`${API}/circles/:id/tasks/:taskId/board`, { preHandler: requireMember }, async (req) =>
@@ -679,6 +693,7 @@ document.addEventListener('click', function (e) {
   app.get<Id>(`${API}/decisions/:id`, auth, async (req) => decisions.get(req.member!, req.params.id));
   app.post<Id>(`${API}/decisions/:id/withdraw-record`, auth, async (req) => decisions.withdrawRecord(req.member!, req.params.id));
   app.get<Id>(`${API}/decisions/:id/records`, auth, async (req) => decisions.records(req.member!, req.params.id));
+  app.post<Id>(`${API}/decisions/:id/take-on`, auth, async (req) => decisions.takeOn(req.member!, req.params.id));
   app.post<Id>(`${API}/decisions/:id/start`, auth, async (req) => decisions.start(req.member!, req.params.id, { askNow: (req.body as { askNow?: unknown } | null)?.askNow === true }));
   app.post<Id>(`${API}/decisions/:id/pause`, auth, async (req) => decisions.setPaused(req.member!, req.params.id, true));
   app.post<Id>(`${API}/decisions/:id/resume`, auth, async (req) => decisions.setPaused(req.member!, req.params.id, false));
@@ -895,6 +910,11 @@ document.addEventListener('click', function (e) {
   app.post<Id>(`${API}/org/agents/:id/resume`, { preHandler: requireMember }, async (req) => agents.resume(req.member!, req.params.id));
   app.post<Id>(`${API}/org/agents/:id/end`, { preHandler: requireMember }, async (req) => agents.end(req.member!, req.params.id));
 
+  app.get<Id & { Querystring: { before?: string } }>(`${API}/org/agents/:id/activity`, { preHandler: requireMember }, async (req) => {
+    await agents.requireMayManage(req.member!, req.params.id);
+    return agentTools.activity(req.member!, req.params.id, /^\d+$/.test(req.query.before ?? '') ? Number(req.query.before) : undefined);
+  });
+
   // The agent door. An agent's sign-in works here and nowhere else.
   app.get<{ Querystring: { token?: string } }>(`${API}/agent/link`, { preHandler: limit(authLimiter) }, async (req) => agents.linkInfo(req.query.token));
   app.post<{ Body: Record<string, unknown> }>(`${API}/agent/connect`, { preHandler: limit(authLimiter) }, async (req) => agents.connect(req.body ?? {}));
@@ -903,6 +923,25 @@ document.addEventListener('click', function (e) {
     return agents.login(req.body ?? {});
   });
   app.get(`${API}/agent/me`, { preHandler: requireAgent }, async (req) => agents.self(req.member!));
+  // Where an agent does its work: tools over the Model Context Protocol. Failures are answered in its own format.
+  app.post(`${API}/agent/mcp`, async (req, reply) => {
+    req.auditNote = null;
+    const id = (req.body as { id?: unknown } | null)?.id;
+    const origin = req.headers.origin; // a web page elsewhere has no business here
+    if (origin && origin !== new URL(deps.publicUrl).origin) return reply.status(403).send(mcpError(id, -32600, 'Requests from other websites are not accepted here.'));
+    try {
+      await requireAgent(req);
+    } catch (err) {
+      if (!(err instanceof IdentityError)) throw err;
+      if (err.status === 401) reply.header('www-authenticate', 'Bearer');
+      return reply.status(err.status).send(mcpError(id, -32600, err.message));
+    }
+    const answer = await answerMcp(req.body, req.headers, agentTools.for({ ...req.member!, displayName: `${req.member!.displayName} (AI agent)` }, (n) => { req.auditNote = n; }));
+    return reply.status(answer.status).send(answer.body);
+  });
+  for (const method of ['GET', 'DELETE'] as const) {
+    app.route({ method, url: `${API}/agent/mcp`, handler: async (_req, reply) => reply.status(405).header('allow', 'POST').send({ error: 'Send requests with POST.' }) });
+  }
   app.get(`${API}/agent/credentials`, { preHandler: requireAgent }, async (req) => members.myCredentials(req.member!));
   app.post<Id>(`${API}/agent/signatures/:id/request`, { preHandler: requireAgent }, async (req) =>
     signatures.request(req.member!, await agents.signable(req.member!, req.params.id)));

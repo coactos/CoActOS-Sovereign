@@ -315,18 +315,18 @@ export function ListItem({ children, onPress, dim }: { children: ReactNode; onPr
 
 /** A full-width tappable list item: leading icon, title/subtitle, trailing affordance. */
 export function Row({ icon, title, subtitle, onPress, trailing, strong }: {
-  icon?: ReactNode; title: string; subtitle?: string; onPress: () => void; trailing?: ReactNode; strong?: boolean;
+  icon?: ReactNode; title: string; subtitle?: string; onPress?: () => void; trailing?: ReactNode; strong?: boolean;
 }) {
   const t = useTheme();
   return (
-    <Pressable onPress={onPress} accessibilityRole="button"
+    <Pressable onPress={onPress} disabled={!onPress} accessibilityRole={onPress ? 'button' : undefined}
       style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 64, paddingHorizontal: 16, paddingVertical: 11, borderWidth: 1, borderColor: t.border, borderRadius: 18, backgroundColor: pressed ? t.tint : t.card, marginBottom: 10 })}>
       {icon ? <IconDisc>{icon}</IconDisc> : null}
       <View style={{ flex: 1 }}>
         <Text style={{ color: t.fg, fontSize: 16, lineHeight: 22, fontWeight: strong ? '800' : '600' }}>{title}</Text>
         {subtitle ? <Text style={{ color: t.muted, fontSize: 14, lineHeight: 19 }}>{subtitle}</Text> : null}
       </View>
-      {trailing ?? <ChevronRightIcon color={t.muted} size={20} />}
+      {trailing ?? (onPress ? <ChevronRightIcon color={t.muted} size={20} /> : null)}
     </Pressable>
   );
 }

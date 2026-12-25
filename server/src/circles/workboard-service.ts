@@ -27,7 +27,7 @@ import { IdentityError } from '../identity/member-identity.js';
 import type { AuthedMember } from '../identity/member-service.js';
 import type { Db } from '../db/sqlite.js';
 import type { GovernanceService } from '../governance/governance-service.js';
-import { DECISION_LOG_COLUMNS, type DecisionTaskInput, type TaskPriority } from '@coactos/client-core/workboards';
+import { DECISION_LOG_COLUMNS, type DecisionTaskInput, type TaskComment, type TaskPriority } from '@coactos/client-core/workboards';
 import type { NotificationService } from '../notifications/notification-service.js';
 import type { RoleApprovalService } from '../roles/role-approval-service.js';
 import type { RoleRequest } from '@coactos/client-core/roles';
@@ -346,6 +346,66 @@ export class WorkboardService {
     });
   }
 
+  /** Move a task to the column of this name, wherever its board is. For AI agents, which know a task by its status. */
+  async setStatus(m: AuthedMember, circleId: Scope, taskId: string, name: string) {
+    const at = await this.placeOf(m, circleId, taskId);
+    const column = at.columns.find((c) => c.name.toLowerCase() === name.trim().toLowerCase());
+    if (!column) throw new IdentityError(`The status must be one of: ${at.columns.map((c) => c.name).join(', ')}.`);
+    if (column.id === at.columnId) return this.task(m, circleId, taskId);
+    const last = (await this.#db.query('SELECT count(*)::int AS n FROM app.task_board_positions WHERE workboard_id = $1 AND column_id = $2', [at.boardId, column.id])).rows[0].n as number;
+    return this.moveOnBoard(m, circleId, at.boardId, taskId, { columnId: column.id, position: last });
+  }
+
+  /** The board a task is on, with its columns in order. */
+  async placeOf(m: AuthedMember, circleId: Scope, taskId: string): Promise<{ boardId: string; columnId: string; columns: ColumnRow[] }> {
+    await this.#memberOf(circleId, m);
+    const r = (await this.#db.query(
+      `SELECT p.workboard_id, p.column_id, w.columns FROM app.task_board_positions p JOIN app.workboards w ON w.id = p.workboard_id JOIN app.tasks t ON t.id = p.task_id
+        WHERE t.id = $1 AND t.circle_id IS $2 LIMIT 1`, [taskId, circleId],
+    )).rows[0];
+    if (!r) throw new IdentityError('No such task in this group.', 404);
+    return { boardId: r.workboard_id, columnId: r.column_id, columns: [...(r.columns as ColumnRow[])].sort((a, b) => a.order - b.order) };
+  }
+
+  // ── comments ──────────────────────────────────────────────────────────────
+
+  async comments(m: AuthedMember, circleId: Scope, taskId: string): Promise<{ comments: TaskComment[] }> {
+    await this.task(m, circleId, taskId);
+    const rows = (await this.#db.query(
+      `SELECT c.id, c.content, c.created_at, c.author, m.did, m.display_name, m.kind FROM app.task_comments c JOIN app.members m ON m.identity_uuid = c.author
+        WHERE c.task_id = $1 ORDER BY c.created_at, c.rowid`, [taskId],
+    )).rows;
+    return {
+      comments: rows.map((r) => ({
+        id: r.id, content: r.content, createdAt: iso(r.created_at), mine: r.author === m.identityUuid,
+        author: { did: r.did, displayName: r.display_name, ...(r.kind === 'ai_agent' ? { agent: true } : {}) },
+      })),
+    };
+  }
+
+  /** Whoever does the task, whoever made it and whoever commented before hear about it. */
+  async comment(m: AuthedMember, circleId: Scope, taskId: string, body: { content?: unknown }) {
+    await this.task(m, circleId, taskId);
+    const content = text(body.content, 'comment', 1, 8000);
+    const t = (await this.#db.query('SELECT name, created_by, role_id FROM app.tasks WHERE id = $1', [taskId])).rows[0];
+    const about = (await this.#db.query(
+      `SELECT identity_uuid FROM app.task_assignees WHERE task_id = $1 AND status = 'active' UNION SELECT author FROM app.task_comments WHERE task_id = $1`, [taskId],
+    )).rows.map((r) => r.identity_uuid as string);
+    await this.#db.query('INSERT INTO app.task_comments (id, task_id, author, content) VALUES ($1, $2, $3, $4)', [randomUUID(), taskId, m.identityUuid, content]);
+    const holders = t.role_id ? await this.#holders(await this.#role(t.role_id)) : [];
+    const told = [];
+    for (const who of new Set([...about, ...holders, t.created_by as string])) if (await this.#inScope(circleId, who)) told.push(who);
+    await this.#notify(told, { kind: 'task.comment', title: `${m.displayName} commented on “${t.name}”`, link: `task/${taskId}?circleId=${circleId ?? 'org'}`, actor: m.identityUuid });
+    return this.comments(m, circleId, taskId);
+  }
+
+  async removeComment(m: AuthedMember, circleId: Scope, taskId: string, commentId: string) {
+    await this.task(m, circleId, taskId);
+    const r = await this.#db.query('DELETE FROM app.task_comments WHERE id = $1 AND task_id = $2 AND author = $3', [commentId, taskId, m.identityUuid]);
+    if (!r.rowCount) throw new IdentityError('Only the person who wrote a comment can remove it.', 403);
+    return this.comments(m, circleId, taskId);
+  }
+
   /** Position null: at the end of the column. */
   async #moveTo(boardId: string, taskId: string, column: { id: string; name: string }, at: number | null): Promise<void> {
     const cur = (await this.#db.query('SELECT id, column_id, position FROM app.task_board_positions WHERE task_id = $1 AND workboard_id = $2', [taskId, boardId])).rows[0];
@@ -564,6 +624,10 @@ export class WorkboardService {
     if (!c.rowCount) throw new IdentityError('No such group.', 404);
     const cm = await this.#db.query('SELECT 1 FROM app.circle_members WHERE circle_id = $1 AND identity_uuid = $2', [circleId, m.identityUuid]);
     if (!cm.rowCount) throw new IdentityError('You are not a member of this group.', 403);
+  }
+
+  async #inScope(circleId: Scope, identityUuid: string): Promise<boolean> {
+    return circleId === null || (await this.#db.query('SELECT 1 FROM app.circle_members WHERE circle_id = $1 AND identity_uuid = $2', [circleId, identityUuid])).rowCount > 0;
   }
 
   /** The role a task is given to: one of the task's own scope, still in use. */

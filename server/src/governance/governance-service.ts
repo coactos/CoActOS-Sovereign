@@ -78,6 +78,7 @@ export class GovernanceService {
   // ── checking ────────────────────────────────────────────────────────────
 
   async can(m: AuthedMember, action: GovernedAction, groupId: string | null, opts: CheckOptions = {}): Promise<boolean> {
+    if (!agentMay(m, action, groupId)) return false;
     if (groupId !== null && !opts.namedOnItem && !(await canAccessCircle(this.#db, m, groupId))) return false;
     const [chain, facts] = await Promise.all([this.#chain(groupId), this.#facts(m, groupId)]);
     return allows(action, chain, facts, opts);
@@ -85,6 +86,7 @@ export class GovernanceService {
 
   /** Throw 403 with a sentence naming who may, unless the member may do `action` here. */
   async require(m: AuthedMember, action: GovernedAction, groupId: string | null, opts: CheckOptions = {}): Promise<void> {
+    if (!agentMay(m, action, groupId)) throw new IdentityError(`Not allowed: “${ACTION_INFO[action].label}” is not something an AI agent may do here.`, 403);
     if (groupId !== null && !opts.namedOnItem) await requireCircleAccess(this.#db, m, groupId);
     const [chain, facts] = await Promise.all([this.#chain(groupId), this.#facts(m, groupId)]);
     if (allows(action, chain, facts, opts)) return;
@@ -105,7 +107,7 @@ export class GovernanceService {
     const [chain, facts] = await Promise.all([this.#chain(groupId), this.#facts(m, groupId)]);
     const open = groupId === null || await canAccessCircle(this.#db, m, groupId);
     const out = {} as Permissions;
-    for (const { action } of GOVERNED_ACTIONS) out[action] = open && allows(action, chain, facts);
+    for (const { action } of GOVERNED_ACTIONS) out[action] = open && agentMay(m, action, groupId) && allows(action, chain, facts);
     if (m.isOrgAdmin) out['rules.edit'] = true;
     return out;
   }
@@ -255,8 +257,11 @@ export class GovernanceService {
   }
 
   async #facts(m: AuthedMember, groupId: string | null): Promise<RuleFacts> {
-    // Members' rules never apply to an AI agent: what it may do is decided at the agent door.
-    if (m.agent) return { verifiedMember: false, groupMember: false, groupAdmin: false, orgAdmin: false, roleIds: new Set() };
+    // An AI agent counts as a member only inside the role it is acting in (see agentMay), and never as an admin.
+    if (m.agent) {
+      const here = m.actingAs?.circleId === groupId;
+      return { verifiedMember: here, groupMember: here && groupId !== null, groupAdmin: false, orgAdmin: false, roleIds: new Set(here ? [m.actingAs!.roleId] : []) };
+    }
     const [cm, roles] = await Promise.all([
       groupId === null ? null : this.#db.query('SELECT is_admin FROM app.circle_members WHERE circle_id = $1 AND identity_uuid = $2', [groupId, m.identityUuid]),
       this.#db.query(
@@ -285,6 +290,14 @@ export class GovernanceService {
     return (id) => names.get(id) ?? 'a role that no longer exists';
   }
 }
+
+/**
+ * The only governed acts open to an AI agent, and only in the group of the role it is acting in.
+ * The group's own rule for them still has to allow it. Everything else is refused whatever the rules say.
+ */
+const AGENT_MAY: ReadonlySet<GovernedAction> = new Set(['decision.start', 'tension.raise']);
+const agentMay = (m: AuthedMember, action: GovernedAction, groupId: string | null) =>
+  !m.agent || (AGENT_MAY.has(action) && m.actingAs !== undefined && m.actingAs.circleId === groupId);
 
 /** Whether the member may do this by belonging to the group: as its admin, or as a member its own rules (not the organization's) allow. */
 function fromInside(action: GovernedAction, chain: readonly RuleScope[], facts: RuleFacts): boolean {

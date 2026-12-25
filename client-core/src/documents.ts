@@ -31,6 +31,8 @@ export interface DocumentSummary {
   tags: string[];
   version: number;
   createdBy: string;
+  /** The name of the AI agent that drafted it, if one did. */
+  draftedBy?: string;
   updatedBy: string | null;
   createdAt: string;
   updatedAt: string;
