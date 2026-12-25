@@ -17,7 +17,9 @@ test
 vta-core/test
 client-core/test
 server/test
+agent-service/test
 server/scripts
 deploy
 **/.env
+agent-service/google.json
 **/.DS_Store

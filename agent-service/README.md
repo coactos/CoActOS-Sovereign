@@ -32,9 +32,15 @@ accepts the roles it is offered.
 ## Keys
 
 Each agent's secrets are sealed with a key of its own, and that key with the master key. The
-master key is in a file here, which is for trying the service on one computer. **For real use it
-belongs in a key service on another machine** (`MasterKey` in `src/keys.ts`); that is not built yet.
-Back up the data folder and the master key separately. Without the master key the agents are lost.
+master key is in one of two places:
+
+- **Google Cloud KMS**, for real use. Google never gives the key out. It opens one agent's key at a
+  time for this service's account, so a copy of the disk or of a backup opens nothing by itself.
+- **A file**, for trying the service on one computer. The Docker package refuses to work this way.
+
+The service opens an agent's key when it first needs it and keeps it in memory until it stops. To
+lock everything after a break-in, disable the service account at Google and stop the service.
+Back up the data. Without the master key the agents are lost.
 
 At Anthropic an agent gets a sign-in that works for 15 minutes and only at the agent door. The
 model never sees it. A finished session is deleted there after seven days.
@@ -61,8 +67,81 @@ offers the agent a role.
 |---|---|
 | `ANTHROPIC_API_KEY` | A key for a workspace of its own. On your own computer, `ant auth login` works too. |
 | `AGENTS_DIR` | The data. Default `~/coactos-agents`. |
-| `AGENTS_MASTER_KEY_FILE` | Default `~/.coactos-agents.key`, outside the data on purpose. |
+| `AGENTS_KMS_KEY` | The master key in Google Cloud KMS: `projects/…/locations/…/keyRings/…/cryptoKeys/…` |
+| `GOOGLE_APPLICATION_CREDENTIALS` | The key file of the Google service account that may use it. |
+| `AGENTS_MASTER_KEY_FILE` | Without Google Cloud KMS. Default `~/.coactos-agents.key`, outside the data on purpose. |
 | `AGENTS_AT_ONCE` | How many agents may work at the same time. Default 5. |
+
+## Putting it online
+
+It needs a server of its own with Docker, apart from the organizations' servers. A small one with
+2 GB of memory will do: the AI runs at Anthropic. Its firewall can block everything coming in but SSH.
+
+**1. The master key.** In the [Google Cloud console](https://console.cloud.google.com), make a
+project for this and turn on billing. Then open Cloud Shell there and run the following, with the
+project's id in the first line. Choose the location nearest to the server; it cannot be changed.
+
+```bash
+PROJECT=your-project-id
+LOCATION=us-west1
+gcloud config set project $PROJECT
+gcloud services enable cloudkms.googleapis.com
+gcloud kms keyrings create agents --location $LOCATION
+gcloud kms keys create master --keyring agents --location $LOCATION --purpose encryption
+gcloud iam service-accounts create agent-service
+gcloud kms keys add-iam-policy-binding master --keyring agents --location $LOCATION \
+  --member serviceAccount:agent-service@$PROJECT.iam.gserviceaccount.com \
+  --role roles/cloudkms.cryptoKeyEncrypterDecrypter
+gcloud iam service-accounts keys create google.json \
+  --iam-account agent-service@$PROJECT.iam.gserviceaccount.com
+gcloud kms keys list --keyring agents --location $LOCATION --format 'value(name)'
+```
+
+The last line prints the value for `AGENTS_KMS_KEY`. The account may use this one key and nothing
+else. Download `google.json` from Cloud Shell, and delete it there. In a Google organization, making
+that file may be blocked by the policy `iam.managed.disableServiceAccountKeyCreation`.
+
+**2. The key for the AI.** In the [Claude Console](https://platform.claude.com), make a workspace for
+this alone, give it a monthly spending limit, and create an API key in it.
+
+**3. The server.** On a new Ubuntu server, `deploy/bootstrap-host.sh` installs Docker and puts this
+repository in `/opt/coactos`. In its `agent-service` folder:
+
+```bash
+cp .env.example .env
+chmod 600 .env
+```
+
+Fill in `.env`, and put `google.json` beside it. The service runs as user 1000, who must be able to
+read that file:
+
+```bash
+chown 1000 google.json && chmod 400 google.json
+docker compose build
+docker compose run --rm agents check
+docker compose up -d
+```
+
+`check` must say that the master key and the sign-in at Anthropic both work. From then on:
+
+```bash
+docker compose exec agents agents list
+docker compose logs -f agents
+```
+
+Times on the server are in UTC, so give `--zone` with a schedule. To paste an agent's instructions,
+use `--instructions -` and finish with Control-D.
+
+**4. Backups.** Everything is in the volume `coactos-agents_agents-data`. A daily snapshot of the
+server is enough, and shows no keys. It does hold `google.json` and `.env`, so treat it as secret.
+
+**To move an agent from the helper program**, stop everything else that runs it, copy its folder to
+`/opt/the-folder` on the server, and:
+
+```bash
+chown -R 1000 /opt/the-folder
+docker compose run --rm -v /opt/the-folder:/from agents adopt /from "Name"
+```
 
 ## Another way to run the AI
 

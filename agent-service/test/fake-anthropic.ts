@@ -53,6 +53,7 @@ export class FakeAnthropic {
       this.made[kind].push(made);
       return [200, made];
     }
+    if (method === 'GET' && kind === 'agents' && !id) return [200, { data: [], next_page: null }];
     if (kind === 'vaults') {
       if (method === 'POST' && !id) return [200, { id: this.#id('vlt') }];
       if (method === 'POST' && sub === 'credentials') {

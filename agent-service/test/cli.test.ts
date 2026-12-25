@@ -44,6 +44,7 @@ after(async () => { await inst.close(); await ai.close(); rmSync(dir, { recursiv
 
 test('an agent is taken over, looked after, and removed', async () => {
   assert.equal((await run('health')).code, 1);
+  assert.match((await run('check')).out, /master key works \(a file[^]*Anthropic works/);
   const adopted = await run('adopt', 'old', 'Robin', '--schedule', 'weekdays 09:00', '--zone', 'America/New_York', '--run-limit', '0.25');
   assert.equal(adopted.code, 0, adopted.out);
   assert.equal(statSync(join(dir, 'master.key')).mode & 0o777, 0o600);

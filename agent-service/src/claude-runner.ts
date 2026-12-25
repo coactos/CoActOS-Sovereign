@@ -26,6 +26,11 @@ export class ClaudeRunner implements Runner {
     this.#api = api;
   }
 
+  /** Fails if the sign-in at Anthropic does not work. Costs nothing. */
+  async reach(): Promise<void> {
+    await this.#api.beta.agents.list({ limit: 1 });
+  }
+
   async signIn(name: string, door: string, token: string, before: Access | null): Promise<Access> {
     const vaults = this.#api.beta.vaults;
     if (before) {

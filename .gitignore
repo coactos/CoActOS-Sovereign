@@ -21,6 +21,9 @@ deploy/certs/*.key
 directory/certs/*.pem
 directory/certs/*.key
 
+# The agent service's Google service account key.
+agent-service/google.json
+
 # Local development instance (trust DB and secrets).
 .dev/
 device-shell/android/app/google-services.json

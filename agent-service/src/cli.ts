@@ -7,8 +7,9 @@ import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { AgentStore, type Settings } from './agent-store.js';
 import { ClaudeRunner } from './claude-runner.js';
+import { googleMasterKey } from './google-kms.js';
 import { openDb, type AgentRow, type RunRow } from './db.js';
-import { fileMasterKey } from './keys.js';
+import { fileMasterKey, newKey, type MasterKey } from './keys.js';
 import { nextTime, readSchedule } from './schedule.js';
 import { Service } from './service.js';
 
@@ -23,10 +24,11 @@ const USAGE = `usage:
   remove <name>                                     delete its keys here for good
   run                                               keep the agents working until stopped
   health                                            say whether \`run\` is alive
+  check                                             try the master key and the sign-in at Anthropic; uses no AI
 
 options:
   --about "<what it does>"     shown to its sponsor (add only)
-  --instructions <file>        a text file that says how it should work
+  --instructions <file>        a text file that says how it should work, or - to paste it in
   --model <id>                 default claude-sonnet-5-6
   --claude-agent <agent_...>   use this agent from Claude Managed Agents, with its own model and instructions ("none" to stop)
   --run-limit <dollars>        the most one run may cost, default 0.50
@@ -35,7 +37,8 @@ options:
   --zone <time zone>           default ${Intl.DateTimeFormat().resolvedOptions().timeZone}
   --web <sites>                the websites it may search and read: "example.com,example.org", "any" or "none" (default)
 
-The data is in AGENTS_DIR (default ~/coactos-agents), the master key in AGENTS_MASTER_KEY_FILE (default ~/.coactos-agents.key).`;
+The data is in AGENTS_DIR (default ~/coactos-agents). The master key is in Google Cloud KMS if AGENTS_KMS_KEY names one there,
+with the service account's file in GOOGLE_APPLICATION_CREDENTIALS. Otherwise it is in AGENTS_MASTER_KEY_FILE (default ~/.coactos-agents.key).`;
 
 const EVERY_MS = 20_000;
 const from = process.env.INIT_CWD ?? process.cwd(); // npm runs scripts from the workspace's own folder
@@ -52,7 +55,7 @@ function cents(text: string, what: string): number {
 /** The settings that were given, checked. */
 function settings(o: Options): Partial<Settings> {
   const s: Partial<Settings> = {};
-  if (o.instructions !== undefined) s.instructions = readFileSync(resolve(from, o.instructions), 'utf8').trim().slice(0, 50_000);
+  if (o.instructions !== undefined) s.instructions = readFileSync(o.instructions === '-' ? 0 : resolve(from, o.instructions), 'utf8').trim().slice(0, 50_000);
   if (o.model !== undefined) s.model = o.model;
   if (o['claude-agent'] !== undefined) s.existing = o['claude-agent'] === 'none' ? null : o['claude-agent'];
   if (o['run-limit'] !== undefined) {
@@ -70,6 +73,16 @@ function settings(o: Options): Partial<Settings> {
     s.web = o.web === 'any' ? 'any' : sites.join(',');
   }
   return s;
+}
+
+function masterKey(mayCreate: boolean): MasterKey {
+  const { AGENTS_KMS_KEY: key, GOOGLE_APPLICATION_CREDENTIALS: account, AGENTS_MASTER_KEY_FILE: file } = process.env;
+  if (key) {
+    if (!account) throw new Error('GOOGLE_APPLICATION_CREDENTIALS must name the service account\'s key file.');
+    return googleMasterKey(key, resolve(from, account));
+  }
+  if (process.env.AGENTS_NEED_KMS) throw new Error('AGENTS_KMS_KEY is not set. Here the master key must be in Google Cloud KMS.');
+  return fileMasterKey(resolve(from, file ?? join(homedir(), '.coactos-agents.key')), mayCreate);
 }
 
 const DEFAULTS: Omit<Settings, 'name'> = { about: '', model: 'claude-sonnet-5-6', instructions: '', existing: null, run_cents: 50, month_cents: 1000, schedule: null, web: '', next_at: null };
@@ -90,7 +103,7 @@ async function main(): Promise<void> {
     allowPositionals: true,
     options: { about: text, instructions: text, model: text, 'claude-agent': text, 'run-limit': text, 'month-limit': text, schedule: text, zone: text, web: text },
   });
-  const needs = { add: 2, adopt: 2, list: 0, runs: 1, set: 1, wake: 1, hold: 1, release: 1, remove: 1, run: 0, health: 0 }[command ?? ''];
+  const needs = { add: 2, adopt: 2, list: 0, runs: 1, set: 1, wake: 1, hold: 1, release: 1, remove: 1, run: 0, health: 0, check: 0 }[command ?? ''];
   if (needs === undefined || rest.length !== needs) {
     console.error(USAGE);
     process.exitCode = 2;
@@ -100,7 +113,7 @@ async function main(): Promise<void> {
   const fresh = !existsSync(file);
   if (fresh && command === 'health') throw new Error('The service has never run here.');
   const db = openDb(file);
-  const master = fileMasterKey(resolve(from, process.env.AGENTS_MASTER_KEY_FILE ?? join(homedir(), '.coactos-agents.key')), !db.prepare('SELECT 1 FROM agents LIMIT 1').get());
+  const master = masterKey(!db.prepare('SELECT 1 FROM agents LIMIT 1').get());
   const store = new AgentStore(db, join(dir, 'identities'), master, { fetch: (url, init) => fetch(url, { ...init, signal: AbortSignal.timeout(30_000) }) });
   const note = { get: (k: string) => (db.prepare('SELECT value FROM notes WHERE key = ?').get(k) as { value: string } | undefined)?.value ?? null, set: (k: string, v: string) => { db.prepare('INSERT INTO notes (key, value) VALUES (?, ?) ON CONFLICT DO UPDATE SET value = excluded.value').run(k, v); } };
   const service = () => new Service(db, store, new ClaudeRunner(note), { atOnce: Number(process.env.AGENTS_AT_ONCE) || 5 });
@@ -158,7 +171,19 @@ async function main(): Promise<void> {
       console.log('The service is running.');
       break;
     }
+    case 'check': {
+      const key = newKey();
+      if (!(await master.open(await master.seal(key, 'check'), 'check')).equals(key)) throw new Error('The master key did not give back what it sealed.');
+      const [first] = store.all();
+      if (first) await master.open(Buffer.from(first.sealed_key), first.id);
+      console.log(`The master key works (${process.env.AGENTS_KMS_KEY ? 'Google Cloud KMS' : 'a file on this computer'}).`);
+      await new ClaudeRunner(note).reach();
+      console.log('The sign-in at Anthropic works.');
+      break;
+    }
     case 'run': {
+      const [first] = store.all();
+      if (first) await master.open(Buffer.from(first.sealed_key), first.id); // better to stop here than to fail for every agent
       const s = service();
       if (!s.claim()) throw new Error('The service is already running with this data. If it was just killed, try again in three minutes.');
       let stop: (() => void) | null = null;

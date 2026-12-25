@@ -1,0 +1,31 @@
+# The agent service on a server of its own. It opens no port. See README.md, "Putting it online".
+#
+#   cd agent-service
+#   docker compose up -d --build
+name: coactos-agents
+
+services:
+  agents:
+    build:
+      context: ..
+      dockerfile: agent-service/Dockerfile
+    init: true
+    env_file: .env
+    environment:
+      GOOGLE_APPLICATION_CREDENTIALS: /run/google.json
+    volumes:
+      - agents-data:/data
+      - ./google.json:/run/google.json:ro
+    # Nothing in here needs to change the system or gain rights.
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    stop_grace_period: 90s
+    logging:
+      driver: json-file
+      options: { max-size: 10m, max-file: "5" }
+    restart: unless-stopped
+
+volumes:
+  agents-data:

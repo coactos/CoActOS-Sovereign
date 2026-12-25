@@ -40,7 +40,7 @@ export const newKey = (): Buffer => randomBytes(32);
 
 /**
  * A master key in a file, for trying the service on one computer. For real use the master key
- * belongs in a key service on another machine, so that no single break-in gets both.
+ * belongs in a key service on another machine (`google-kms.ts`), so that no single break-in gets both.
  * `mayCreate`: false once there are agents, because a new key could not open their secrets.
  */
 export function fileMasterKey(path: string, mayCreate: boolean): MasterKey {
