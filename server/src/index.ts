@@ -9,6 +9,9 @@
  *                  the server runs; used by deploy/backup.sh)
  *   backup-app <file>
  *                  write a consistent copy of the app SQLite DB, likewise
+ *   check-identities
+ *                  check every stored member identity and pending application
+ *                  (reads only; exits 1 if any has a problem)
  */
 import { loadConfig, trustDbPath } from './config.js';
 import { destroySetupCode, initSecrets, readOptionalSecret, readSecret } from './secrets.js';
@@ -51,6 +54,15 @@ async function main(command: string): Promise<void> {
     src.exec(`VACUUM INTO '${dest.replace(/'/g, "''")}'`);
     src.close();
     console.log(`[backup] app DB copied to ${dest}`);
+    return;
+  }
+
+  if (command === 'check-identities') {
+    const { checkStoredIdentityFiles, describeReport } = await import('./identity/check-stored.js');
+    const config = loadConfig();
+    const report = await checkStoredIdentityFiles(config.databaseFile, trustDbPath(config));
+    console.log(describeReport(report));
+    if (report.problems.length) process.exitCode = 1;
     return;
   }
 

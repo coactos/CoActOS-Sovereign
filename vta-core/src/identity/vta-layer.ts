@@ -18,7 +18,6 @@ import type { Ed25519KeyPair } from '@p2p-trust-stack/core/crypto/primitives.js'
 import { cesrEncode } from '@p2p-trust-stack/core/crypto/cesr.js';
 import { CESR_CODES } from '@p2p-trust-stack/core/crypto/codes.js';
 import { exportSeedPhrase, importSeedPhrase, validateMnemonic } from '@p2p-trust-stack/core/crypto/seed-phrase.js';
-import { ScidVhMethod } from '@p2p-trust-stack/core/did/scid-vh-method.js';
 import type { RotationLogEntry } from '@p2p-trust-stack/core/did/rotation-types.js';
 import type { DidDocument } from '@p2p-trust-stack/core/did/types.js';
 import { extractEd25519PublicKey } from '@p2p-trust-stack/core/relationship/key-extract.js';
@@ -37,7 +36,7 @@ import { rotationKeyPair } from './seed-keys.js';
 import { createScidVhFromSeed } from './create-from-seed.js';
 import { appendRotationEntries, readRotationLog } from './rotation-log-rows.js';
 import { buildContextDelegation, delegationRootKeyVersion, type DelegationPurpose } from './delegation.js';
-import { verifyVtaLog } from './verify-log.js';
+import { resolveWholeLog, verifyVtaLog } from './verify-log.js';
 import {
   artifactDigest, buildSignatureCredential, credentialDigest, verifySignatureCredential,
   type SignatureClaim, type SignatureIntent, type VerifiedSignature,
@@ -223,9 +222,7 @@ export async function candidateSigningKeys(mnemonic: string, count = 8): Promise
 export function requireSeedControls(rootSeed: Uint8Array, did: string, log: RotationLogEntry[]): void {
   const latest = log.at(-1);
   if (!latest) throw new VtaLayerError('This identity has no history to check.');
-  const document = new ScidVhMethod({
-    store: { getLog: () => log, getLatestEntry: () => latest } as never,
-  }).resolve(did);
+  const document = resolveWholeLog(did, log);
   if (!ed25519PublicKeysEqual(rotationKeyPair(rootSeed, latest.version).publicKey, extractEd25519PublicKey(document))) {
     throw new VtaLayerError('This recovery phrase does not control that identity.');
   }

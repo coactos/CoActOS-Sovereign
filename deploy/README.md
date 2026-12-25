@@ -128,6 +128,13 @@ docker compose up -d
 Database migrations run automatically when the app starts. Pin
 `COACTOS_VERSION` in production so upgrades happen only when you choose.
 
+After upgrading to 1.0.5 or later from an earlier version, check the identities
+the instance already holds. This only reads:
+
+```bash
+docker compose exec app node server/bin/start.mjs check-identities
+```
+
 ## The AI assistant (optional)
 
 Everything works without AI. An organization admin can add AI providers in
