@@ -25,6 +25,7 @@ import { IdentityError } from '../identity/member-identity.js';
 import type { AuthedMember } from '../identity/member-service.js';
 import { requireCircleAccess } from '../circles/circle-access.js';
 import { visibleTensionSql } from '../decisions/tension-visibility.js';
+import { isPerson } from '../agents/agent-standing.js';
 import type { GovernanceService } from '../governance/governance-service.js';
 import type { NotificationService } from '../notifications/notification-service.js';
 import type { DecisionService } from '../decisions/decision-service.js';
@@ -608,9 +609,9 @@ export class MeetingService {
 
   async #audienceMembers(audience: string, circleId: string | null, people: unknown, me: string): Promise<string[]> {
     const rows = audience === 'group'
-      ? (await this.#db.query('SELECT identity_uuid FROM app.circle_members WHERE circle_id = $1', [circleId])).rows.map((r) => r.identity_uuid as string)
+      ? (await this.#db.query(`SELECT cm.identity_uuid FROM app.circle_members cm WHERE cm.circle_id = $1 AND ${isPerson('cm.identity_uuid')}`, [circleId])).rows.map((r) => r.identity_uuid as string)
       : audience === 'org'
-        ? (await this.#db.query('SELECT identity_uuid FROM app.members')).rows.map((r) => r.identity_uuid as string)
+        ? (await this.#db.query("SELECT identity_uuid FROM app.members WHERE kind = 'human'")).rows.map((r) => r.identity_uuid as string)
         : await this.#uuids(Array.isArray(people) ? people : []);
     return rows.filter((u) => u !== me);
   }
@@ -652,8 +653,8 @@ export class MeetingService {
 
   async #uuids(dids: unknown[]): Promise<string[]> {
     if (dids.some((d) => typeof d !== 'string')) throw new IdentityError('Expected member DIDs.');
-    const r = await this.#db.query('SELECT did, identity_uuid FROM app.members WHERE did = ANY($1)', [dids]);
-    if (r.rowCount !== new Set(dids).size) throw new IdentityError('Everyone must be a member of this organization.', 404);
+    const r = await this.#db.query("SELECT did, identity_uuid FROM app.members WHERE did = ANY($1) AND kind = 'human'", [dids]);
+    if (r.rowCount !== new Set(dids).size) throw new IdentityError('Everyone must be a person in this organization.', 404);
     return r.rows.map((x) => x.identity_uuid as string);
   }
 

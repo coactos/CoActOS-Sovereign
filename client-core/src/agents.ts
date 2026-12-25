@@ -1,0 +1,54 @@
+/** AI agents that are members: what the app is told about them. */
+
+/** The most agents one person answers for at a time. */
+export const AGENTS_PER_SPONSOR = 3;
+
+/**
+ * `waiting`: its sponsor has not signed yet. `unsponsored`: nobody answers for it now, so it
+ * may do nothing until someone does.
+ */
+export type AgentState = 'waiting' | 'active' | 'paused' | 'unsponsored' | 'ended';
+
+export interface AgentCard {
+  id: string;
+  about: string;
+  state: AgentState;
+  sponsor: { did: string; displayName: string } | null;
+}
+
+export interface AgentView<T = string> extends AgentCard {
+  did: string;
+  name: string;
+  /** Compare it with the code shown where the agent runs. */
+  code: string;
+  createdAt: T;
+  endedAt: T | null;
+  /** When its sponsor stops answering for it unless they sign again. */
+  validUntil: T | null;
+  paused: { by: string; as: 'sponsor' | 'admin'; at: T; reason: string } | null;
+  /** The roles it holds that the viewer may see. */
+  roles: Array<{ id: string; name: string; circleName: string | null }>;
+  /** What the viewer is to sign to become (or stay) its sponsor. */
+  toSign: string | null;
+  can: { pause: boolean; resume: boolean; end: boolean; sponsor: boolean; stepBack: boolean };
+}
+
+/** What an agent is told about itself and its roles. */
+export interface AgentSelf<T = string> {
+  did: string;
+  name: string;
+  organization: string;
+  sponsor: string;
+  validUntil: T;
+  roles: Array<{ assignmentId: string; status: 'offered' | 'accepted'; ceremonyId: string | null; name: string; purpose: string; responsibilities: string[]; decisionRights: string; circleName: string | null; offeredBy: string }>;
+}
+
+/** Only the people in a list of members: agents do not vote, meet, chat, sign for others or connect. */
+export const peopleOnly = <T extends { agent?: unknown }>(members: readonly T[]): T[] => members.filter((m) => !m.agent);
+
+/** "3", or "3, plus 1 AI agent". */
+export function countMembers(members: ReadonlyArray<{ agent?: unknown }>): string {
+  const people = peopleOnly(members).length;
+  const agents = members.length - people;
+  return agents ? `${people}, plus ${agents} AI agent${agents === 1 ? '' : 's'}` : String(people);
+}

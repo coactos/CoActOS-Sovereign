@@ -26,6 +26,7 @@ export type NotificationKind =
   | 'group.added'
   | 'task.assigned'
   | 'org.applied' | 'org.accepted'
+  | 'agent.to_sponsor' | 'agent.changed'
   | 'purpose.changed'
   | 'payment.requested' | 'payment.answered' | 'payment.paid' | 'payment.failed' | 'payment.refunded' | 'payment.renewal' | 'payment.settings' | 'payment.link_changed'
   | 'decision.final_review' | 'decision.final_review_done'

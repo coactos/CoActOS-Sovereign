@@ -1,11 +1,12 @@
 /** A person's organization card: who they are here, with the profile and skills they chose to show. */
 import { Pressable, Text, View } from 'react-native';
 import { isPayDetail, SKILL_LEVEL_LABELS, type MemberSummary } from '@coactos/client-core';
+import { AGENT_STATE } from './agent-words';
 import { Avatar } from './avatar';
 import { HEADING, useTheme } from './theme';
 import { Badge } from './ui';
 
-type CardMember = Pick<MemberSummary, 'did' | 'displayName' | 'isOrgAdmin' | 'joinedAt' | 'icon' | 'profile' | 'skills'>;
+type CardMember = Pick<MemberSummary, 'did' | 'displayName' | 'isOrgAdmin' | 'joinedAt' | 'icon' | 'profile' | 'skills' | 'agent'>;
 
 /** `onPress` makes it a card in a list; without it, it is the card itself, with everything on it. */
 export function MemberCard({ member: m, orgName, you, onPress }: { member: CardMember; orgName: string; you?: boolean; onPress?: () => void }) {
@@ -20,10 +21,16 @@ export function MemberCard({ member: m, orgName, you, onPress }: { member: CardM
         <Avatar did={m.did} name={m.displayName} icon={m.icon} size={full ? 72 : 52} still />
         <View style={{ flex: 1 }}>
           <Text style={{ color: t.fg, fontFamily: HEADING, fontSize: full ? 24 : 18, lineHeight: full ? 30 : 24, fontWeight: '700' }}>{m.displayName}{you ? ' (you)' : ''}</Text>
-          <Text style={{ color: t.muted, fontSize: 15, lineHeight: 21 }}>{m.isOrgAdmin ? 'Admin' : 'Member'}{full ? `, ${orgName}` : ''} since {since}</Text>
+          <Text style={{ color: t.muted, fontSize: 15, lineHeight: 21 }}>{m.agent ? 'AI agent' : m.isOrgAdmin ? 'Admin' : 'Member'}{full ? `, ${orgName}` : ''} since {since}</Text>
         </View>
       </View>
-      {m.profile ? (
+      {m.agent ? (
+        <View style={{ marginTop: 12 }}>
+          {m.agent.about ? <Text style={{ color: t.fg, fontSize: 16, lineHeight: 22, marginBottom: 6 }}>{m.agent.about}</Text> : null}
+          <Text style={{ color: t.muted, fontSize: 15, lineHeight: 22 }}>{m.agent.sponsor ? `${m.agent.sponsor.displayName} answers for it` : 'Nobody answers for it now'}</Text>
+          {m.agent.state === 'active' ? null : <View style={{ flexDirection: 'row', marginTop: 6 }}><Badge {...AGENT_STATE[m.agent.state]} /></View>}
+        </View>
+      ) : m.profile ? (
         <View style={{ marginTop: 12 }}>
           <Text style={{ color: t.fg, fontSize: 16, lineHeight: 22 }}><Text style={{ fontWeight: '600' }}>{m.profile.label}</Text>{m.profile.purpose ? `: ${m.profile.purpose}` : ''}</Text>
           {details.map((d) => (

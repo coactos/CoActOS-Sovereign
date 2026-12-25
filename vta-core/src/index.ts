@@ -112,6 +112,9 @@ export {
   buildSignatureCredential, verifySignatureCredential,
 } from './credentials/signature-credential.js';
 export type { SignatureClaim, SignatureIntent, VerifiedSignature } from './credentials/signature-credential.js';
+export {
+  AGENT_SPONSORSHIP, SPONSOR_INTENT, SPONSORSHIP_DAYS, agentCode, buildSponsorStatement, verifySponsorCredential, type SponsorStatement,
+} from './credentials/sponsor-credential.js';
 export { recordSignatureCredential, listSignatureCredentials } from './credentials/signature-store.js';
 export {
   buildPeerVrc, handshakeDigest, safetyCode, signHandshake, verifyHandshake, verifyPeerVrc, RelationshipError, RELATIONSHIP_CREDENTIAL,

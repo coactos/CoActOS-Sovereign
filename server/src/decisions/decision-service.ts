@@ -27,6 +27,7 @@ import { IdentityError } from '../identity/member-identity.js';
 import type { AuthedMember } from '../identity/member-service.js';
 import { canAccessCircle, openCircleSql, requireCircleAccess } from '../circles/circle-access.js';
 import { visibleTensionSql } from './tension-visibility.js';
+import { isPerson } from '../agents/agent-standing.js';
 import type { GovernanceService } from '../governance/governance-service.js';
 import { signingCommunity, type SignatureService } from '../signatures/signature-service.js';
 import type { NotificationService } from '../notifications/notification-service.js';
@@ -235,7 +236,7 @@ export class DecisionService {
     if (Array.isArray(body.participants)) {
       participantUuids = await this.#uuidsFor(body.participants);
     } else if (circleId) {
-      participantUuids = (await this.#db.query('SELECT identity_uuid FROM app.circle_members WHERE circle_id = $1', [circleId])).rows.map((r) => r.identity_uuid);
+      participantUuids = (await this.#db.query(`SELECT cm.identity_uuid FROM app.circle_members cm WHERE cm.circle_id = $1 AND ${isPerson('cm.identity_uuid')}`, [circleId])).rows.map((r) => r.identity_uuid);
     } else {
       participantUuids = [];
     }
@@ -669,8 +670,9 @@ export class DecisionService {
 
   async #uuidsFor(dids: unknown[]): Promise<string[]> {
     if (dids.some((d) => typeof d !== 'string')) throw new IdentityError('participants must be a list of member DIDs');
-    const r = await this.#db.query('SELECT did, identity_uuid FROM app.members WHERE did = ANY($1)', [dids]);
+    const r = await this.#db.query('SELECT did, identity_uuid, kind FROM app.members WHERE did = ANY($1)', [dids]);
     if (r.rowCount !== new Set(dids).size) throw new IdentityError('Everyone taking part must be a member of this organization.', 404);
+    if (r.rows.some((x) => x.kind !== 'human')) throw new IdentityError('AI agents do not take part in decisions.', 409);
     return r.rows.map((x) => x.identity_uuid);
   }
 

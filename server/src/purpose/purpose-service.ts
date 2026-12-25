@@ -77,7 +77,7 @@ export class PurposeService {
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
       [version, next.mission, next.vision, JSON.stringify(next.values), next.keywords, m.identityUuid, changeReason, decisionId],
     );
-    const everyone = (await this.#db.query('SELECT identity_uuid FROM app.members')).rows.map((r) => r.identity_uuid as string);
+    const everyone = (await this.#db.query("SELECT identity_uuid FROM app.members WHERE kind = 'human'")).rows.map((r) => r.identity_uuid as string);
     await this.#notifications.notify(everyone, {
       kind: 'purpose.changed', title: version === 1 ? 'The organization’s purpose was written' : 'The organization’s purpose changed',
       body: changeReason || undefined, link: 'purpose', actor: m.identityUuid,

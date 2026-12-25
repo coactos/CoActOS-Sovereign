@@ -50,6 +50,7 @@ export default function Add() {
         router.replace('/connections');
         return;
       }
+      if (link.kind === 'agent') throw new Error('This link is for the program that runs an AI agent, not for a phone. Give it to that program; you will be asked to sign here.');
       const api = d.client.client(link.instance);
       if (link.kind === 'link') {
         // The code is computed here from the browser's keys, so the instance cannot fake a match.

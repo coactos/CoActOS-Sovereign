@@ -84,7 +84,7 @@ export default function TaskScreen() {
       {data?.members.length ? (
         <Card>
           {data.members.map((m) => (
-            <Checkbox key={m.did} label={`${m.displayName}${m.did === data.meDid ? ' (you)' : ''}`} checked={assignees.includes(m.did)} onChange={() => toggle(m.did)} />
+            <Checkbox key={m.did} label={`${m.displayName}${m.did === data.meDid ? ' (you)' : m.agent ? ' (AI agent)' : ''}`} checked={assignees.includes(m.did)} onChange={() => toggle(m.did)} />
           ))}
         </Card>
       ) : <Body muted>No members to assign.</Body>}

@@ -7,7 +7,8 @@ import { useState, type ReactNode } from 'react';
 import { Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { ROLE_ACTIONS, SKILL_LEVEL_LABELS, type FinancePeriod, type RequiredSkill } from '@coactos/client-core';
-import { artifactDigest } from '@coactos/vta-core';
+import { AGENT_SPONSORSHIP, agentCode, artifactDigest } from '@coactos/vta-core';
+import { longDate } from '../../../../agent-words';
 import { useOrg } from '../../../../org-context';
 import { useLoad } from '../../../../use-load';
 import { PERIOD_LABEL, money } from '../../../../role-words';
@@ -113,6 +114,7 @@ export default function Sign() {
       {data.artifactType === 'role-assignment' ? <RoleAssignment a={a} intent={mySlot?.intent} />
         : data.artifactType === 'decision-record' ? <DecisionRecord a={a} />
         : data.artifactType === 'agreement' ? <AgreementText a={a} />
+        : data.artifactType === AGENT_SPONSORSHIP ? <AgentSponsorship a={a} />
         : data.artifactType === 'meeting-minutes' ? <MeetingMinutes a={a} /> : (
         <Card><Text style={{ color: t.fg }} selectable>{JSON.stringify(a, null, 2)}</Text></Card>
       )}
@@ -120,7 +122,7 @@ export default function Sign() {
       <SectionTitle>Signatures</SectionTitle>
       {data.signers.map((s) => (
         <View key={s.position} style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 6 }}>
-          <Text style={{ color: t.fg, flex: 1 }}>{s.displayName}{s.did === me?.did ? ' (you)' : ''} {data.artifactType === 'meeting-minutes' && s.intent === 'attest-outcome' ? 'attests these are the minutes' : INTENT_WORDS[s.intent] ?? s.intent}</Text>
+          <Text style={{ color: t.fg, flex: 1 }}>{s.displayName}{s.did === me?.did ? ' (you)' : ''} {data.artifactType === 'meeting-minutes' && s.intent === 'attest-outcome' ? 'attests these are the minutes' : data.artifactType === AGENT_SPONSORSHIP ? 'answers for this agent' : INTENT_WORDS[s.intent] ?? s.intent}</Text>
           {s.revokedAt ? <Badge label="Revoked" tone="danger" />
             : s.signedAt ? <Badge label={`Signed ${new Date(s.signedAt).toLocaleDateString()}`} tone="ok" />
             : <Badge label={data.status === 'open' ? 'Waiting' : 'Not signed'} />}
@@ -146,6 +148,24 @@ export default function Sign() {
         )
       ) : null}
     </Screen>
+  );
+}
+
+/** Asked of the person who will answer for an AI agent: which agent, what it means, and until when. */
+function AgentSponsorship({ a }: { a: Record<string, any> }) {
+  const t = useTheme();
+  return (
+    <>
+      <Card>
+        <Text style={{ color: t.fg, fontSize: 17, fontWeight: '600' }}>{a.sponsor?.name} answers for the AI agent {a.agent?.name}</Text>
+        {a.agent?.about ? <Body style={{ marginTop: 6 }}>{a.agent.about}</Body> : null}
+        <Text style={{ color: t.muted, fontSize: 14, marginTop: 8 }}>In {a.organization?.name}, until</Text>
+        <Text style={{ color: t.fg, fontSize: 16 }}>{longDate(a.validUntil)}</Text>
+      </Card>
+      <Body>Check that the computer running the agent shows this code:</Body>
+      <Card><Body style={{ fontSize: 20, fontWeight: '700', letterSpacing: 1, textAlign: 'center', marginBottom: 0 }}>{agentCode(String(a.agent?.did))}</Body></Card>
+      <Body muted>What it does here is recorded with {a.sponsor?.name}’s name beside it. It can only do what its roles allow, and {a.sponsor?.name} can pause it or stop answering for it at any time.</Body>
+    </>
   );
 }
 

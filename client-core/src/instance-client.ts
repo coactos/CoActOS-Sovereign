@@ -8,6 +8,7 @@ import type { DecisionLog, DecisionTask, DecisionTaskInput, Task, TaskInput, Wor
 import type { DocumentDetail, DocumentEvent, DocumentSummary } from './documents.js';
 import type { FeeStanding, NewPaymentItem, Payment, PaymentItem, PaymentSettings, PaymentsOverview } from './payments.js';
 import type { FinanceTransactions, FinanceBalance, FinanceBudget, FinanceDashboard, FinancePeriod, FinanceTransaction, NewBalance, NewBudget, NewTransaction, TransactionKind } from './finances.js';
+import type { AgentCard, AgentSelf, AgentView } from './agents.js';
 import type { RequiredSkill, RoleAction, RoleRequest, RoleSpending } from './roles.js';
 import type { SharedSkill, SkillLevel, SkillSnapshot } from './skills.js';
 import type { MemberIcon, MyOrgProfile, ProfileSend, SharedProfile } from './profiles.js';
@@ -118,7 +119,7 @@ export interface CircleSummary {
 /** Someone who may not open the group (`circle.canAccess` false) gets no members, children or history. */
 export interface CircleDetail {
   circle: CircleSummary;
-  members: Array<{ did: string; displayName: string; isAdmin: boolean; joinedAt: string }>;
+  members: Array<{ did: string; displayName: string; isAdmin: boolean; joinedAt: string; agent?: boolean }>;
   children: Array<{ id: string; name: string; kind: 'team' | 'project'; formality: 'informal' | 'formal' }>;
   history: Array<{ at: string; kind: string; actor: string | null; detail: Record<string, unknown> }>;
   can: Permissions;
@@ -179,7 +180,8 @@ export interface RoleSummary {
   requiredSkills: RequiredSkill[];
   /** Acts under this role that always wait for approval. */
   approvals: RoleAction[];
-  holders: Array<{ did: string; displayName: string; since: string }>;
+  /** `agent`: an AI agent holds it. */
+  holders: Array<{ did: string; displayName: string; since: string; agent?: boolean }>;
   archived: boolean;
 }
 
@@ -498,6 +500,8 @@ export interface ConnectionSession {
 export interface AuditEntry {
   id: number; at: string; who: Person | null; viaBrowser: boolean; ip: string;
   method: string; route: string; params: Record<string, string>; status: number;
+  /** Set when an AI agent did it: who answered for the agent at the time. */
+  sponsor?: string | null;
 }
 
 export interface LiveUpdate {
@@ -620,6 +624,8 @@ export interface MemberSummary {
   profile?: SharedProfile | null;
   /** The skills they do not hide from this organization. */
   skills?: SharedSkill[];
+  /** Set when this member is an AI agent. */
+  agent?: AgentCard | null;
 }
 
 export interface InviteCreated {
@@ -733,7 +739,7 @@ export class InstanceClient {
 
   /** Everyone's name and icon. */
   people(token: string) {
-    return this.#call<{ people: Array<{ did: string; displayName: string; icon: MemberIcon }> }>('GET', '/api/v1/org/people', { token });
+    return this.#call<{ people: Array<{ did: string; displayName: string; icon: MemberIcon; agent?: boolean }> }>('GET', '/api/v1/org/people', { token });
   }
   /** Your icon here: `data` is a base64 PNG or JPEG, `url` a link to a picture. */
   setIcon(token: string, body: { color?: string; data?: string; url?: string; removePicture?: boolean }) {
@@ -1044,6 +1050,64 @@ export class InstanceClient {
 
   submitSignature(token: string, id: string, vc: unknown) {
     return this.#call<CeremonyView>('POST', `/api/v1/signature-ceremonies/${encodeURIComponent(id)}/sign`, { token, body: { vc } });
+  }
+
+  // ── AI agents ───────────────────────────────────────────────────────────
+
+  agents(token: string) {
+    return this.#call<{ agents: AgentView[]; canAdd: boolean; perSponsor: number }>('GET', '/api/v1/org/agents', { token });
+  }
+
+  agent(token: string, id: string) {
+    return this.#call<{ agent: AgentView }>('GET', `/api/v1/org/agents/${encodeURIComponent(id)}`, { token });
+  }
+
+  /** A one-time link for the program that runs the agent. You are asked to be its sponsor. */
+  createAgentLink(token: string) {
+    return this.#call<{ link: string; expiresAt: string }>('POST', '/api/v1/org/agents/links', { token, body: {} });
+  }
+
+  /** Answer for an agent (or for longer for yours): returns what to sign on the phone. */
+  sponsorAgent(token: string, id: string) {
+    return this.#call<{ ceremonyId: string }>('POST', `/api/v1/org/agents/${encodeURIComponent(id)}/sponsor`, { token, body: {} });
+  }
+
+  changeAgent(token: string, id: string, change: 'pause' | 'resume' | 'end' | 'step-back', reason = '') {
+    return this.#call<{ agent: AgentView }>('POST', `/api/v1/org/agents/${encodeURIComponent(id)}/${change}`, { token, body: { reason } });
+  }
+
+  // The agent door, for the program that runs an agent (see AgentClient).
+
+  agentLink(linkToken: string) {
+    return this.#call<{ orgName: string; domain: string; sponsor: string; expiresAt: string }>('GET', `/api/v1/agent/link?token=${encodeURIComponent(linkToken)}`);
+  }
+
+  agentConnect(body: { token: string; name: string; about: string; nonce: string; signature: string } & IdentityPresentation) {
+    return this.#call<{ orgName: string; did: string; sponsor: string }>('POST', '/api/v1/agent/connect', { body });
+  }
+
+  agentLogin(body: { did: string; nonce: string; signature: string; delegation: unknown }) {
+    return this.#call<{ accessToken: string; expiresAt: string }>('POST', '/api/v1/agent/login', { body });
+  }
+
+  agentMe(token: string) {
+    return this.#call<AgentSelf>('GET', '/api/v1/agent/me', { token });
+  }
+
+  agentCredentials(token: string) {
+    return this.#call<{ credentials: Array<{ uuid: string; revoked: boolean; vc: Record<string, any> }> }>('GET', '/api/v1/agent/credentials', { token });
+  }
+
+  agentSigningRequest(token: string, id: string) {
+    return this.#call<SigningRequest>('POST', `/api/v1/agent/signatures/${encodeURIComponent(id)}/request`, { token, body: {} });
+  }
+
+  agentSubmitSignature(token: string, id: string, vc: unknown) {
+    return this.#call<AgentSelf>('POST', `/api/v1/agent/signatures/${encodeURIComponent(id)}/sign`, { token, body: { vc } });
+  }
+
+  agentDeclineRole(token: string, assignmentId: string) {
+    return this.#call<AgentSelf>('POST', `/api/v1/agent/roles/${encodeURIComponent(assignmentId)}/decline`, { token, body: {} });
   }
 
   // ── decisions ───────────────────────────────────────────────────────────

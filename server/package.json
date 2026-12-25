@@ -9,7 +9,8 @@
     "init-secrets": "node bin/start.mjs init-secrets",
     "test": "node --no-warnings --loader ../test-loader.mjs --test test/*.test.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "dev-enroll": "node --no-warnings --loader ../test-loader.mjs scripts/dev-enroll.ts"
+    "dev-enroll": "node --no-warnings --loader ../test-loader.mjs scripts/dev-enroll.ts",
+    "agent": "node --no-warnings --loader ../test-loader.mjs scripts/agent.ts"
   },
   "dependencies": {
     "@coactos/vta-core": "*",

@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react';
 import { Pressable, Text } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { DECISION_TEMPLATES, type DecisionType } from '@coactos/client-core';
+import { peopleOnly, DECISION_TEMPLATES, type DecisionType } from '@coactos/client-core';
 import { useOrg } from '../../../org-context';
 import { useLoad } from '../../../use-load';
 import { orgParam } from '../../../session';
@@ -36,7 +36,7 @@ export default function NewDecision() {
   const [error, setError] = useState<string | null>(null);
 
   // Defaults: the group's members (or nobody else at organization level); a tension pre-fills the proposal.
-  const people = data ? (data.circle ? data.circle.members : data.members).filter((p) => p.did !== me?.did) : [];
+  const people = data ? peopleOnly<{ did: string; displayName: string; agent?: unknown }>(data.circle ? data.circle.members : data.members).filter((p) => p.did !== me?.did) : [];
   const chosen = picked ?? new Set(data?.vote ? data.vote.voters.map((p) => p.did).filter((d) => d !== me?.did) : data?.circle ? people.map((p) => p.did) : []);
   useEffect(() => {
     if (!data?.tension) return;

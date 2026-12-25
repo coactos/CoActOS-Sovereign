@@ -11,7 +11,7 @@ import {
 } from './icons';
 
 const ICONS: Record<OrgFunctionKey, (props: { color: string; size?: number }) => ReactNode> = {
-  members: MembersIcon, profile: ProfileIcon, skills: SkillsIcon, chats: ChatIcon, meetings: MeetingsIcon,
+  members: MembersIcon, agents: SparkIcon, profile: ProfileIcon, skills: SkillsIcon, chats: ChatIcon, meetings: MeetingsIcon,
   membership: CheckIcon, devices: LinkIcon, payments: PaymentsIcon, paymentSettings: PaymentsIcon,
   purpose: PurposeIcon, roles: RolesIcon, decisions: DecisionsIcon, decisionLog: BoardIcon, votes: VotesIcon, tensions: TensionsIcon,
   agreements: AgreementsIcon, rules: RulesIcon, metrics: MetricsIcon, finances: FinancesIcon,

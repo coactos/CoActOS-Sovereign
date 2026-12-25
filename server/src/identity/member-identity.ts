@@ -100,13 +100,14 @@ export async function registerVta(
   vta: VerifiedVta,
   displayName: string,
   routingHandle: string,
+  subjectKind: 'human' | 'ai_agent' = 'human',
 ) {
   let identity = await identitiesRepo.findByRealDid(tx, vta.did);
   if (!identity) {
     identity = (await createRemoteVta(tx, {
       realDid: vta.did,
       name: displayName,
-      subjectKind: 'human',
+      subjectKind,
       didDocument: vta.document,
       publicKeys: {
         ed25519: Buffer.from(vta.signingPublicKey).toString('base64'),
@@ -114,6 +115,9 @@ export async function registerVta(
       },
       peerId: routingHandle, // routing handle in place of a libp2p PeerID (D6)
     })).identity;
+  }
+  if ((identity.subjectKind === 'ai_agent') !== (subjectKind === 'ai_agent')) {
+    throw new IdentityError(subjectKind === 'human' ? 'This identity belongs to an AI agent.' : 'This identity belongs to a person.', 409);
   }
   const doc = await didDocumentsRepo.findByRealDid(tx, vta.did);
   if (!doc) throw new Error('registerVta: DID document missing after registration');
@@ -127,8 +131,9 @@ export async function registerIdentity(
   p: VerifiedPresentation,
   displayName: string,
   routingHandle: string,
+  subjectKind: 'human' | 'ai_agent' = 'human',
 ) {
-  const identity = await registerVta(tx, p.vta, displayName, routingHandle);
+  const identity = await registerVta(tx, p.vta, displayName, routingHandle, subjectKind);
 
   const vcJson = JSON.stringify(p.delegationVc);
   const already = await tx.get('SELECT 1 FROM credentials WHERE vc_type = ? AND subject_identity_uuid = ? AND w3c_vc_json = ?',

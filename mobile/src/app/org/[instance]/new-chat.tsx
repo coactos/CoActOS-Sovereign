@@ -1,4 +1,5 @@
 /** Start a direct message (one person) or a small group (several). */
+import { peopleOnly } from '@coactos/client-core';
 import { useState } from 'react';
 import { View } from 'react-native';
 import { useRouter } from 'expo-router';
@@ -15,7 +16,7 @@ export default function NewChat() {
   const [title, setTitle] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const people = (data?.members ?? []).filter((p) => p.did !== me?.did);
+  const people = peopleOnly(data?.members ?? []).filter((p) => p.did !== me?.did);
 
   const start = async () => {
     if (!session) return;

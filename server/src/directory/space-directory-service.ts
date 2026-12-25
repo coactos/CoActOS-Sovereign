@@ -33,6 +33,7 @@ import type { Db } from '../db/sqlite.js';
 import type { TrustDb } from '../trust/trust-db.js';
 import { admitWithCredential, communitySigner, identityByUuid } from '../trust/membership-credentials.js';
 import { IdentityError, verifyContextSignature } from '../identity/member-identity.js';
+import { isPerson } from '../agents/agent-standing.js';
 import type { AuthedMember } from '../identity/member-service.js';
 import type { GovernanceService } from '../governance/governance-service.js';
 import type { PolicyService } from '../policy/policy-service.js';
@@ -355,7 +356,7 @@ export class SpaceDirectoryService {
   }
 
   async #memberCount(circleId: string): Promise<number> {
-    return Number((await this.#db.query('SELECT count(*) AS n FROM app.circle_members WHERE circle_id = $1', [circleId])).rows[0]?.n ?? 0);
+    return Number((await this.#db.query(`SELECT count(*) AS n FROM app.circle_members cm WHERE cm.circle_id = $1 AND ${isPerson('cm.identity_uuid')}`, [circleId])).rows[0]?.n ?? 0);
   }
 
   async #isMember(circleId: string, identityUuid: string): Promise<boolean> {

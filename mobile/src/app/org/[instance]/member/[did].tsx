@@ -29,6 +29,8 @@ export default function MemberProfile() {
               <Button label="Show my card" onPress={() => router.push(`${base}/my-card` as never)} />
               <Button label="Edit" kind="secondary" onPress={() => router.push(`${base}/my-profile` as never)} />
             </>
+          ) : member.agent ? (
+            <Button label="About this agent" onPress={() => router.push(`${base}/agent/${member.agent!.id}` as never)} />
           ) : (
             <>
               <Button label="Message" onPress={() => void act(async (s, tok) => {
@@ -40,7 +42,7 @@ export default function MemberProfile() {
             </>
           )}
           <Button label={showId ? 'Hide identity' : 'Show identity'} kind="link" onPress={() => setShowId(!showId)} />
-          {showId ? <Card><Note>The identity {you ? 'you use' : `${member.displayName} uses`} here. It proves that messages and signatures are really {you ? 'yours' : 'theirs'}.</Note><Text style={{ color: t.fg, fontSize: 14, marginTop: 6 }} selectable>{member.did}</Text></Card> : null}
+          {showId ? <Card><Note>The identity {you ? 'you use' : `${member.displayName} uses`} here. It proves that messages and signatures are really {you ? 'yours' : member.agent ? 'its own' : 'theirs'}.</Note><Text style={{ color: t.fg, fontSize: 14, marginTop: 6 }} selectable>{member.did}</Text></Card> : null}
         </>
       ) : null}
     </Screen>

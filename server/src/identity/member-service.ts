@@ -35,6 +35,7 @@ import {
 import { issueAccessToken, verifyAccessToken, type AccessClaims } from './tokens.js';
 import { DelegationError, encodeRotationLogEntry, extractEd25519PublicKey, primitives, type VerifiedDelegation } from '@coactos/vta-core';
 import { iconOf } from './member-icon-service.js';
+import { agentCards } from '../agents/agent-standing.js';
 import type { DeviceService } from './device-service.js';
 import type { GovernanceService } from '../governance/governance-service.js';
 
@@ -67,6 +68,8 @@ export interface AuthedMember {
   deviceId?: string;
   /** False for members in the VTA-key (stack-agent) model, who have no CoActOS context. */
   hasContext?: boolean;
+  /** Set for an AI agent, which only ever comes in through the agent door (agents/agent-service.ts). */
+  agent?: true;
 }
 
 export class MemberService {
@@ -112,6 +115,11 @@ export class MemberService {
   async #consumeChallenge(client: DbClient | Db, did: string, nonce: unknown) {
     if (typeof nonce !== 'string') throw new IdentityError('nonce is required');
     if (!await this.#takeChallenge(client, did, nonce)) throw new IdentityError('That sign-in challenge is invalid or expired. Try again.', 401);
+  }
+
+  /** For the agent door, which signs in with the same challenges. */
+  takeChallenge(did: string, nonce: string): Promise<boolean> {
+    return this.#takeChallenge(this.deps.db, did, nonce);
   }
 
   async #takeChallenge(client: DbClient | Db, subject: string, nonce: string): Promise<boolean> {
@@ -376,7 +384,7 @@ export class MemberService {
       const vc = (v as { vc?: unknown })?.vc;
       const issuer = (vc as { issuer?: unknown })?.issuer;
       if (!vc || typeof issuer !== 'string') continue;
-      const member = (await this.deps.db.query('SELECT identity_uuid FROM app.members WHERE did = $1', [issuer])).rows[0];
+      const member = (await this.deps.db.query("SELECT identity_uuid FROM app.members WHERE did = $1 AND kind = 'human'", [issuer])).rows[0];
       if (!member) continue;
       try {
         verifyPeerVrc(vc, await storedLog(this.deps.trust.ds, issuer), { subject: subjectDid });
@@ -401,7 +409,7 @@ export class MemberService {
 
     if (!await this.#takeChallenge(this.deps.db, did, nonce)) throw signInFailed();
     const identityUuid = identityUuidOf(did);
-    const isMember = (await this.deps.db.query('SELECT 1 FROM app.members WHERE identity_uuid = $1', [identityUuid])).rowCount === 1;
+    const isMember = (await this.deps.db.query("SELECT 1 FROM app.members WHERE identity_uuid = $1 AND kind = 'human'", [identityUuid])).rowCount === 1;
     const statement = signedStatement('login', this.deps.domain, nonce, did);
     /** Without a key to check against, the same work is done and the answer is no. */
     const prove = (key: Uint8Array | null | undefined) => {
@@ -502,7 +510,7 @@ export class MemberService {
       `SELECT m.identity_uuid, m.did, m.display_name, m.is_org_admin,
               c.identity_uuid IS NOT NULL AS has_context
          FROM app.members m LEFT JOIN app.member_contexts c USING (identity_uuid)
-        WHERE m.identity_uuid = $1 AND (c.identity_uuid IS NULL OR c.revoked_at IS NULL)`, [claims.sub],
+        WHERE m.identity_uuid = $1 AND m.kind = 'human' AND (c.identity_uuid IS NULL OR c.revoked_at IS NULL)`, [claims.sub],
     );
     if (!r.rowCount) throw new IdentityError('Sign in required.', 401);
     if (claims.dev && !(await this.deps.devices.isActive(claims.dev))) {
@@ -561,13 +569,13 @@ export class MemberService {
   }
 
   async members() {
-    return { members: await this.#directory('', []) };
+    return { members: (await this.#directory('', [])).filter((m) => m.agent?.state !== 'ended' && m.agent?.state !== 'waiting') };
   }
 
   /** Everyone's name and icon, without their profiles: what the app needs to draw a person anywhere. */
   async people() {
-    const { rows } = await this.deps.db.query('SELECT did, display_name, icon_color, picture_id, picture_url FROM app.members ORDER BY joined_at, rowid');
-    return { people: rows.map((m) => ({ did: m.did as string, displayName: m.display_name as string, icon: iconOf(m) })) };
+    const { rows } = await this.deps.db.query('SELECT did, display_name, kind, icon_color, picture_id, picture_url FROM app.members ORDER BY joined_at, rowid');
+    return { people: rows.map((m) => ({ did: m.did as string, displayName: m.display_name as string, icon: iconOf(m), agent: m.kind === 'ai_agent' })) };
   }
 
   async #directory(where: string, params: unknown[]) {
@@ -581,7 +589,9 @@ export class MemberService {
       list.push({ uuid: s.skill_uuid, name: s.name, description: s.description, category: s.category, mastery: s.mastery });
       skills.set(s.identity_uuid, list);
     }
+    const agents = await agentCards(this.deps.db);
     return rows.map((m) => ({
+      ...(agents.has(m.identity_uuid) ? { agent: agents.get(m.identity_uuid)! } : {}),
       did: m.did as string, displayName: m.display_name as string, isOrgAdmin: m.is_org_admin as boolean, joinedAt: m.joined_at as Date, icon: iconOf(m),
       profile: m.profile_uuid ? { uuid: m.profile_uuid as string, label: m.label as string, purpose: m.purpose as string, details: m.details as SharedProfileDetail[] } : null,
       skills: skills.get(m.identity_uuid) ?? [],

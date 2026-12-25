@@ -3,6 +3,7 @@
  * ceremony — no scanning). Initiators pick a member to ask; responders see
  * requests waiting for their answer.
  */
+import { peopleOnly } from '@coactos/client-core';
 import { useCallback, useRef, useState } from 'react';
 import { Text, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
@@ -30,7 +31,7 @@ export default function ConnectMember() {
         const me = await session.api.me(token);
         meDid.current = me.did;
         const [m, p] = await Promise.all([session.api.members(token), session.api.pendingConnections(token)]);
-        setMembers(m.members.filter((x) => x.did !== me.did));
+        setMembers(peopleOnly(m.members).filter((x) => x.did !== me.did));
         setPending(p.sessions.map((s) => ({ id: s.id, peerName: s.peer?.displayName ?? shortDid(s.peer?.did ?? '') })));
       } catch (e) { setError((e as Error).message); }
     })();

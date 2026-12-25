@@ -8,7 +8,7 @@ import { circleNoun } from '../../../../role-list';
 import { useLoad } from '../../../../use-load';
 import { IS_WEB, orgParam } from '../../../../session';
 import { getDevice } from '../../../../device';
-import { SPACE_MODULES, type SpaceModule } from '@coactos/client-core';
+import { countMembers, SPACE_MODULES, type SpaceModule } from '@coactos/client-core';
 import { Actions, ago, Badge, Body, Button, Card, CardTitle, ErrorText, IconButton, ModuleRow, PersonPicker, Row, Screen, SectionTitle, shortDid, Tiles, useTheme } from '../../../../ui';
 import { Avatar } from '../../../../avatar';
 import { AgreementsIcon, AssetsIcon, BoardIcon, ChatIcon, DecisionsIcon, DocumentIcon, FinancesIcon, LinkIcon, MeetingsIcon, MetricsIcon, PurposeIcon, RolesIcon, SkillsIcon, TensionsIcon, VotesIcon } from '../../../../icons';
@@ -137,7 +137,7 @@ export default function Group() {
 
       {enabled.has('members') ? (
         <>
-          <SectionTitle>Members ({members.length})</SectionTitle>
+          <SectionTitle>Members ({countMembers(members)})</SectionTitle>
           {can['group.members'] && live ? (
             adding ? (
               <View style={{ marginBottom: 12 }}>
@@ -157,7 +157,7 @@ export default function Group() {
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
                   <Avatar did={m.did} name={m.displayName} size={40} />
                   <Text style={{ flex: 1, color: t.fg, fontSize: 16, fontWeight: '600' }}>{m.displayName}{m.did === me?.did ? ' (you)' : ''}</Text>
-                  {m.isAdmin ? <Badge label="Admin" tone="accent" /> : null}
+                  {m.isAdmin ? <Badge label="Admin" tone="accent" /> : m.agent ? <Badge label="AI agent" tone="accent" /> : null}
                   {live && (m.did === me?.did ? circle.youAreMember : can['group.admins'] || can['group.members']) ? (
                     <IconButton label={`Options for ${m.displayName}`} bordered={false} icon={<Text style={{ color: t.muted, fontSize: 20, lineHeight: 22 }}>⋯</Text>} onPress={() => setManaging(managing === m.did ? null : m.did)} />
                   ) : null}
@@ -168,7 +168,7 @@ export default function Group() {
                       ? <Button label={`Leave this ${kindLabel}`} kind="danger" onPress={() => void act((s, tok) => s.api.removeCircleMember(tok, id, me!.did)).then((ok) => ok && router.back())} />
                       : (
                         <>
-                          {can['group.admins'] ? <Button label={m.isAdmin ? 'Remove as admin' : 'Make admin'} kind="link" onPress={() => void act((s, tok) => s.api.setCircleAdmin(tok, id, m.did, !m.isAdmin))} /> : null}
+                          {can['group.admins'] && !m.agent ? <Button label={m.isAdmin ? 'Remove as admin' : 'Make admin'} kind="link" onPress={() => void act((s, tok) => s.api.setCircleAdmin(tok, id, m.did, !m.isAdmin))} /> : null}
                           {can['group.members'] ? <Button label="Remove from here" kind="danger" onPress={() => void act((s, tok) => s.api.removeCircleMember(tok, id, m.did))} /> : null}
                         </>
                       )}

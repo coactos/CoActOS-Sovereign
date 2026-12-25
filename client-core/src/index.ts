@@ -16,6 +16,8 @@ export * from './workboards.js';
 export * from './documents.js';
 export * from './finances.js';
 export * from './roles.js';
+export * from './agents.js';
+export * from './agent-client.js';
 export * from './skills.js';
 export * from './org-sync.js';
 export * from './profiles.js';

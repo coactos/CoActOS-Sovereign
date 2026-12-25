@@ -164,7 +164,7 @@ export class PaymentService {
 
   async request(m: AuthedMember, body: Row): Promise<{ payment: Payment }> {
     if (!(await this.#providers()).members?.enabled) throw new IdentityError('Payments between members are switched off here.', 409);
-    const payer = (await this.#db.query('SELECT identity_uuid FROM app.members WHERE did = $1', [String(body.payerDid ?? '')])).rows[0];
+    const payer = (await this.#db.query("SELECT identity_uuid FROM app.members WHERE did = $1 AND kind = 'human'", [String(body.payerDid ?? '')])).rows[0];
     if (!payer) throw new IdentityError('No such member.', 404);
     if (payer.identity_uuid === m.identityUuid) throw new IdentityError('Choose someone else to ask.');
     const id = newId();
@@ -334,7 +334,7 @@ export class PaymentService {
     const rows = (await this.#db.query(
       `SELECT m.did, m.display_name, count(p.id) AS paid, count(CASE WHEN p.id IS NOT NULL AND p.covers_until IS NULL THEN 1 END) AS for_good, max(p.covers_until) AS covers_until
          FROM app.members m LEFT JOIN app.payments p ON p.payer = m.identity_uuid AND p.item_id = $1 AND p.state = 'paid' ${testing ? '' : 'AND p.livemode'}
-        GROUP BY m.identity_uuid ORDER BY m.display_name`, [id],
+        WHERE m.kind = 'human' GROUP BY m.identity_uuid ORDER BY m.display_name`, [id],
     )).rows;
     return {
       item: itemShape(item),
@@ -354,7 +354,7 @@ export class PaymentService {
       if (row.provider !== 'link' || row.state !== 'pending') throw new IdentityError('This payment is not waiting to be recorded.', 409);
     } else {
       const item = await this.#item(body.itemId);
-      const payer = (await this.#db.query('SELECT identity_uuid FROM app.members WHERE did = $1', [String(body.did ?? '')])).rows[0];
+      const payer = (await this.#db.query("SELECT identity_uuid FROM app.members WHERE did = $1 AND kind = 'human'", [String(body.did ?? '')])).rows[0];
       if (!payer) throw new IdentityError('No such member.', 404);
       const id = newId();
       await this.#db.query(

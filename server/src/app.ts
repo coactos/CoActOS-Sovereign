@@ -58,6 +58,7 @@ import { IdentityError } from './identity/member-identity.js';
 import { RateLimiter } from './rate-limit.js';
 import { readSecret } from './secrets.js';
 import { ORG_SCOPE } from '@coactos/client-core/workboards';
+import { AgentService } from './agents/agent-service.js';
 import { VERSION } from '@coactos/client-core/version';
 
 declare module 'fastify' {
@@ -151,6 +152,14 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     await notifications.notify([who], { kind: 'group.added', title: `You were added to ${name}`, link: `group/${circleId}`, actor: by });
     await agreements.notifyNewSigner(who, circleId);
   };
+  const agents = new AgentService({
+    db: deps.db, trust: deps.trust, domain: deps.domain, publicUrl: deps.publicUrl,
+    sessionSecret: readSecret(deps.secretsDir, 'session_secret'), communityKeySecret: readSecret(deps.secretsDir, 'community_key_secret'),
+    members, governance, signatures, roles, circles, notifications,
+  });
+  const agentTimer = setInterval(() => { void agents.tick().catch((err) => app.log.error(err)); }, 3_600_000);
+  agentTimer.unref();
+  app.decorate('agents', agents); // tests drive reminders with agents.tick(now)
   members.onJoined = (who) => {
     agreements.notifyNewSigner(who, null);
     return circles.autoAdmitMembers(who, who);
@@ -202,7 +211,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   spaceDirectory.onMemberAdded = circles.onMemberAdded;
   const pruneTimer = setInterval(() => { void audit.prune().catch((err) => app.log.error(err)); }, 6 * 3_600_000);
   pruneTimer.unref();
-  app.addHook('onClose', async () => { clearInterval(reminderTimer); clearInterval(pruneTimer); });
+  app.addHook('onClose', async () => { clearInterval(reminderTimer); clearInterval(pruneTimer); clearInterval(agentTimer); });
   // Audit: changes and sign-in attempts, after the response (bodies are never stored).
   app.addHook('onResponse', async (req, reply) => {
     const member = (req as { member?: AuthedMember }).member;
@@ -235,6 +244,13 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     req.member = await members.authenticate(req.headers.authorization);
     if (req.method !== 'GET' && !writeLimiter.take(req.member.identityUuid)) {
       throw new IdentityError('You are making changes very quickly. Wait a minute and try again.', 429);
+    }
+  };
+  /** The agent door: only an AI agent's own token, and only while it may act. */
+  const requireAgent = async (req: { method: string; headers: { authorization?: string }; member?: AuthedMember }) => {
+    req.member = await agents.authenticate(req.headers.authorization);
+    if (req.method !== 'GET' && !writeLimiter.take(req.member.identityUuid)) {
+      throw new IdentityError('Too many changes. Wait a minute and try again.', 429);
     }
   };
   // Every API call counts toward a per-IP limit (long polls included: one per 25 s).
@@ -869,6 +885,36 @@ document.addEventListener('click', function (e) {
   });
 
   // Signing ceremonies: what waits for the member's signature, and signing it (on their phone).
+  // ── AI agents ───────────────────────────────────────────────────────────
+  app.get(`${API}/org/agents`, { preHandler: requireMember }, async (req) => agents.list(req.member!));
+  app.post(`${API}/org/agents/links`, { preHandler: requireMember }, async (req) => agents.createLink(req.member!));
+  app.get<Id>(`${API}/org/agents/:id`, { preHandler: requireMember }, async (req) => agents.get(req.member!, req.params.id));
+  app.post<Id>(`${API}/org/agents/:id/sponsor`, { preHandler: requireMember }, async (req) => agents.sponsor(req.member!, req.params.id));
+  app.post<Id>(`${API}/org/agents/:id/step-back`, { preHandler: requireMember }, async (req) => agents.stepBack(req.member!, req.params.id));
+  app.post<Id & { Body: { reason?: string } }>(`${API}/org/agents/:id/pause`, { preHandler: requireMember }, async (req) => agents.pause(req.member!, req.params.id, req.body?.reason));
+  app.post<Id>(`${API}/org/agents/:id/resume`, { preHandler: requireMember }, async (req) => agents.resume(req.member!, req.params.id));
+  app.post<Id>(`${API}/org/agents/:id/end`, { preHandler: requireMember }, async (req) => agents.end(req.member!, req.params.id));
+
+  // The agent door. An agent's sign-in works here and nowhere else.
+  app.get<{ Querystring: { token?: string } }>(`${API}/agent/link`, { preHandler: limit(authLimiter) }, async (req) => agents.linkInfo(req.query.token));
+  app.post<{ Body: Record<string, unknown> }>(`${API}/agent/connect`, { preHandler: limit(authLimiter) }, async (req) => agents.connect(req.body ?? {}));
+  app.post<{ Body: Record<string, unknown> }>(`${API}/agent/login`, { preHandler: limit(authLimiter) }, async (req) => {
+    (req as { auditDid?: unknown }).auditDid = req.body?.did;
+    return agents.login(req.body ?? {});
+  });
+  app.get(`${API}/agent/me`, { preHandler: requireAgent }, async (req) => agents.self(req.member!));
+  app.get(`${API}/agent/credentials`, { preHandler: requireAgent }, async (req) => members.myCredentials(req.member!));
+  app.post<Id>(`${API}/agent/signatures/:id/request`, { preHandler: requireAgent }, async (req) =>
+    signatures.request(req.member!, await agents.signable(req.member!, req.params.id)));
+  app.post<Id & { Body: { vc?: unknown } }>(`${API}/agent/signatures/:id/sign`, { preHandler: requireAgent }, async (req) => {
+    await signatures.sign(req.member!, await agents.signable(req.member!, req.params.id), req.body?.vc);
+    return agents.self(req.member!);
+  });
+  app.post<Id>(`${API}/agent/roles/:id/decline`, { preHandler: requireAgent }, async (req) => {
+    await roles.respond(req.member!, req.params.id, false);
+    return agents.self(req.member!);
+  });
+
   app.get(`${API}/me/signature-requests`, { preHandler: requireMember }, async (req) => signatures.pendingFor(req.member!));
   app.get<Id>(`${API}/signature-ceremonies/:id`, { preHandler: requireMember }, async (req) => signatures.viewFor(req.member!, req.params.id));
   app.post<Id>(`${API}/signature-ceremonies/:id/request`, { preHandler: requireMember }, async (req) => signatures.request(req.member!, req.params.id));

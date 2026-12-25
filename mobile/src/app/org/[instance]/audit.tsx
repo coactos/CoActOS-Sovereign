@@ -8,6 +8,17 @@ import { Badge, Body, Button, Card, ErrorText, Screen, Segmented, useTheme } fro
 
 /** Plain words for the routes people will see most (anything else shows its route). */
 const WORDS: Array<[RegExp, string]> = [
+  [/\/agent\/connect$/, 'An AI agent asked to join'],
+  [/\/agent\/login$/, 'Signed in'],
+  [/\/agent\/signatures\/:id\/request$/, 'Opened a role offered to it'],
+  [/\/agent\/signatures\/:id\/sign$/, 'Accepted a role'],
+  [/\/agent\/roles\/:id\/decline$/, 'Declined a role'],
+  [/\/org\/agents\/links$/, 'Made a link for an AI agent'],
+  [/\/org\/agents\/:id\/sponsor$/, 'Offered to answer for an AI agent'],
+  [/\/org\/agents\/:id\/step-back$/, 'Stopped answering for an AI agent'],
+  [/\/org\/agents\/:id\/pause$/, 'Paused an AI agent'],
+  [/\/org\/agents\/:id\/resume$/, 'Resumed an AI agent'],
+  [/\/org\/agents\/:id\/end$/, 'Ended an AI agent'],
   [/^POST \/api\/v1\/auth\/login$/, 'Signed in'],
   [/^POST \/api\/v1\/join$/, 'Joined the organization'],
   [/^POST \/setup\/start$/, 'Tried the setup code'],
@@ -78,7 +89,7 @@ export default function Audit() {
         <View key={e.id} style={{ paddingVertical: 12, paddingHorizontal: 16, borderTopWidth: i ? 1 : 0, borderColor: t.border }}>
           <View style={{ flexDirection: 'row', alignItems: 'center' }}>
             <Text style={{ color: t.fg, flex: 1, fontSize: 14 }}>
-              <Text style={{ fontWeight: '600' }}>{e.who?.displayName ?? 'Someone not signed in'}</Text> · {describe(e)}
+              <Text style={{ fontWeight: '600' }}>{e.who?.displayName ?? 'Someone not signed in'}</Text>{e.sponsor ? ` (AI agent, ${e.sponsor} answers for it)` : ''} · {describe(e)}
             </Text>
             {e.status >= 400 ? <Badge label={e.status === 403 ? 'Not allowed' : e.status === 429 ? 'Too many' : `Failed ${e.status}`} tone="danger" /> : null}
           </View>

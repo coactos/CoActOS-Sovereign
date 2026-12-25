@@ -20,6 +20,7 @@
     "./documents": "./src/documents.ts",
     "./finances": "./src/finances.ts",
     "./roles": "./src/roles.ts",
+    "./agents": "./src/agents.ts",
     "./skills": "./src/skills.ts",
     "./profiles": "./src/profiles.ts",
     "./payments": "./src/payments.ts"

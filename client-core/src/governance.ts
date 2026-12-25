@@ -36,6 +36,7 @@ export interface RuleFacts {
 
 export type GovernedAction =
   | 'org.invite'
+  | 'agent.sponsor'
   | 'group.create'
   | 'group.edit'
   | 'group.members'
@@ -69,6 +70,7 @@ export interface ActionInfo {
 
 export const GOVERNED_ACTIONS: readonly ActionInfo[] = [
   { action: 'org.invite', label: 'Invite people', description: 'Create invitations to join the organization.', orgOnly: true, inGroup: false },
+  { action: 'agent.sponsor', label: 'Bring in AI agents', description: 'Add an AI agent as a member and answer for it. Each agent always has a person who answers for it.', orgOnly: true, inGroup: false },
   { action: 'group.create', label: 'Start a team or project', description: 'Create a new group (inside a group: a group within it).', orgOnly: false, inGroup: true },
   { action: 'group.edit', label: 'Edit or archive a group', description: 'Change a group’s name, purpose, status and dates, or archive it.', orgOnly: false, inGroup: true },
   { action: 'group.members', label: 'Add and remove members', description: 'Add people to a Space, team or project, or remove them. Only people already in it can, organization admins included. Anyone may leave on their own.', orgOnly: false, inGroup: true },
@@ -110,6 +112,7 @@ const MEMBERS: RuleCondition = { any: [{ actor_is_group_member: true }, { actor_
  */
 export const DEFAULT_RULES: Readonly<Record<GovernedAction, RuleCondition>> = {
   'org.invite': { actor_is_org_admin: true },
+  'agent.sponsor': { actor_is_org_admin: true },
   'group.create': MEMBERS,
   'group.edit': ADMINS,
   'group.members': OWN_ADMINS,

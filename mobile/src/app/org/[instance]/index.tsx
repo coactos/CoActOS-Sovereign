@@ -162,5 +162,6 @@ function requestLabel(r: { artifactType: string; intent: string; artifact: Recor
   if (r.artifactType === 'agreement') return `Sign the agreement: ${r.artifact.title} (v${r.artifact.version})`;
   if (r.artifactType === 'decision-record') return `Sign the decision record: ${r.artifact.decision?.title}`;
   if (r.artifactType === 'meeting-minutes') return `Sign the minutes: ${r.artifact.meeting?.title}`;
+  if (r.artifactType === 'agent-sponsorship') return `Answer for the AI agent ${r.artifact.agent?.name}`;
   return `Sign: ${r.artifactType}`;
 }

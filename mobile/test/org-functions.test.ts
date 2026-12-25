@@ -38,3 +38,9 @@ test('every entry leads to a screen', () => {
     assert.ok(existsSync(new URL(`../src/app/org/[instance]/${path || 'index'}.tsx`, import.meta.url)), path);
   }
 });
+
+test('AI agents are listed for everyone, but not on a server from before them', () => {
+  assert.ok(keys(viewer(false)).includes('agents'));
+  const { 'agent.sponsor': _, ...before } = viewer(false).can;
+  assert.ok(!keys({ isOrgAdmin: false, can: before as Permissions }).includes('agents'));
+});

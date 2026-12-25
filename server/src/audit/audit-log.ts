@@ -12,6 +12,7 @@ import type { AuthedMember } from '../identity/member-service.js';
 /** Public routes that are security events even without a signed-in member. */
 const PUBLIC_EVENTS = new Set([
   '/api/v1/auth/login', '/api/v1/join', '/setup/start', '/api/v1/setup/enroll', '/api/v1/link/sessions',
+  '/api/v1/agent/connect', '/api/v1/agent/login',
 ]);
 /** Changes too frequent or too private to log. */
 const SKIP = [
@@ -50,12 +51,17 @@ export class AuditLog {
     if (opts.did) { args.push(opts.did); where.push(`m.did = $${args.length}`); }
     if (opts.failures) where.push('a.status >= 400');
     const rows = (await this.#db.query(
-      `SELECT a.*, m.did, m.display_name FROM app.audit_log a LEFT JOIN app.members m ON m.identity_uuid = a.identity_uuid
+      `SELECT a.*, m.did, m.display_name,
+              (SELECT p.display_name FROM app.agent_sponsorships s JOIN app.members p ON p.identity_uuid = s.sponsor
+                WHERE m.kind = 'ai_agent' AND s.identity_uuid = a.identity_uuid AND s.signed_at <= a.at AND (s.closed_at IS NULL OR s.closed_at > a.at)
+                ORDER BY s.signed_at DESC LIMIT 1) AS sponsor_name
+         FROM app.audit_log a LEFT JOIN app.members m ON m.identity_uuid = a.identity_uuid
         ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY a.id DESC LIMIT 100`, args,
     )).rows;
     return {
       entries: rows.map((r) => ({
         id: Number(r.id), at: r.at as Date, who: r.did ? { did: r.did as string, displayName: r.display_name as string } : null,
+        sponsor: (r.sponsor_name ?? null) as string | null, // who answered for it then, when it was an AI agent
         viaBrowser: Boolean(r.device_id), ip: r.ip as string, method: r.method as string, route: r.route as string,
         params: r.params as Record<string, string>, status: r.status as number,
       })),

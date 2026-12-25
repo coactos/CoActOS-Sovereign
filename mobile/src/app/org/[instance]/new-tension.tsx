@@ -1,4 +1,5 @@
 /** Raise a tension in a group or the organization. */
+import { peopleOnly } from '@coactos/client-core';
 import { useState } from 'react';
 import { View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -39,7 +40,7 @@ export default function NewTension() {
     }
   };
 
-  const people = (data?.members ?? []).filter((p) => p.did !== me?.did);
+  const people = peopleOnly(data?.members ?? []).filter((p) => p.did !== me?.did);
   return (
     <Screen title={data?.circle ? `Tension in ${data.circle.circle.name}` : 'Raise a tension'} onBack={() => router.back()}>
       <Field label="What is the tension?" value={title} onChangeText={setTitle} maxLength={200} autoFocus />

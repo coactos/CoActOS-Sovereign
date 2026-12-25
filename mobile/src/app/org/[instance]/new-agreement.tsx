@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { AGREEMENT_TEMPLATES, type AgreementKind, type SignerScope } from '@coactos/client-core';
+import { peopleOnly, AGREEMENT_TEMPLATES, type AgreementKind, type SignerScope } from '@coactos/client-core';
 import { useOrg } from '../../../org-context';
 import { useLoad } from '../../../use-load';
 import { orgParam } from '../../../session';
@@ -16,7 +16,7 @@ export default function NewAgreement() {
   const { session } = useOrg();
   const { data } = useLoad(async (s, tok) => ({
     circle: circleId ? await s.api.circle(tok, circleId) : null,
-    members: (await s.api.members(tok)).members,
+    members: peopleOnly((await s.api.members(tok)).members),
   }), [circleId]);
   const [kind, setKind] = useState<AgreementKind | 'blank'>('working_agreement');
   const [title, setTitle] = useState(AGREEMENT_TEMPLATES.find((x) => x.kind === 'working_agreement')!.title);

@@ -69,7 +69,7 @@ export class OrgLandingService {
          FROM app.instance WHERE id = 1`,
     )).rows[0] as Row | undefined;
     if (!r) return null;
-    const memberCount = Number((await this.#db.query('SELECT count(*) AS n FROM app.members')).rows[0].n);
+    const memberCount = Number((await this.#db.query("SELECT count(*) AS n FROM app.members WHERE kind = 'human'")).rows[0].n);
     return toConfig(r, memberCount);
   }
 

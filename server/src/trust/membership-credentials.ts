@@ -98,6 +98,8 @@ export async function admitWithCredential(
       memberOf: signer.communityDid,
       membershipRole: input.role,
       membershipSince: new Date(now * 1000).toISOString(),
+      // Absent for people, as in every credential issued before agents.
+      ...(member.subjectKind === 'ai_agent' ? { subjectKind: 'ai_agent' } : {}),
       credentialStatus: { statusPurpose: 'revocation', statusList: statusList.uuid, statusListIndex: slot },
     },
     validFrom: now,

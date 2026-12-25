@@ -1,6 +1,7 @@
 /** The organization's directory: everyone's card, open to its members. */
 import { useState } from 'react';
 import { useRouter } from 'expo-router';
+import { countMembers } from '@coactos/client-core';
 import { useOrg } from '../../../org-context';
 import { MemberCard } from '../../../member-card';
 import { orgParam } from '../../../session';
@@ -18,11 +19,11 @@ export default function Members() {
   const [parts, setParts] = useState(1);
   const members = data?.members ?? [];
   const q = query.trim().toLowerCase();
-  const found = members.filter((m) => !q || [m.displayName, m.profile?.label, m.profile?.purpose, ...(m.profile?.details ?? []).map((d) => d.value), ...(m.skills ?? []).map((s) => s.name)]
+  const found = members.filter((m) => !q || [m.displayName, m.agent?.about, m.agent ? 'AI agent' : null, m.profile?.label, m.profile?.purpose, ...(m.profile?.details ?? []).map((d) => d.value), ...(m.skills ?? []).map((s) => s.name)]
     .some((v) => v?.toLowerCase().includes(q)));
   const base = session ? `/org/${orgParam(session.instance)}` : '';
   return (
-    <Screen title={data ? `Members (${members.length})` : 'Members'} onBack={() => router.back()}>
+    <Screen title={data ? `Members (${countMembers(members)})` : 'Members'} onBack={() => router.back()}>
       <ErrorText error={error} />
       {members.length > 8 ? <Field label="Search" placeholder="Name, profile or skill" value={query} onChangeText={(v) => { setQuery(v); setParts(1); }} autoCorrect={false} /> : null}
       {data && !found.length ? <Body muted>Nobody matches that.</Body> : null}

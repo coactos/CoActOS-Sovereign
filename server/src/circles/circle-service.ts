@@ -19,6 +19,7 @@ import { admitWithCredential, identityByUuid, removeWithRevocation } from '../tr
 import { IdentityError, verifyContextSignature } from '../identity/member-identity.js';
 import type { AuthedMember } from '../identity/member-service.js';
 import { canAccessCircle } from './circle-access.js';
+import { isPerson, requireNotEnded } from '../agents/agent-standing.js';
 import type { GovernanceService, Permissions } from '../governance/governance-service.js';
 
 export type CircleKind = 'team' | 'project';
@@ -51,6 +52,7 @@ export interface CircleMember {
   displayName: string;
   isAdmin: boolean;
   joinedAt: Date;
+  agent: boolean;
 }
 
 const KINDS = new Set(['team', 'project']);
@@ -90,7 +92,7 @@ export class CircleService {
   async list(m: AuthedMember, opts: { includeArchived?: boolean } = {}): Promise<{ circles: CircleSummary[] }> {
     const r = await this.#db.query(
       `SELECT c.*,
-              (SELECT count(*) FROM app.circle_members x WHERE x.circle_id = c.id)::int AS member_count,
+              (SELECT count(*) FROM app.circle_members x WHERE x.circle_id = c.id AND ${isPerson('x.identity_uuid')})::int AS member_count,
               me.identity_uuid IS NOT NULL AS you_are_member,
               coalesce(me.is_admin, false) AS you_are_admin,
               EXISTS (SELECT 1 FROM app.circle_members p WHERE p.circle_id = c.parent_circle_id AND p.identity_uuid = $1) AS in_parent
@@ -110,7 +112,7 @@ export class CircleService {
   }> {
     const c = await this.#row(id);
     if (!(await canAccessCircle(this.#db, m, id))) {
-      const count = (await this.#db.query('SELECT count(*)::int AS n FROM app.circle_members WHERE circle_id = $1', [id])).rows[0].n;
+      const count = (await this.#db.query(`SELECT count(*)::int AS n FROM app.circle_members cm WHERE cm.circle_id = $1 AND ${isPerson('cm.identity_uuid')}`, [id])).rows[0].n;
       const inParent = Boolean(c.parent_circle_id) && await canAccessCircle(this.#db, m, c.parent_circle_id);
       return {
         circle: basicSummary({ ...c, member_count: count }, inParent), members: [], children: [], history: [],
@@ -118,7 +120,7 @@ export class CircleService {
       };
     }
     const members = await this.#db.query(
-      `SELECT m.did, m.display_name, cm.is_admin, cm.joined_at
+      `SELECT m.did, m.display_name, m.kind, cm.is_admin, cm.joined_at
          FROM app.circle_members cm JOIN app.members m USING (identity_uuid)
         WHERE cm.circle_id = $1 ORDER BY cm.is_admin DESC, lower(m.display_name)`, [id],
     );
@@ -130,13 +132,13 @@ export class CircleService {
     );
     const summary = toSummary({
       ...c,
-      member_count: members.rowCount,
+      member_count: members.rows.filter((x) => x.kind === 'human').length,
       you_are_member: members.rows.some((x) => x.did === m.did),
       you_are_admin: members.rows.some((x) => x.did === m.did && x.is_admin),
     }, true);
     return {
       circle: summary,
-      members: members.rows.map((x): CircleMember => ({ did: x.did, displayName: x.display_name, isAdmin: x.is_admin, joinedAt: x.joined_at })),
+      members: members.rows.map((x): CircleMember => ({ did: x.did, displayName: x.display_name, isAdmin: x.is_admin, joinedAt: x.joined_at, agent: x.kind === 'ai_agent' })),
       children: children.rows.map((x) => ({ id: x.id, name: x.name, kind: x.kind, formality: x.formality })),
       history: history.rows.map((x) => ({ at: x.at, kind: x.kind, actor: x.actor, detail: x.detail })),
       can: await this.#gov.permissions(m, id),
@@ -226,7 +228,9 @@ export class CircleService {
     if (body.isAdmin === true) await this.#gov.require(m, 'group.admins', id);
     if (c.archived_at) throw new IdentityError('This group is archived.', 409);
     const target = await this.#orgMember(body.did);
+    await requireNotEnded(this.#db, target.identity_uuid);
     const isAdmin = body.isAdmin === true;
+    if (isAdmin && target.kind !== 'human') throw new IdentityError('An AI agent cannot be an admin.', 409);
     const exists = await this.#db.query('SELECT 1 FROM app.circle_members WHERE circle_id = $1 AND identity_uuid = $2', [id, target.identity_uuid]);
     if (exists.rowCount) throw new IdentityError(`${target.display_name} is already in this group.`, 409);
     if (c.formality === 'formal') {
@@ -257,25 +261,35 @@ export class CircleService {
       const admins = (await this.#db.query('SELECT count(*)::int AS n FROM app.circle_members WHERE circle_id = $1 AND is_admin', [id])).rows[0].n;
       if (admins <= 1) throw new IdentityError('A group needs at least one admin. Make someone else an admin first.', 409);
     }
+    await this.#remove(c, target, m.identityUuid, target.identity_uuid === m.identityUuid ? 'left the group' : 'removed from the group');
+    return { removed: true };
+  }
+
+  /** Someone stops being a member of the organization: they leave every group. The caller has decided that they may be removed. */
+  async removeEverywhere(identityUuid: string, by: string, reason: string) {
+    const rows = (await this.#db.query(
+      `SELECT c.*, m.did, m.display_name FROM app.circle_members cm JOIN app.circles c ON c.id = cm.circle_id JOIN app.members m ON m.identity_uuid = cm.identity_uuid
+        WHERE cm.identity_uuid = $1`, [identityUuid],
+    )).rows;
+    for (const c of rows) await this.#remove(c, { identity_uuid: identityUuid, did: c.did, display_name: c.display_name }, by, reason);
+  }
+
+  async #remove(c: Record<string, any>, target: { identity_uuid: string; did: string; display_name: string }, by: string, reason: string) {
     if (c.formality === 'formal') {
       await this.#trust.ds.transaction(async (tx) => {
-        await removeWithRevocation(tx, {
-          community: await identityByUuid(tx, c.vtc_identity_uuid),
-          member: await identityByUuid(tx, target.identity_uuid),
-          reason: target.identity_uuid === m.identityUuid ? 'left the group' : 'removed from the group',
-        });
+        await removeWithRevocation(tx, { community: await identityByUuid(tx, c.vtc_identity_uuid), member: await identityByUuid(tx, target.identity_uuid), reason });
       });
     }
-    await this.#db.query('DELETE FROM app.circle_members WHERE circle_id = $1 AND identity_uuid = $2', [id, target.identity_uuid]);
-    await this.onMemberRemoved(id, target.identity_uuid, m.identityUuid);
-    await event(this.#db, id, m.identityUuid, 'member_removed', { did: target.did, name: target.display_name });
-    return { removed: true };
+    await this.#db.query('DELETE FROM app.circle_members WHERE circle_id = $1 AND identity_uuid = $2', [c.id, target.identity_uuid]);
+    await this.onMemberRemoved(c.id, target.identity_uuid, by);
+    await event(this.#db, c.id, by, 'member_removed', { did: target.did, name: target.display_name });
   }
 
   async setAdmin(m: AuthedMember, id: string, did: string, isAdmin: boolean) {
     await this.#row(id);
     await this.#gov.require(m, 'group.admins', id);
     const target = await this.#orgMember(did);
+    if (isAdmin && target.kind !== 'human') throw new IdentityError('An AI agent cannot be an admin.', 409);
     if (!isAdmin) {
       const admins = (await this.#db.query('SELECT count(*)::int AS n FROM app.circle_members WHERE circle_id = $1 AND is_admin', [id])).rows[0].n;
       if (admins <= 1) throw new IdentityError('A group needs at least one admin.', 409);
@@ -392,9 +406,9 @@ export class CircleService {
 
   async #orgMember(did: unknown) {
     if (typeof did !== 'string') throw new IdentityError('did is required');
-    const r = await this.#db.query('SELECT identity_uuid, did, display_name FROM app.members WHERE did = $1', [did]);
+    const r = await this.#db.query('SELECT identity_uuid, did, display_name, kind FROM app.members WHERE did = $1', [did]);
     if (!r.rowCount) throw new IdentityError('That person is not a member of this organization.', 404);
-    return r.rows[0] as { identity_uuid: string; did: string; display_name: string };
+    return r.rows[0] as { identity_uuid: string; did: string; display_name: string; kind: string };
   }
 }
 

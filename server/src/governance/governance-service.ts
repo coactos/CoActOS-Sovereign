@@ -90,13 +90,14 @@ export class GovernanceService {
     if (allows(action, chain, facts, opts)) return;
     const { condition } = resolveRule(action, chain);
     const noun = await this.#noun(groupId);
+    const label = lowerFirst(ACTION_INFO[action].label, noun);
     if (groupId !== null && !opts.orgAdminsToo && OWN_AFFAIRS.has(action) && evaluateRule(condition, facts)) {
       throw new IdentityError(
-        `Not allowed: “${ACTION_INFO[action].label.toLowerCase()}” is for this ${noun}’s own admins, or for its members if its own rules say so. Being an organization admin is not enough.`, 403,
+        `Not allowed: “${label}” is for this ${noun}’s own admins, or for its members if its own rules say so. Being an organization admin is not enough.`, 403,
       );
     }
     const who = lowerFirst(describeRule(condition, await this.#roleNamer(), noun), noun);
-    throw new IdentityError(`Not allowed: here, “${ACTION_INFO[action].label.toLowerCase()}” is for ${who}.`, 403);
+    throw new IdentityError(`Not allowed: here, “${label}” is for ${who}.`, 403);
   }
 
   /** Everything the member may do in this scope, for showing the right buttons. */
@@ -254,6 +255,8 @@ export class GovernanceService {
   }
 
   async #facts(m: AuthedMember, groupId: string | null): Promise<RuleFacts> {
+    // Members' rules never apply to an AI agent: what it may do is decided at the agent door.
+    if (m.agent) return { verifiedMember: false, groupMember: false, groupAdmin: false, orgAdmin: false, roleIds: new Set() };
     const [cm, roles] = await Promise.all([
       groupId === null ? null : this.#db.query('SELECT is_admin FROM app.circle_members WHERE circle_id = $1 AND identity_uuid = $2', [groupId, m.identityUuid]),
       this.#db.query(

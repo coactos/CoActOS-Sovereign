@@ -13,22 +13,23 @@ export interface AccessClaims {
   aud: string; // instance domain
   iat: number;
   exp: number;
-  typ: 'access';
+  /** `agent`: an AI agent's, good only at the agent door (/api/v1/agent). */
+  typ: 'access' | 'agent';
   /** Linked-browser device id, when the token was issued to a linked browser. */
   dev?: string;
 }
 
 const enc = (o: unknown) => Buffer.from(JSON.stringify(o)).toString('base64url');
 
-export function issueAccessToken(secret: string, claims: Omit<AccessClaims, 'iat' | 'exp' | 'typ'>, now = Math.floor(Date.now() / 1000)) {
-  const payload: AccessClaims = { ...claims, iat: now, exp: now + ACCESS_TOKEN_TTL_S, typ: 'access' };
+export function issueAccessToken(secret: string, claims: Omit<AccessClaims, 'iat' | 'exp' | 'typ'>, now = Math.floor(Date.now() / 1000), typ: AccessClaims['typ'] = 'access') {
+  const payload: AccessClaims = { ...claims, iat: now, exp: now + ACCESS_TOKEN_TTL_S, typ };
   const body = `${enc({ alg: 'HS256', typ: 'JWT' })}.${enc(payload)}`;
   const sig = createHmac('sha256', secret).update(body).digest('base64url');
   return { token: `${body}.${sig}`, expiresAt: new Date(payload.exp * 1000) };
 }
 
 /** Returns the claims, or null for any invalid, expired or foreign token. */
-export function verifyAccessToken(secret: string, token: string, audience: string, now = Math.floor(Date.now() / 1000)): AccessClaims | null {
+export function verifyAccessToken(secret: string, token: string, audience: string, now = Math.floor(Date.now() / 1000), typ: AccessClaims['typ'] = 'access'): AccessClaims | null {
   const parts = token.split('.');
   if (parts.length !== 3) return null;
   const expected = createHmac('sha256', secret).update(`${parts[0]}.${parts[1]}`).digest();
@@ -37,7 +38,7 @@ export function verifyAccessToken(secret: string, token: string, audience: strin
   try {
     const header = JSON.parse(Buffer.from(parts[0], 'base64url').toString());
     const c = JSON.parse(Buffer.from(parts[1], 'base64url').toString()) as AccessClaims;
-    if (header.alg !== 'HS256' || c.typ !== 'access' || c.aud !== audience) return null;
+    if (header.alg !== 'HS256' || c.typ !== typ || c.aud !== audience) return null;
     if (typeof c.exp !== 'number' || c.exp <= now) return null;
     if (typeof c.sub !== 'string' || typeof c.did !== 'string') return null;
     return c;

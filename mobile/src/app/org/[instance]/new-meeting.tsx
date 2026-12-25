@@ -2,7 +2,7 @@
 import { useMemo, useState } from 'react';
 import { Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { MEETING_KINDS, describeRecurrence, isTimeZone, wallTime, zonedInstant, type MeetingKind, type Recurrence } from '@coactos/client-core';
+import { peopleOnly, MEETING_KINDS, describeRecurrence, isTimeZone, wallTime, zonedInstant, type MeetingKind, type Recurrence } from '@coactos/client-core';
 import { useOrg } from '../../../org-context';
 import { useLoad } from '../../../use-load';
 import { orgParam } from '../../../session';
@@ -20,7 +20,7 @@ export default function NewMeeting() {
   const { session, me } = useOrg();
   const { data } = useLoad(async (s, tok) => ({
     circle: circleId ? (await s.api.circle(tok, circleId)).circle : null,
-    members: (await s.api.members(tok)).members,
+    members: peopleOnly((await s.api.members(tok)).members),
     tension: tensionId ? (await s.api.tension(tok, tensionId)).tension : null,
   }), [circleId, tensionId]);
 

@@ -132,7 +132,7 @@ export class RoleApprovalService {
   async #definers(role: RoleRow, except: string, any = false): Promise<string[]> {
     const people = (await this.#db.query(
       `SELECT m.identity_uuid, m.did, m.display_name, m.is_org_admin FROM app.members m
-        WHERE m.identity_uuid <> $2 AND CASE WHEN $1 IS NULL
+        WHERE m.identity_uuid <> $2 AND m.kind = 'human' AND CASE WHEN $1 IS NULL
           THEN m.is_org_admin OR EXISTS (SELECT 1 FROM app.role_assignments a WHERE a.identity_uuid = m.identity_uuid AND a.status = 'accepted')
           ELSE EXISTS (SELECT 1 FROM app.circle_members cm WHERE cm.circle_id = $1 AND cm.identity_uuid = m.identity_uuid) END
         ORDER BY m.is_org_admin DESC`, [role.circle_id, except],

@@ -15,6 +15,7 @@ import { encodeRotationLogEntry } from '@coactos/vta-core';
 import type { Db, DbClient } from '../db/sqlite.js';
 import type { TrustDb } from '../trust/trust-db.js';
 import { IdentityError, storedLog } from '../identity/member-identity.js';
+import { isPerson } from '../agents/agent-standing.js';
 import type { AuthedMember } from '../identity/member-service.js';
 import type { EventBus } from '../events/event-bus.js';
 import type { PushMessage, PushSender } from '../push/push.js';
@@ -156,7 +157,7 @@ export class ChatService {
     const circle = (await this.#db.query('SELECT id, name, archived_at FROM app.circles WHERE id = $1', [circleId])).rows[0];
     if (!circle) return;
     let conv = (await this.#db.query('SELECT id FROM app.conversations WHERE circle_id = $1', [circleId])).rows[0];
-    const members = (await this.#db.query('SELECT identity_uuid FROM app.circle_members WHERE circle_id = $1', [circleId])).rows.map((r) => r.identity_uuid as string);
+    const members = (await this.#db.query(`SELECT cm.identity_uuid FROM app.circle_members cm WHERE cm.circle_id = $1 AND ${isPerson('cm.identity_uuid')}`, [circleId])).rows.map((r) => r.identity_uuid as string);
     if (!conv) {
       if (circle.archived_at || !members.length) return;
       try {
@@ -388,8 +389,8 @@ export class ChatService {
 
   async #uuids(dids: unknown[]): Promise<string[]> {
     if (dids.some((d) => typeof d !== 'string')) throw new IdentityError('Expected member DIDs.');
-    const r = await this.#db.query('SELECT did, identity_uuid FROM app.members WHERE did = ANY($1)', [dids]);
-    if (r.rowCount !== new Set(dids).size) throw new IdentityError('Everyone must be a member of this organization.', 404);
+    const r = await this.#db.query("SELECT did, identity_uuid FROM app.members WHERE did = ANY($1) AND kind = 'human'", [dids]);
+    if (r.rowCount !== new Set(dids).size) throw new IdentityError('Everyone must be a person in this organization.', 404);
     return dids.map((d) => r.rows.find((x) => x.did === d)!.identity_uuid as string);
   }
 

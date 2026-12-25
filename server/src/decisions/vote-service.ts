@@ -16,6 +16,7 @@ import type { Db } from '../db/sqlite.js';
 import { IdentityError } from '../identity/member-identity.js';
 import type { AuthedMember } from '../identity/member-service.js';
 import { canAccessCircle, openCircleSql, requireCircleAccess } from '../circles/circle-access.js';
+import { isPerson } from '../agents/agent-standing.js';
 import type { GovernanceService } from '../governance/governance-service.js';
 import type { NotificationService } from '../notifications/notification-service.js';
 
@@ -75,8 +76,8 @@ export class VoteService {
     }
     const description = typeof body.description === 'string' ? body.description.trim().slice(0, 4000) : '';
     const voters = conversationMembers ?? (circleId
-      ? (await this.#db.query('SELECT identity_uuid FROM app.circle_members WHERE circle_id = $1', [circleId])).rows
-      : (await this.#db.query('SELECT identity_uuid FROM app.members')).rows);
+      ? (await this.#db.query(`SELECT cm.identity_uuid FROM app.circle_members cm WHERE cm.circle_id = $1 AND ${isPerson('cm.identity_uuid')}`, [circleId])).rows
+      : (await this.#db.query("SELECT identity_uuid FROM app.members WHERE kind = 'human'")).rows);
     const id = newId();
     const c = await this.#db.connect();
     try {

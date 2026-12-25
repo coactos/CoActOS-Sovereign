@@ -25,6 +25,7 @@ import type { Db, DbClient } from '../db/sqlite.js';
 import { IdentityError } from '../identity/member-identity.js';
 import type { AuthedMember } from '../identity/member-service.js';
 import { canAccessCircle, openCircleSql, requireCircleAccess } from '../circles/circle-access.js';
+import { isPerson } from '../agents/agent-standing.js';
 import type { GovernanceService } from '../governance/governance-service.js';
 import { signingCommunity, type SignatureService } from '../signatures/signature-service.js';
 import type { NotificationService } from '../notifications/notification-service.js';
@@ -372,10 +373,10 @@ export class AgreementService {
   /** Who signs now: the group's members, the whole organization, or the named people (still members). */
   async #liveSet(a: Record<string, any>): Promise<string[]> {
     const q = a.signer_scope === 'group'
-      ? this.#db.query('SELECT identity_uuid FROM app.circle_members WHERE circle_id = $1', [a.circle_id])
+      ? this.#db.query(`SELECT cm.identity_uuid FROM app.circle_members cm WHERE cm.circle_id = $1 AND ${isPerson('cm.identity_uuid')}`, [a.circle_id])
       : a.signer_scope === 'people'
         ? this.#db.query('SELECT n.identity_uuid FROM app.agreement_named_signers n JOIN app.members m USING (identity_uuid) WHERE n.agreement_id = $1', [a.id])
-        : this.#db.query('SELECT identity_uuid FROM app.members');
+        : this.#db.query("SELECT identity_uuid FROM app.members WHERE kind = 'human'");
     return (await q).rows.map((r) => r.identity_uuid as string);
   }
 
@@ -393,8 +394,8 @@ export class AgreementService {
 
   async #setNamed(c: DbClient, id: string, people: unknown) {
     if (!Array.isArray(people) || people.some((p) => typeof p !== 'string')) throw new IdentityError('people must be a list of member DIDs');
-    const r = await c.query('SELECT identity_uuid FROM app.members WHERE did = ANY($1)', [people]);
-    if (r.rowCount !== new Set(people).size) throw new IdentityError('Everyone who signs must be a member of this organization.', 404);
+    const r = await c.query("SELECT identity_uuid FROM app.members WHERE did = ANY($1) AND kind = 'human'", [people]);
+    if (r.rowCount !== new Set(people).size) throw new IdentityError('Everyone who signs must be a person in this organization.', 404);
     await c.query('DELETE FROM app.agreement_named_signers WHERE agreement_id = $1', [id]);
     for (const x of r.rows) await c.query('INSERT INTO app.agreement_named_signers (agreement_id, identity_uuid) VALUES ($1, $2)', [id, x.identity_uuid]);
   }

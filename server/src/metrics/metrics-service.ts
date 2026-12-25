@@ -9,6 +9,7 @@
  */
 import type { Db } from '../db/sqlite.js';
 import { IdentityError } from '../identity/member-identity.js';
+import { isPerson } from '../agents/agent-standing.js';
 import type { AuthedMember } from '../identity/member-service.js';
 import { requireCircleAccess } from '../circles/circle-access.js';
 
@@ -120,7 +121,7 @@ export class MetricsService {
              WHERE r.submitted_at >= $1 AND r.submitted_at < $2 AND ${inScope('v')}
             UNION SELECT je.value FROM app.meeting_sessions s JOIN app.meetings m ON m.id = s.meeting_id, json_each(s.attendance) je
              WHERE s.status = 'completed' AND s.ended_at >= $1 AND s.ended_at < $2 AND ${inScope('m')}
-          ) x`),
+          ) x WHERE ${isPerson('x.who')}`),
     ]);
     return {
       decisionsStarted: d.started, decisionsCompleted: d.completed, avgDecisionHours: round(d.hours, 1),
@@ -138,8 +139,8 @@ export class MetricsService {
     const inScope = (alias: string) => `($1::text IS NULL OR ${alias}.circle_id = $1)`;
     const [members, roles, tensions, decisions, agreements] = await Promise.all([
       circleId
-        ? q('SELECT count(*)::int AS n FROM app.circle_members WHERE circle_id = $1')
-        : q('SELECT count(*)::int AS n FROM app.members WHERE $1::text IS NULL'),
+        ? q(`SELECT count(*)::int AS n FROM app.circle_members cm WHERE cm.circle_id = $1 AND ${isPerson('cm.identity_uuid')}`)
+        : q("SELECT count(*)::int AS n FROM app.members WHERE $1::text IS NULL AND kind = 'human'"),
       q(`SELECT count(*)::int AS defined,
                 count(*) FILTER (WHERE EXISTS (SELECT 1 FROM app.role_assignments ra WHERE ra.role_id = r.id AND ra.status = 'accepted'))::int AS filled
            FROM app.roles r WHERE r.archived_at IS NULL AND ${inScope('r')}`),

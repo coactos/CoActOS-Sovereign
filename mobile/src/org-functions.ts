@@ -2,7 +2,7 @@
 import type { Me } from '@coactos/client-core';
 
 export type OrgFunctionKey =
-  | 'members' | 'profile' | 'skills' | 'chats' | 'meetings' | 'membership' | 'devices' | 'payments'
+  | 'members' | 'agents' | 'profile' | 'skills' | 'chats' | 'meetings' | 'membership' | 'devices' | 'payments'
   | 'purpose' | 'roles' | 'decisions' | 'decisionLog' | 'votes' | 'tensions' | 'agreements' | 'rules' | 'metrics' | 'finances'
   | 'applications' | 'landing' | 'paymentSettings' | 'ai' | 'audit';
 
@@ -17,6 +17,8 @@ const admin = (me: Viewer) => me.isOrgAdmin;
 const ENTRIES: Record<OrgFunctionGroup, Entry[]> = {
   Organization: [
     { key: 'members', label: 'Members', path: 'members' },
+    // Absent on servers from before agents.
+    { key: 'agents', label: 'AI agents', path: 'agents', shown: (me) => me.can['agent.sponsor'] !== undefined },
     { key: 'profile', label: 'My card', path: 'my-profile' },
     { key: 'skills', label: 'My skills', path: 'skills' },
     { key: 'chats', label: 'Chat', path: 'chats' },

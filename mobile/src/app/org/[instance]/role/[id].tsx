@@ -127,7 +127,7 @@ export default function Role() {
       {role.holders.length === 0 ? <Body muted>Nobody holds this role yet.</Body> : null}
       {assignments.filter((a) => a.status === 'accepted').map((a) => (
         <View key={a.id} style={{ paddingVertical: 8, borderBottomWidth: 0.5, borderColor: t.border }}>
-          <Text style={{ color: t.fg, fontSize: 16 }}>{a.displayName}{a.did === me?.did ? '  (you)' : ''}</Text>
+          <Text style={{ color: t.fg, fontSize: 16 }}>{a.displayName}{a.did === me?.did ? '  (you)' : role.holders.some((h) => h.did === a.did && h.agent) ? '  (AI agent)' : ''}</Text>
           <Text style={{ color: t.muted, fontSize: 14 }}>since {new Date(a.respondedAt!).toLocaleDateString()}</Text>
           {signedBy(a).length ? <Text style={{ color: t.ok, fontSize: 14 }}>✓ Signed by {signedBy(a).join(' and ')}</Text> : null}
           {can.assign || a.did === me?.did ? (
@@ -143,7 +143,7 @@ export default function Role() {
             <Text style={{ color: t.muted }}>
               {a.status === 'draft'
                 ? `Offer to ${a.did === me?.did ? 'you' : a.displayName} is waiting for ${myTurn ? 'your' : `${a.waitingFor?.displayName ?? a.offeredBy}’s`} signature`
-                : `Offered to ${a.displayName}, waiting for them to sign`}
+                : `Offered to ${a.displayName}, waiting for ${data.people.some((p) => p.did === a.did && p.agent) ? 'the agent' : 'them'} to sign`}
             </Text>
             <View style={{ flexDirection: 'row', gap: 16 }}>
               {myTurn && !IS_WEB ? <Button label="Sign the offer" kind="link" onPress={() => toSign(a.ceremonyId!)} /> : null}

@@ -50,7 +50,7 @@ export class RelationshipService {
     const id = newId();
     const nonce = randomBytes(16).toString('base64url');
     if (typeof body.did === 'string' && body.did) {
-      const peer = (await this.#db.query('SELECT identity_uuid FROM app.members WHERE did = $1', [body.did])).rows[0];
+      const peer = (await this.#db.query("SELECT identity_uuid FROM app.members WHERE did = $1 AND kind = 'human'", [body.did])).rows[0];
       if (!peer) throw new IdentityError('No such member.', 404);
       if (peer.identity_uuid === m.identityUuid) throw new IdentityError('You cannot connect with yourself.');
       await this.#db.query(

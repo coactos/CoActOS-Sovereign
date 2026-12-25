@@ -45,7 +45,7 @@ export default function Roles() {
           {g.roles.map((r) => (
             <ListItem key={r.id} onPress={() => router.push(`${base}/role/${r.id}` as never)}>
               <Text style={{ color: t.fg, fontSize: 17, fontWeight: '700' }}>{r.name}</Text>
-              <Text style={{ color: t.muted, fontSize: 14 }}>{r.holders.length ? r.holders.map((h) => h.displayName).join(', ') : 'Open'}</Text>
+              <Text style={{ color: t.muted, fontSize: 14 }}>{r.holders.length ? r.holders.map((h) => `${h.displayName}${h.agent ? ' (AI agent)' : ''}`).join(', ') : 'Open'}</Text>
             </ListItem>
           ))}
         </Fragment>

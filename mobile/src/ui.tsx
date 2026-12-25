@@ -272,7 +272,7 @@ export function ModuleRow({ label, description, checked, onChange }: {
 
 /** Tap-to-pick list of people (e.g. to add to a group or offer a role). */
 export function PersonPicker({ people, onPick, emptyText }: {
-  people: Array<{ did: string; displayName: string }>; onPick: (did: string) => void; emptyText: string;
+  people: Array<{ did: string; displayName: string; agent?: unknown }>; onPick: (did: string) => void; emptyText: string;
 }) {
   const t = useTheme();
   if (!people.length) return <Text style={{ color: t.muted, fontSize: 15, marginVertical: 8 }}>{emptyText}</Text>;
@@ -282,7 +282,8 @@ export function PersonPicker({ people, onPick, emptyText }: {
         <Pressable key={p.did} onPress={() => onPick(p.did)} accessibilityRole="button"
           style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 14, paddingVertical: 10, borderTopWidth: i ? 1 : 0, borderColor: t.border, backgroundColor: pressed ? t.tint : 'transparent' })}>
           <Avatar did={p.did} name={p.displayName} size={34} still />
-          <Text style={{ color: t.fg, fontSize: 16, fontWeight: '500' }}>{p.displayName}</Text>
+          <Text style={{ color: t.fg, fontSize: 16, fontWeight: '500', flexShrink: 1 }}>{p.displayName}</Text>
+          {p.agent ? <Badge label="AI agent" tone="accent" /> : null}
         </Pressable>
       ))}
     </View>

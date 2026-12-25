@@ -37,7 +37,7 @@ export function pushUsage(cfg: ControlPlaneConfig, domain: string, digest: Recor
 
 /** The signals the operator asked for first; extend this digest freely (storage, AI). */
 export async function computeUsageDigest(db: Db): Promise<Record<string, unknown>> {
-  const members = Number((await db.query('SELECT count(*) AS n FROM app.members')).rows[0]?.n ?? 0);
+  const members = Number((await db.query("SELECT count(*) AS n FROM app.members WHERE kind = 'human'")).rows[0]?.n ?? 0);
   const admins = Number((await db.query('SELECT count(*) AS n FROM app.members WHERE is_org_admin')).rows[0]?.n ?? 0);
   return { memberCount: members, adminCount: admins };
 }

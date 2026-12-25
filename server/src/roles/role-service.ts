@@ -29,6 +29,7 @@ import type { NotificationService } from '../notifications/notification-service.
 import { isFinancePeriod, type FinancePeriod } from '@coactos/client-core/finances';
 import { isRoleAction, type RequiredSkill, type RoleAction } from '@coactos/client-core/roles';
 import { SKILL_LEVELS, isSkillLevel, skillKey, type SkillLevel } from '@coactos/client-core/skills';
+import { requireNotEnded } from '../agents/agent-standing.js';
 import type { RoleApprovalService } from './role-approval-service.js';
 import { roleSpending, today, type SpendingRole } from './role-spending.js';
 
@@ -47,7 +48,7 @@ export interface RoleSummary {
   spendingCapPeriod: FinancePeriod;
   requiredSkills: RequiredSkill[];
   approvals: RoleAction[];
-  holders: Array<{ did: string; displayName: string; since: Date }>;
+  holders: Array<{ did: string; displayName: string; since: Date; agent: boolean }>;
   archived: boolean;
 }
 
@@ -275,6 +276,7 @@ export class RoleService {
     if (row.archived_at) throw new IdentityError('This role is archived.', 409);
     await this.#gov.require(m, 'role.assign', row.circle_id);
     const target = await this.#member(body.did);
+    await requireNotEnded(this.#db, target.identity_uuid);
     if (row.circle_id) {
       const inCircle = await this.#db.query('SELECT 1 FROM app.circle_members WHERE circle_id = $1 AND identity_uuid = $2', [row.circle_id, target.identity_uuid]);
       if (!inCircle.rowCount) throw new IdentityError(`${target.display_name} must be in this group to take one of its roles.`, 409);
@@ -396,16 +398,25 @@ export class RoleService {
   }
 
   /** Someone left a group: their roles in it (and offers still in progress) end, with signatures revoked. */
-  async endAllInGroup(circleId: string, identityUuid: string, endedBy: string) {
+  endAllInGroup(circleId: string, identityUuid: string, endedBy: string) {
+    return this.#endAll('r.circle_id = $2', [identityUuid, circleId], endedBy, 'Left the group');
+  }
+
+  /** The same for all their roles, everywhere. */
+  endAll(identityUuid: string, endedBy: string, why: string) {
+    return this.#endAll('true', [identityUuid], endedBy, why);
+  }
+
+  async #endAll(where: string, params: [identityUuid: string, ...unknown[]], endedBy: string, why: string) {
     const open = (await this.#db.query(
       `SELECT a.id, a.role_id, a.status, a.ceremony_id FROM app.role_assignments a JOIN app.roles r ON r.id = a.role_id
-        WHERE r.circle_id = $1 AND a.identity_uuid = $2 AND a.status IN ('draft', 'offered', 'accepted')`, [circleId, identityUuid],
+        WHERE a.identity_uuid = $1 AND ${where} AND a.status IN ('draft', 'offered', 'accepted')`, params,
     )).rows;
     for (const a of open) {
       await this.#db.query('UPDATE app.role_assignments SET status = $3, ended_at = now(), ended_by = $2 WHERE id = $1',
         [a.id, endedBy, a.status === 'accepted' ? 'ended' : 'withdrawn']);
-      if (a.ceremony_id) await this.#sig.revoke(a.ceremony_id, 'left the group');
-      await this.#approvals.lapse(a.role_id, identityUuid, 'Left the group');
+      if (a.ceremony_id) await this.#sig.revoke(a.ceremony_id, why.charAt(0).toLowerCase() + why.slice(1));
+      await this.#approvals.lapse(a.role_id, params[0], why);
     }
   }
 
@@ -442,7 +453,7 @@ export class RoleService {
 
   async #summary(row: Record<string, any>): Promise<RoleSummary> {
     const holders = await this.#db.query(
-      `SELECT m.did, m.display_name, a.responded_at FROM app.role_assignments a JOIN app.members m USING (identity_uuid)
+      `SELECT m.did, m.display_name, m.kind, a.responded_at FROM app.role_assignments a JOIN app.members m USING (identity_uuid)
         WHERE a.role_id = $1 AND a.status = 'accepted' ORDER BY a.responded_at`, [row.id],
     );
     const circleName = row.circle_name ?? (row.circle_id
@@ -463,7 +474,7 @@ export class RoleService {
       spendingCapPeriod: row.spending_cap_period ?? 'monthly',
       requiredSkills: row.required_skills,
       approvals: row.approvals,
-      holders: holders.rows.map((h) => ({ did: h.did, displayName: h.display_name, since: h.responded_at })),
+      holders: holders.rows.map((h) => ({ did: h.did, displayName: h.display_name, since: h.responded_at, agent: h.kind === 'ai_agent' })),
       archived: Boolean(row.archived_at),
     };
   }
