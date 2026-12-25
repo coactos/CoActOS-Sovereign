@@ -98,6 +98,9 @@ export interface Task {
   completedAt: string | null;
   tags: string[];
   assignees: TaskAssigneeSummary[];
+  /** The role it is given to: whoever holds that role does it. */
+  roleId?: string | null;
+  roleName?: string | null;
   createdBy: string;
   createdAt: string;
   updatedAt: string;
@@ -136,6 +139,8 @@ export interface TaskInput {
   definitionOfDone?: string;
   priority?: TaskPriority;
   assignees?: string[];
+  /** Give it to a role of the same group (null: to none). */
+  roleId?: string | null;
   estimatedHours?: number | null;
   actualHours?: number | null;
   dueDate?: string | null;

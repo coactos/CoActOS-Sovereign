@@ -26,6 +26,7 @@ import { renderOrgLandingPage } from './directory/org-landing-page.js';
 import { renderJoinPage } from './directory/join-page.js';
 import { PolicyService } from './policy/policy-service.js';
 import { RoleService } from './roles/role-service.js';
+import { RoleApprovalService } from './roles/role-approval-service.js';
 import { GovernanceService } from './governance/governance-service.js';
 import { SignatureService } from './signatures/signature-service.js';
 import { DecisionService } from './decisions/decision-service.js';
@@ -131,10 +132,11 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const spaceModules = new SpaceModuleService({ db: deps.db, governance });
   const skills = new SkillService({ db: deps.db, governance });
   const assets = new AssetService({ db: deps.db, governance });
-  const workboards = new WorkboardService({ db: deps.db, governance, notifications });
+  const approvals = new RoleApprovalService({ db: deps.db, governance, notifications });
+  const workboards = new WorkboardService({ db: deps.db, governance, approvals, notifications });
   const documents = new DocumentService({ db: deps.db, governance });
   const signatures = new SignatureService({ db: deps.db, trust: deps.trust });
-  const roles = new RoleService({ db: deps.db, governance, signatures, notifications });
+  const roles = new RoleService({ db: deps.db, governance, signatures, approvals, notifications });
   const agreements = new AgreementService({ db: deps.db, governance, signatures, notifications });
   const chat = new ChatService({ db: deps.db, trust: deps.trust, bus, push, domain: deps.domain });
   const live = new LiveService({ bus, chat, notifications });
@@ -171,7 +173,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.decorate('meetings', meetings); // tests drive reminders with meetings.tick(now)
   const purpose = new PurposeService({ db: deps.db, governance, notifications });
   const metrics = new MetricsService({ db: deps.db });
-  const finances = new FinanceService({ db: deps.db, governance });
+  const finances = new FinanceService({ db: deps.db, governance, approvals });
   const payments = new PaymentService({ db: deps.db, governance, notifications, instanceSecret: readSecret(deps.secretsDir, 'session_secret'), publicUrl: deps.publicUrl, stripeApi: deps.stripeApi });
   const ai = new AiService({ db: deps.db, instanceSecret: readSecret(deps.secretsDir, 'session_secret') });
   const assistant = new DecisionAssistant({ db: deps.db, ai, governance, decisions, purpose, notifications });
@@ -643,6 +645,13 @@ document.addEventListener('click', function (e) {
   app.post<Id>(`${API}/role-interests/:id/withdraw`, { preHandler: requireMember }, async (req) => roles.closeInterest(req.member!, req.params.id, 'withdraw'));
   app.post<Id & { Body: { response?: string } }>(`${API}/role-interests/:id/decline`, { preHandler: requireMember }, async (req) =>
     roles.closeInterest(req.member!, req.params.id, 'decline', req.body?.response ?? ''));
+
+  // Acts under a role that wait for approval.
+  type Answer = { Body: { answer?: string } };
+  app.get(`${API}/me/role-requests`, { preHandler: requireMember }, async (req) => approvals.waiting(req.member!));
+  app.post<Id & Answer>(`${API}/role-requests/:id/approve`, { preHandler: requireMember }, async (req) => approvals.decide(req.member!, req.params.id, true, req.body?.answer));
+  app.post<Id & Answer>(`${API}/role-requests/:id/refuse`, { preHandler: requireMember }, async (req) => approvals.decide(req.member!, req.params.id, false, req.body?.answer));
+  app.post<Id>(`${API}/role-requests/:id/withdraw`, { preHandler: requireMember }, async (req) => approvals.withdraw(req.member!, req.params.id));
 
   // ── decisions, votes, tensions ─────────────────────────────────────────
   type Scope = { Querystring: { circleId?: string; org?: string; status?: string; closed?: string } };

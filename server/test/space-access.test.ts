@@ -79,7 +79,7 @@ before(async () => {
   it.session = (await api().openMeetingSession(g, it.meeting, String(meeting.upcoming[0].occurrenceStart))).session.id;
   it.agendaItem = (await api().addAgendaItem(g, it.session, { title: 'Oven', kind: 'other' })).agenda[0].id;
   it.budget = (await api().createBudget(g, { circleId: space, name: 'Flour', amountMinor: 1000, period: 'monthly' })).budget.id;
-  it.expense = (await api().createTransaction(g, { circleId: space, kind: 'expense', amountMinor: 700, occurredOn: '2026-01-10' })).transaction.id;
+  it.expense = (await api().createTransaction(g, { circleId: space, kind: 'expense', amountMinor: 700, occurredOn: '2026-01-10' })).transaction!.id;
 
   org.role = (await api().createRole(a, { name: 'Treasurer' })).role.id;
   org.decision = (await api().createDecision(a, { title: 'Org decision', proposal: 'x', decisionType: 'consent' })).decision.id;

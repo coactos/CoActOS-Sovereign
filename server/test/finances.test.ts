@@ -70,7 +70,7 @@ test('a role cap counts against its project; expenses are member-open, revenue i
   assert.equal(role.spendingCapPeriod, 'monthly');
 
   // A member spends under the role's authority; it counts against the role and the project.
-  await api().createTransaction(await tok(grace), { circleId: circle.id, roleId: role.id, kind: 'expense', amountMinor: 6000, description: 'Materials', occurredOn: '2026-01-10' });
+  await api().createTransaction(await tok(grace), { circleId: circle.id, roleId: role.id, kind: 'expense', amountMinor: 6000, description: 'Materials', occurredOn: new Date().toISOString().slice(0, 10) });
 
   const dash = await api().finances(await tok(ada), { circleId: circle.id });
   assert.equal(dash.allocatedMinor, 20000);
@@ -100,7 +100,7 @@ test('voiding removes figures from totals; the newest balance wins', async () =>
   const { balance } = await api().createBalance(await tok(ada), { amountMinor: 7500, asOf: '2026-03-01' });
   await api().createTransaction(await tok(ada), { kind: 'expense', amountMinor: 3000, description: 'Kept', occurredOn: '2026-02-05' });
   const { transaction } = await api().createTransaction(await tok(ada), { kind: 'expense', amountMinor: 7000, description: 'Void me', occurredOn: '2026-02-06' });
-  await api().voidTransaction(await tok(ada), transaction.id);
+  await api().voidTransaction(await tok(ada), transaction!.id);
 
   const tx = await api().financeTransactions(await tok(ada));
   assert.equal(tx.transactions.find((x) => x.description === 'Kept')!.voided, false);

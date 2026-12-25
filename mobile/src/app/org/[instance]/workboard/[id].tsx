@@ -17,6 +17,7 @@ export default function Board() {
     return { ...wb, can: detail.can };
   }, [id, circleId]);
   const [editing, setEditing] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
   const base = session ? `/org/${orgParam(session.instance)}` : '';
 
   if (!data) return <Screen title="Board" onBack={() => router.back()}><ErrorText error={error} /></Screen>;
@@ -26,10 +27,14 @@ export default function Board() {
   return (
     <Screen title={board.name} onBack={() => router.back()} wide>
       <ErrorText error={error} />
+      {notice ? <Body>{notice}</Body> : null}
       {data.can['group.edit'] ? <Button label="Edit columns" kind="secondary" onPress={() => setEditing(true)} /> : null}
       <BoardColumns board={board}
         openTask={(taskId, columnId) => router.push(`${base}/task/${taskId}?circleId=${circleId}&boardId=${id}&columnId=${columnId}` as never)}
-        move={(taskId, columnId, position) => void act((s, tok) => s.api.moveTaskOnBoard(tok, circleId, id, taskId, columnId, position))}
+        move={(taskId, columnId, position) => void act(async (s, tok) => {
+          const r = await s.api.moveTaskOnBoard(tok, circleId, id, taskId, columnId, position);
+          setNotice(r.request ? `“${r.task.name}” is waiting for approval to be finished. It stays here until then.` : null);
+        })}
         addTo={(columnId) => <Button label="Add a task" kind="link" onPress={() => router.push(`${base}/task/new?circleId=${circleId}&boardId=${id}&columnId=${columnId}` as never)} />} />
     </Screen>
   );

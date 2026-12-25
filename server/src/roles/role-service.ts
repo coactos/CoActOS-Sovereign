@@ -14,6 +14,9 @@
  * the person offering signs it (intent "assign") on their phone; the person
  * offered accepts by signing the same artifact ("accept"). Declining,
  * withdrawing, ending and archiving revoke those signatures.
+ *
+ * A role's limits (spending, and the acts that wait for approval) are changed by
+ * someone who does not hold it, unless nobody else there defines roles.
  */
 import { randomBytes } from 'node:crypto';
 import type { Db } from '../db/sqlite.js';
@@ -24,6 +27,10 @@ import type { GovernanceService } from '../governance/governance-service.js';
 import { signingCommunity, type SignatureService } from '../signatures/signature-service.js';
 import type { NotificationService } from '../notifications/notification-service.js';
 import { isFinancePeriod, type FinancePeriod } from '@coactos/client-core/finances';
+import { isRoleAction, type RequiredSkill, type RoleAction } from '@coactos/client-core/roles';
+import { SKILL_LEVELS, isSkillLevel, skillKey, type SkillLevel } from '@coactos/client-core/skills';
+import type { RoleApprovalService } from './role-approval-service.js';
+import { roleSpending, today, type SpendingRole } from './role-spending.js';
 
 export interface RoleSummary {
   id: string;
@@ -38,6 +45,8 @@ export interface RoleSummary {
   spendingCapMinor: number | null;
   spendingCapCurrency: string;
   spendingCapPeriod: FinancePeriod;
+  requiredSkills: RequiredSkill[];
+  approvals: RoleAction[];
   holders: Array<{ did: string; displayName: string; since: Date }>;
   archived: boolean;
 }
@@ -60,12 +69,14 @@ export class RoleService {
   readonly #db: Db;
   readonly #gov: GovernanceService;
   readonly #sig: SignatureService;
+  readonly #approvals: RoleApprovalService;
   readonly #notify: NotificationService['notify'];
 
-  constructor(deps: { db: Db; governance: GovernanceService; signatures: SignatureService; notifications?: NotificationService }) {
+  constructor(deps: { db: Db; governance: GovernanceService; signatures: SignatureService; approvals: RoleApprovalService; notifications?: NotificationService }) {
     this.#db = deps.db;
     this.#gov = deps.governance;
     this.#sig = deps.signatures;
+    this.#approvals = deps.approvals;
     this.#notify = deps.notifications ? deps.notifications.notify.bind(deps.notifications) : async () => {};
     this.#sig.onSigned('role-assignment', async (c, signer) => {
       if (signer.intent === 'assign') {
@@ -113,6 +124,7 @@ export class RoleService {
   async #detail(m: AuthedMember, id: string) {
     const row = await this.#role(id);
     const perms = await this.#gov.permissions(m, row.circle_id);
+    const holds = await this.#approvals.holds(m.identityUuid, id);
     const assignments = await this.#db.query(
       `SELECT a.id, a.status, a.offered_at, a.responded_at, a.ended_at, a.note, a.ceremony_id, m.did, m.display_name, o.display_name AS offered_by
          FROM app.role_assignments a JOIN app.members m ON m.identity_uuid = a.identity_uuid
@@ -141,8 +153,38 @@ export class RoleService {
       interests: interests.rows.map((i) => ({
         id: i.id, status: i.status, did: i.did, displayName: i.display_name, message: i.message, response: i.response, createdAt: i.created_at,
       })),
-      can: { define: perms['role.define'], assign: perms['role.assign'] },
+      spending: row.spending_authority && (holds || perms['finance.view'] || perms['role.define']) ? await roleSpending(this.#db, row as SpendingRole, today()) : null,
+      tasks: await this.#openTasks(m, row),
+      requests: await this.#approvals.forRole(m, id),
+      skillHolders: await this.#skillHolders(row),
+      can: { define: perms['role.define'], assign: perms['role.assign'], spend: Boolean(row.spending_authority) && !row.archived_at && (holds || perms['finance.enter']) },
     };
+  }
+
+  /** Unfinished tasks given to the role, for those who may open the board they are on. */
+  async #openTasks(m: AuthedMember, role: Record<string, any>) {
+    if (role.circle_id && !(await this.#db.query('SELECT 1 FROM app.circle_members WHERE circle_id = $1 AND identity_uuid = $2', [role.circle_id, m.identityUuid])).rowCount) return [];
+    const r = await this.#db.query(
+      `SELECT id, name, status, due_date, circle_id FROM app.tasks WHERE role_id = $1 AND NOT is_completed AND NOT is_archived
+        ORDER BY due_date IS NULL, due_date, created_at LIMIT 100`, [role.id],
+    );
+    return r.rows.map((x) => ({ id: x.id as string, name: x.name as string, status: x.status as string, dueDate: x.due_date as Date | null, circleId: (x.circle_id ?? null) as string | null }));
+  }
+
+  /** Members the role could go to who show one of the skills it needs. Someone may hide a skill, so this only helps choosing; it decides nothing. */
+  async #skillHolders(role: Record<string, any>) {
+    const needed = new Map((role.required_skills as RequiredSkill[]).map((s) => [skillKey(s.name), s]));
+    if (!needed.size) return [];
+    const r = await this.#db.query(
+      `SELECT m.did, m.display_name, k.name_key, k.mastery FROM app.member_skills k JOIN app.members m USING (identity_uuid)
+        WHERE k.name_key = ANY($1) AND ($2 IS NULL OR EXISTS (SELECT 1 FROM app.circle_members cm WHERE cm.circle_id = $2 AND cm.identity_uuid = k.identity_uuid))
+        ORDER BY lower(m.display_name)`, [[...needed.keys()], role.circle_id],
+    );
+    return r.rows.map((x) => {
+      const s = needed.get(x.name_key)!;
+      const level = x.mastery as SkillLevel;
+      return { did: x.did as string, displayName: x.display_name as string, skill: s.name, level, enough: !s.level || SKILL_LEVELS.indexOf(level) >= SKILL_LEVELS.indexOf(s.level) };
+    });
   }
 
   async create(m: AuthedMember, body: Record<string, unknown>) {
@@ -157,12 +199,13 @@ export class RoleService {
     const authority = body.spendingAuthority === true;
     const cap = spendingCap(body.spendingCapMinor, authority);
     await this.#db.query(
-      `INSERT INTO app.roles (id, circle_id, name, purpose, responsibilities, accountabilities, decision_rights, spending_authority, spending_cap_minor, spending_cap_currency, spending_cap_period, created_by)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+      `INSERT INTO app.roles (id, circle_id, name, purpose, responsibilities, accountabilities, decision_rights, spending_authority, spending_cap_minor, spending_cap_currency, spending_cap_period, created_by, required_skills, approvals)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
       [id, circleId, text(body.name, 'name', 120, 1), text(body.purpose, 'purpose', 4000),
         list(body.responsibilities, 'responsibilities'), list(body.accountabilities, 'accountabilities'),
         text(body.decisionRights, 'decisionRights', 2000), authority, cap,
-        roleCurrency(body.spendingCapCurrency), rolePeriod(body.spendingCapPeriod), m.identityUuid],
+        roleCurrency(body.spendingCapCurrency), rolePeriod(body.spendingCapPeriod), m.identityUuid,
+        requiredSkills(body.requiredSkills), approvals(body.approvals)],
     );
     return this.get(m, id);
   }
@@ -183,11 +226,26 @@ export class RoleService {
       if (body.spendingCapCurrency !== undefined) cols.push(['spending_cap_currency', roleCurrency(body.spendingCapCurrency)]);
       if (body.spendingCapPeriod !== undefined) cols.push(['spending_cap_period', rolePeriod(body.spendingCapPeriod)]);
     }
+    if (body.requiredSkills !== undefined) cols.push(['required_skills', requiredSkills(body.requiredSkills)]);
+    if (body.approvals !== undefined) cols.push(['approvals', approvals(body.approvals)]);
+    const changed = cols.filter(([c, v]) => JSON.stringify(v ?? null) !== JSON.stringify(row[c] ?? null)).map(([c]) => c);
+    const limits = changed.some((c) => c.startsWith('spending_') || c === 'approvals');
+    if (limits) {
+      if (await this.#approvals.holds(m.identityUuid, id) && !(await this.#approvals.actsAlone(m, row as never))) {
+        throw new IdentityError('You hold this role, so someone else who defines roles here has to change its limits.', 409);
+      }
+      const offered = await this.#db.query("SELECT 1 FROM app.role_assignments WHERE role_id = $1 AND status IN ('draft', 'offered')", [id]);
+      if (offered.rowCount) throw new IdentityError('An offer of this role is waiting for an answer. Withdraw it before changing the limits, so that people sign the limits they will have.', 409);
+    }
     if (cols.length) {
       await this.#db.query(
         `UPDATE app.roles SET ${cols.map(([c], i) => `${c} = $${i + 2}`).join(', ')}, updated_at = now() WHERE id = $1`,
         [id, ...cols.map(([, v]) => v)],
       );
+    }
+    if (limits) {
+      const holders = (await this.#db.query("SELECT identity_uuid FROM app.role_assignments WHERE role_id = $1 AND status = 'accepted'", [id])).rows.map((r) => r.identity_uuid as string);
+      await this.#notify(holders, { kind: 'role.changed', title: `The limits of your role ${row.name} changed`, link: `role/${id}`, actor: m.identityUuid });
     }
     return this.get(m, id);
   }
@@ -201,6 +259,7 @@ export class RoleService {
     await this.#db.query("UPDATE app.role_assignments SET status = 'ended', ended_at = now(), ended_by = $2 WHERE role_id = $1 AND status IN ('offered', 'accepted')", [id, m.identityUuid]);
     await this.#db.query("UPDATE app.role_interests SET status = 'declined', responded_at = now(), response = 'Role archived' WHERE role_id = $1 AND status = 'open'", [id]);
     await this.#db.query('UPDATE app.roles SET archived_at = now(), updated_at = now() WHERE id = $1', [id]);
+    await this.#approvals.lapse(id, null, 'Role archived');
     return this.get(m, id);
   }
 
@@ -238,6 +297,7 @@ export class RoleService {
         accountabilities: row.accountabilities, decisionRights: row.decision_rights,
         spendingAuthority: Boolean(row.spending_authority), spendingCapMinor: row.spending_cap_minor ?? null,
         spendingCapCurrency: row.spending_cap_currency ?? 'USD', spendingCapPeriod: row.spending_cap_period ?? 'monthly',
+        requiredSkills: row.required_skills, approvals: row.approvals,
       },
       group: circle ? { id: circle.id, name: circle.name, did: circle.vtc_did } : null,
       assignee: { did: target.did, name: target.display_name },
@@ -298,6 +358,7 @@ export class RoleService {
     }
     const next = a.status === 'accepted' ? 'ended' : 'withdrawn';
     await this.#db.query('UPDATE app.role_assignments SET status = $3, ended_at = now(), ended_by = $2 WHERE id = $1', [assignmentId, m.identityUuid, next]);
+    if (next === 'ended') await this.#approvals.lapse(a.role_id, a.identity_uuid, 'No longer holds the role');
     if (a.ceremony_id) await this.#sig.revoke(a.ceremony_id, a.status !== 'accepted' ? 'offer withdrawn' : self ? 'stepped down' : 'role ended');
     return this.#detail(m, a.role_id);
   }
@@ -337,13 +398,14 @@ export class RoleService {
   /** Someone left a group: their roles in it (and offers still in progress) end, with signatures revoked. */
   async endAllInGroup(circleId: string, identityUuid: string, endedBy: string) {
     const open = (await this.#db.query(
-      `SELECT a.id, a.status, a.ceremony_id FROM app.role_assignments a JOIN app.roles r ON r.id = a.role_id
+      `SELECT a.id, a.role_id, a.status, a.ceremony_id FROM app.role_assignments a JOIN app.roles r ON r.id = a.role_id
         WHERE r.circle_id = $1 AND a.identity_uuid = $2 AND a.status IN ('draft', 'offered', 'accepted')`, [circleId, identityUuid],
     )).rows;
     for (const a of open) {
       await this.#db.query('UPDATE app.role_assignments SET status = $3, ended_at = now(), ended_by = $2 WHERE id = $1',
         [a.id, endedBy, a.status === 'accepted' ? 'ended' : 'withdrawn']);
       if (a.ceremony_id) await this.#sig.revoke(a.ceremony_id, 'left the group');
+      await this.#approvals.lapse(a.role_id, identityUuid, 'Left the group');
     }
   }
 
@@ -399,6 +461,8 @@ export class RoleService {
       spendingCapMinor: row.spending_cap_minor == null ? null : Number(row.spending_cap_minor),
       spendingCapCurrency: row.spending_cap_currency ?? 'USD',
       spendingCapPeriod: row.spending_cap_period ?? 'monthly',
+      requiredSkills: row.required_skills,
+      approvals: row.approvals,
       holders: holders.rows.map((h) => ({ did: h.did, displayName: h.display_name, since: h.responded_at })),
       archived: Boolean(row.archived_at),
     };
@@ -431,6 +495,25 @@ export class RoleService {
     if (!r.rowCount) throw new IdentityError('That person is not a member of this organization.', 404);
     return r.rows[0] as { identity_uuid: string; did: string; display_name: string };
   }
+}
+
+function requiredSkills(v: unknown): RequiredSkill[] {
+  if (v === undefined || v === null) return [];
+  if (!Array.isArray(v) || v.length > 30) throw new IdentityError('requiredSkills must be a list of up to 30.');
+  const out = v.map((x) => {
+    const s = (x ?? {}) as Record<string, unknown>;
+    const level = s.level === undefined || s.level === null ? null : s.level;
+    if (level !== null && !isSkillLevel(level)) throw new IdentityError('A skill’s level must be learning, beginner, mid or expert.');
+    return { name: text(s.name, 'skill name', 120, 1), level: level as SkillLevel | null };
+  });
+  if (new Set(out.map((s) => skillKey(s.name))).size !== out.length) throw new IdentityError('Each skill can be listed once.');
+  return out;
+}
+
+function approvals(v: unknown): RoleAction[] {
+  if (v === undefined || v === null) return [];
+  if (!Array.isArray(v) || !v.every(isRoleAction)) throw new IdentityError('approvals must be a list of acts a role can hold back.');
+  return [...new Set(v)].sort();
 }
 
 function spendingCap(v: unknown, authority: boolean): number | null {

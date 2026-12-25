@@ -4,7 +4,7 @@ import { Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { FINANCE_PERIODS, type FinancePeriod, type TransactionKind } from '@coactos/client-core';
 import { useLoad } from '../../../use-load';
-import { Actions, Body, Button, Card, ErrorText, Field, Screen, SectionTitle, Segmented, useTheme } from '../../../ui';
+import { Actions, Body, Button, Card, Checkbox, ErrorText, Field, Screen, SectionTitle, Segmented, useTheme } from '../../../ui';
 
 const PERIOD_LABEL: Record<FinancePeriod, string> = {
   daily: 'Daily', weekly: 'Weekly', monthly: 'Monthly', quarterly: 'Quarterly', annually: 'Annually', one_time: 'One-time',
@@ -48,6 +48,8 @@ export default function Finances() {
   const [description, setDescription] = useState('');
   const [category, setCategory] = useState('');
   const [date, setDate] = useState(today());
+  const [roleId, setRoleId] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
 
   const [bName, setBName] = useState('');
@@ -60,13 +62,16 @@ export default function Finances() {
   const [addingBalance, setAddingBalance] = useState(false);
 
   const dash = data?.dash;
+  // An expense goes under a role of the same place it is recorded in.
+  const spendingRoles = (dash?.roles ?? []).filter((r) => (r.circleId ?? null) === (circleId || null));
 
   const submitTx = () => {
     const amountMinor = toMinor(amount);
     if (amountMinor === null || amountMinor <= 0) return;
     void act(async (s, tok) => {
-      await s.api.createTransaction(tok, { circleId: circleId || null, kind, amountMinor, description, category, occurredOn: date });
-      setAmount(''); setDescription(''); setCategory(''); setAdding(false);
+      const r = await s.api.createTransaction(tok, { circleId: circleId || null, roleId: kind === 'expense' ? roleId : null, kind, amountMinor, description, category, occurredOn: date });
+      setNotice(r.request ? 'Not recorded yet: it is waiting for approval.' : null);
+      setRoleId(null); setAmount(''); setDescription(''); setCategory(''); setAdding(false);
     });
   };
 
@@ -104,6 +109,7 @@ export default function Finances() {
       ) : null}
 
       <SectionTitle>Record</SectionTitle>
+      {notice ? <Body>{notice}</Body> : null}
       {dash?.you.canEnter || dash?.you.canRevenue ? (
         <Button label="Add an expense or revenue" kind="secondary" onPress={() => setAdding((v) => !v)} />
       ) : null}
@@ -113,6 +119,14 @@ export default function Finances() {
           <Field label={`Amount (${dash?.currency ?? 'USD'})`} value={amount} onChangeText={setAmount} keyboardType="decimal-pad" autoFocus />
           <Field label="What was it" value={description} onChangeText={setDescription} placeholder="e.g. Catering for the retreat" />
           <Field label="Category (optional)" value={category} onChangeText={setCategory} />
+          {kind === 'expense' && spendingRoles.length ? (
+            <>
+              <Body style={{ marginBottom: 4 }}>Spent under a role? (optional)</Body>
+              {spendingRoles.map((r) => (
+                <Checkbox key={r.roleId} label={`${r.roleName} · ${money(Math.max(0, r.remainingMinor), r.currency)} left`} checked={roleId === r.roleId} onChange={(on) => setRoleId(on ? r.roleId : null)} />
+              ))}
+            </>
+          ) : null}
           <Field label="Date" value={date} onChangeText={setDate} placeholder="YYYY-MM-DD" />
           <Actions>
             <Button label="Save" onPress={submitTx} disabled={toMinor(amount) === null} />

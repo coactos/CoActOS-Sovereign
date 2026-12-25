@@ -21,11 +21,13 @@ export default function DecisionLogScreen() {
     return { ...log, name: circle?.circle.name ?? null };
   }, [scope]);
   const [parts, setParts] = useState(1);
+  const [notice, setNotice] = useState<string | null>(null);
   const base = session ? `/org/${orgParam(session.instance)}` : '';
   const tasks = data?.workboard.taskPositions.length ?? 0;
   return (
     <Screen title={`Decision Log${data ? ` · ${data.name ?? me?.org.name ?? ''}` : ''}`} onBack={() => router.back()} wide>
       <ErrorText error={error} />
+      {notice ? <Body>{notice}</Body> : null}
       {data ? (
         <>
           <SectionTitle>Tasks from decisions</SectionTitle>
@@ -33,7 +35,10 @@ export default function DecisionLogScreen() {
             <>
               <Body muted>Open a task to move it to one of your workboards, or keep working on it here.</Body>
               <BoardColumns board={data.workboard} openTask={(id) => router.push(`${base}/task/${id}?circleId=${scope}` as never)}
-                move={(taskId, columnId, position) => void act((s, tok) => s.api.moveTaskOnBoard(tok, scope, data.workboard.id, taskId, columnId, position))} />
+                move={(taskId, columnId, position) => void act(async (s, tok) => {
+                  const r = await s.api.moveTaskOnBoard(tok, scope, data.workboard.id, taskId, columnId, position);
+                  setNotice(r.request ? `“${r.task.name}” is waiting for approval to be finished. It stays here until then.` : null);
+                })} />
             </>
           ) : <EmptyState title="No tasks here" hint="Tasks you add when a decision is made land here first. From here they can move to a workboard." />}
           <SectionTitle>{`Decided${data.decisions.length ? ` (${data.decisions.length})` : ''}`}</SectionTitle>

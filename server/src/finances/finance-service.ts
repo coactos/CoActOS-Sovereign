@@ -9,6 +9,11 @@
  * (circle-access.ts) are left out of what they are shown. A role's spending cap is a budgeted amount that
  * counts against the circle the role belongs to.
  *
+ * An expense recorded under a role must fit what is left of its limit in that
+ * period. One that does not, or any expense the role holds back, is not recorded:
+ * it waits for approval (roles/role-approval-service.ts). Whoever holds a role with
+ * spending authority may record expenses under it, whatever finance.enter says.
+ *
  * Who may do what is configured through the governance rules:
  *   finance.view    — see figures (default: group members),
  *   finance.enter   — record expenses and balances (default: group members),
@@ -21,6 +26,8 @@ import type { AuthedMember } from '../identity/member-service.js';
 import { openCircleSql } from '../circles/circle-access.js';
 import type { Db } from '../db/sqlite.js';
 import type { GovernanceService } from '../governance/governance-service.js';
+import { roleSpending, spentSql, today, type SpendingRole } from '../roles/role-spending.js';
+import type { ApprovedAct, RoleApprovalService } from '../roles/role-approval-service.js';
 import { isFinancePeriod, type FinancePeriod, type TransactionKind } from '@coactos/client-core/finances';
 
 const DEFAULT_CURRENCY = 'USD';
@@ -44,9 +51,13 @@ export class FinanceService {
   readonly #db: Db;
   readonly #gov: GovernanceService;
 
-  constructor(deps: { db: Db; governance: GovernanceService }) {
+  readonly #approvals: RoleApprovalService;
+
+  constructor(deps: { db: Db; governance: GovernanceService; approvals: RoleApprovalService }) {
     this.#db = deps.db;
     this.#gov = deps.governance;
+    this.#approvals = deps.approvals;
+    this.#approvals.onApproved('expense', (act) => this.#recordApproved(act));
   }
 
   // ── the picture ────────────────────────────────────────────────────────────
@@ -66,7 +77,7 @@ export class FinanceService {
     ]);
 
     const spentByBudget = await this.#spentByBudget(budgetRows.map((b) => b.id as string));
-    const spentByRole = await this.#spentByRole(roleRows.map((r) => r.id as string));
+    const spentByRole = new Map(await Promise.all(roleRows.map(async (r) => [r.id as string, (await roleSpending(this.#db, r as SpendingRole, today())).spentMinor] as const)));
 
     const budgets = budgetRows.map((b) => {
       const spent = spentByBudget.get(b.id as string) ?? 0;
@@ -85,7 +96,7 @@ export class FinanceService {
       const cap = Number(r.spending_cap_minor);
       const spent = spentByRole.get(r.id as string) ?? 0;
       return {
-        roleId: r.id, roleName: r.name, circleName: r.circle_name ?? null,
+        roleId: r.id, roleName: r.name, circleId: r.circle_id ?? null, circleName: r.circle_name ?? null,
         capMinor: cap, capPeriod: r.spending_cap_period, currency: r.spending_cap_currency ?? DEFAULT_CURRENCY,
         spentMinor: spent, remainingMinor: cap - spent,
       };
@@ -138,29 +149,103 @@ export class FinanceService {
     const kind = kindOf(body.kind);
     const circleId = body.circleId ? text(body.circleId, 'circleId', 1, 200) : null;
     if (circleId) await this.#circleExists(circleId);
-    await this.#requireWrite(m, kind, circleId);
+    const roleId = body.roleId ? text(body.roleId, 'roleId', 1, 200) : null;
+    const role = roleId ? await this.#role(roleId) : null;
+    const underRole = kind === 'expense' && role !== null;
+    if (!(underRole && role.spending_authority && await this.#approvals.holds(m.identityUuid, role.id))) await this.#requireWrite(m, kind, circleId);
 
     const budgetId = body.budgetId ? text(body.budgetId, 'budgetId', 1, 200) : null;
-    const roleId = body.roleId ? text(body.roleId, 'roleId', 1, 200) : null;
     if (budgetId) {
       const b = await this.#budget(budgetId);
       if ((b.circle_id ?? null) !== circleId) throw new IdentityError('That budget belongs to a different group.', 409);
     }
-    if (roleId) {
-      const r = await this.#role(roleId);
-      if ((r.circle_id ?? null) !== circleId) throw new IdentityError('That role belongs to a different group.', 409);
-    }
+    if (role && (role.circle_id ?? null) !== circleId) throw new IdentityError('That role belongs to a different group.', 409);
 
+    const tx: NewTx = {
+      circleId, budgetId, roleId, kind, amountMinor: money(body.amountMinor, 'amountMinor', 1),
+      currency: underRole && !body.currency ? role.spending_cap_currency ?? DEFAULT_CURRENCY : currencyOf(body.currency),
+      category: body.category === undefined ? '' : text(body.category, 'category', 0, 120),
+      description: body.description === undefined ? '' : text(body.description, 'description', 0, 2000),
+      occurredOn: dateIn(body.occurredOn, 'occurredOn'),
+    };
+    if (underRole) return this.#spendUnderRole(m, role, tx);
+    return this.#transactionView((await this.#insert(tx, m.identityUuid))!);
+  }
+
+  /** Record an expense under a role if it fits; otherwise put it before those who can approve it. */
+  async #spendUnderRole(m: AuthedMember, role: Record<string, any>, tx: NewTx) {
+    this.#maySpend(role, tx.currency);
+    const alone = await this.#approvals.actsAlone(m, role as never);
+    const reason = !alone && (role.approvals as string[]).includes('expense') ? 'always' : 'over_limit';
+    if (reason === 'over_limit') {
+      const id = await this.#insert(tx, m.identityUuid, role as SpendingRole);
+      if (id) return this.#transactionView(id);
+      // They set the limit themselves, so there is nobody to ask: it holds until they change it.
+      if (alone) throw new IdentityError(`${await this.#overLimit(role, tx.occurredOn)} Raise the limit first if this expense is right.`, 409);
+    }
+    const request = await this.#approvals.ask(m, role as never, {
+      action: 'expense', reason, proposed: { ...tx },
+      what: `${amountWords(tx.amountMinor, tx.currency)}${tx.description ? ` for ${tx.description}` : ''}${reason === 'over_limit' ? ', above the role’s spending limit' : ''}.`,
+    });
+    return { transaction: null, request };
+  }
+
+  /** An approved expense, recorded as the person who asked. Approval covers going over the limit. */
+  async #recordApproved(act: ApprovedAct) {
+    const tx = act.proposed as NewTx;
+    const role = await this.#role(act.roleId);
+    this.#maySpend(role, tx.currency);
+    // The budget may have been removed since; the expense still happened.
+    const budget = tx.budgetId ? (await this.#db.query('SELECT 1 FROM app.budgets WHERE id = $1', [tx.budgetId])).rowCount : 0;
+    return { transactionId: (await this.#insert({ ...tx, budgetId: budget ? tx.budgetId : null }, act.requestedBy))! };
+  }
+
+  #maySpend(role: Record<string, any>, currency: string) {
+    if (role.archived_at) throw new IdentityError('This role is archived.', 409);
+    if (!role.spending_authority) throw new IdentityError(`${role.name} has no spending authority.`, 409);
+    const own = role.spending_cap_currency ?? DEFAULT_CURRENCY;
+    if (currency !== own) throw new IdentityError(`${role.name}’s spending limit is in ${own}, so its expenses are too.`, 409);
+  }
+
+  async #overLimit(role: Record<string, any>, day: string, exceptId: string | null = null): Promise<string> {
+    const s = await roleSpending(this.#db, role as SpendingRole, day, exceptId);
+    return `That is above ${role.name}’s spending limit: ${amountWords(Math.max(0, s.remainingMinor), s.currency)} of ${amountWords(s.capMinor, s.currency)} is left${s.from ? ' for that period' : ''}.`;
+  }
+
+  /** With `within`, only if it fits that role's limit, checked in the same statement so two at once cannot both pass. Null: it did not fit. */
+  async #insert(tx: NewTx, by: string, within?: SpendingRole): Promise<string | null> {
     const id = randomUUID();
-    await this.#db.query(
+    const params: unknown[] = [id, tx.circleId, tx.budgetId, tx.roleId, tx.kind, tx.amountMinor, tx.currency, tx.category, tx.description, tx.occurredOn, by];
+    let fits = '';
+    if (within) {
+      const spent = spentSql(within, tx.occurredOn, params);
+      params.push(tx.amountMinor, Number(within.spending_cap_minor ?? 0));
+      fits = ` WHERE ${spent} + $${params.length - 1} <= $${params.length}`;
+    }
+    const r = await this.#db.query(
       `INSERT INTO app.transactions (id, circle_id, budget_id, role_id, kind, amount_minor, currency, category, description, occurred_on, recorded_by)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
-      [id, circleId, budgetId, roleId, kind, money(body.amountMinor, 'amountMinor', 1), currencyOf(body.currency),
-        body.category === undefined ? '' : text(body.category, 'category', 0, 120),
-        body.description === undefined ? '' : text(body.description, 'description', 0, 2000),
-        dateIn(body.occurredOn, 'occurredOn'), m.identityUuid],
+       SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11${fits}`, params,
     );
-    return this.#transactionView(id);
+    return r.rowCount ? id : null;
+  }
+
+  /** A change to a recorded expense may not get around its role's limit, or take it off the role. */
+  async #guardRoleEdit(m: AuthedMember, row: Record<string, any>, next: { roleId: string | null; amountMinor: number; currency: string; occurredOn: string }) {
+    if (row.kind !== 'expense') return;
+    const was = row.role_id ? await this.#role(row.role_id) : null;
+    if (was && next.roleId !== was.id && !(await this.#approvals.actsAlone(m, was as never))) {
+      throw new IdentityError(`Only someone else who defines roles here can take an expense off ${was.name}.`, 409);
+    }
+    if (!next.roleId) return;
+    const same = next.roleId === row.role_id && next.currency === row.currency && next.occurredOn === isoDate(row.occurred_on);
+    if (same && next.amountMinor <= Number(row.amount_minor)) return;
+    const role = await this.#role(next.roleId);
+    this.#maySpend(role, next.currency);
+    if ((role.approvals as string[]).includes('expense') && !(await this.#approvals.actsAlone(m, role as never))) {
+      throw new IdentityError(`Expenses under ${role.name} need approval. Void this one and record it again to ask for it.`, 409);
+    }
+    const s = await roleSpending(this.#db, role as SpendingRole, next.occurredOn, row.id);
+    if (next.amountMinor > s.remainingMinor) throw new IdentityError(`${await this.#overLimit(role, next.occurredOn, row.id)} Void this one and record it again to ask for approval.`, 409);
   }
 
   async updateTransaction(m: AuthedMember, id: string, body: Record<string, unknown>) {
@@ -190,6 +275,12 @@ export class FinanceService {
       cols.push(['role_id', roleId]);
     }
     if (cols.length) {
+      const next = new Map(cols);
+      await this.#guardRoleEdit(m, row, {
+        roleId: (next.has('role_id') ? next.get('role_id') : row.role_id ?? null) as string | null,
+        amountMinor: Number(next.get('amount_minor') ?? row.amount_minor), currency: (next.get('currency') ?? row.currency) as string,
+        occurredOn: (next.get('occurred_on') ?? isoDate(row.occurred_on)) as string,
+      });
       await this.#db.query(
         `UPDATE app.transactions SET ${cols.map(([c], i) => `${c} = $${i + 2}`).join(', ')}, recorded_at = now() WHERE id = $1 AND voided_at IS NULL`,
         [id, ...cols.map(([, v]) => v)],
@@ -370,7 +461,7 @@ export class FinanceService {
     const conds: string[] = ['r.archived_at IS NULL', 'r.spending_authority', 'r.spending_cap_minor IS NOT NULL'];
     conds.push(inScope('r', scope, params));
     const rows = await this.#db.query(
-      `SELECT r.id, r.name, r.spending_cap_minor, r.spending_cap_period, r.spending_cap_currency, c.name AS circle_name
+      `SELECT r.id, r.name, r.spending_cap_minor, r.spending_cap_period, r.spending_cap_currency, r.circle_id, c.name AS circle_name
          FROM app.roles r LEFT JOIN app.circles c ON c.id = r.circle_id
         WHERE ${conds.join(' AND ')} ORDER BY c.name NULLS FIRST, lower(r.name)`,
       params,
@@ -386,16 +477,6 @@ export class FinanceService {
       [budgetIds],
     );
     return new Map(rows.rows.map((r) => [r.budget_id as string, Number(r.n)]));
-  }
-
-  async #spentByRole(roleIds: string[]): Promise<Map<string, number>> {
-    if (!roleIds.length) return new Map();
-    const rows = await this.#db.query(
-      `SELECT role_id, coalesce(sum(amount_minor), 0) AS n FROM app.transactions
-        WHERE role_id = ANY($1) AND kind = 'expense' AND voided_at IS NULL GROUP BY role_id`,
-      [roleIds],
-    );
-    return new Map(rows.rows.map((r) => [r.role_id as string, Number(r.n)]));
   }
 
   async #descendants(circleId: string): Promise<string[]> {
@@ -502,6 +583,11 @@ export class FinanceService {
   }
 }
 
+interface NewTx {
+  circleId: string | null; budgetId: string | null; roleId: string | null; kind: TransactionKind;
+  amountMinor: number; currency: string; category: string; description: string; occurredOn: string;
+}
+
 // ── pure helpers ─────────────────────────────────────────────────────────────
 
 function text(v: unknown, field: string, min: number, max: number): string {
@@ -518,6 +604,8 @@ function money(v: unknown, field: string, min: number): number {
   }
   return n;
 }
+
+const amountWords = (minor: number, currency: string) => new Intl.NumberFormat('en-US', { style: 'currency', currency }).format(minor / 100);
 
 function currencyOf(v: unknown): string {
   if (v === undefined || v === null || v === '') return DEFAULT_CURRENCY;

@@ -6,9 +6,11 @@
 import { useState, type ReactNode } from 'react';
 import { Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import { ROLE_ACTIONS, SKILL_LEVEL_LABELS, type FinancePeriod, type RequiredSkill } from '@coactos/client-core';
 import { artifactDigest } from '@coactos/vta-core';
 import { useOrg } from '../../../../org-context';
 import { useLoad } from '../../../../use-load';
+import { PERIOD_LABEL, money } from '../../../../role-words';
 import { IS_WEB } from '../../../../session';
 import { getDevice } from '../../../../device';
 import { Badge, Body, Button, Card, ErrorText, Markdown, Screen, SectionTitle, useTheme } from '../../../../ui';
@@ -168,6 +170,9 @@ function RoleAssignment({ a, intent }: { a: Record<string, any>; intent?: string
       {a.role?.responsibilities?.length ? line('Responsibilities', a.role.responsibilities.map((r: string) => `• ${r}`).join('\n')) : null}
       {a.role?.accountabilities?.length ? line('Accountabilities', a.role.accountabilities.map((r: string) => `• ${r}`).join('\n')) : null}
       {a.role?.decisionRights ? line('Decision rights', a.role.decisionRights) : null}
+      {a.role?.requiredSkills?.length ? line('Skills it needs', a.role.requiredSkills.map((s: RequiredSkill) => `${s.name}${s.level ? ` (${SKILL_LEVEL_LABELS[s.level]} or above)` : ''}`).join(', ')) : null}
+      {a.role?.spendingAuthority ? line('Spending limit', `${money(a.role.spendingCapMinor ?? 0, a.role.spendingCapCurrency ?? 'USD')} · ${PERIOD_LABEL[a.role.spendingCapPeriod as FinancePeriod] ?? ''}`) : null}
+      {a.role?.approvals?.length ? line('Always asks for approval', ROLE_ACTIONS.filter((x) => a.role.approvals.includes(x.action)).map((x) => x.label).join(', ')) : null}
       {a.note ? line('Note', `“${a.note}”`) : null}
     </Card>
   );

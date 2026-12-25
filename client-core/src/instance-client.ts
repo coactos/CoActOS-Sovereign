@@ -8,6 +8,7 @@ import type { DecisionLog, DecisionTask, DecisionTaskInput, Task, TaskInput, Wor
 import type { DocumentDetail, DocumentEvent, DocumentSummary } from './documents.js';
 import type { FeeStanding, NewPaymentItem, Payment, PaymentItem, PaymentSettings, PaymentsOverview } from './payments.js';
 import type { FinanceTransactions, FinanceBalance, FinanceBudget, FinanceDashboard, FinancePeriod, FinanceTransaction, NewBalance, NewBudget, NewTransaction, TransactionKind } from './finances.js';
+import type { RequiredSkill, RoleAction, RoleRequest, RoleSpending } from './roles.js';
 import type { SharedSkill, SkillLevel, SkillSnapshot } from './skills.js';
 import type { MemberIcon, MyOrgProfile, ProfileSend, SharedProfile } from './profiles.js';
 
@@ -175,6 +176,9 @@ export interface RoleSummary {
   spendingCapMinor: number | null;
   spendingCapCurrency: string;
   spendingCapPeriod: FinancePeriod;
+  requiredSkills: RequiredSkill[];
+  /** Acts under this role that always wait for approval. */
+  approvals: RoleAction[];
   holders: Array<{ did: string; displayName: string; since: string }>;
   archived: boolean;
 }
@@ -525,7 +529,15 @@ export interface RoleDetail {
     waitingFor: { did: string; displayName: string; intent: SignatureIntent } | null;
   }>;
   interests: Array<{ id: string; status: 'open' | 'offered' | 'declined' | 'withdrawn'; did: string; displayName: string; message: string; response: string; createdAt: string }>;
-  can: { define: boolean; assign: boolean };
+  /** This period's spending, for those who may see it; null without spending authority. */
+  spending: RoleSpending | null;
+  /** Unfinished tasks given to the role, for people in its group. */
+  tasks: Array<{ id: string; name: string; status: string; dueDate: string | null; circleId: string | null }>;
+  /** What is waiting for approval, for the holders, whoever asked and those who may answer. */
+  requests: RoleRequest[];
+  /** People here who show a skill the role needs. */
+  skillHolders: Array<{ did: string; displayName: string; skill: string; level: SkillLevel; enough: boolean }>;
+  can: { define: boolean; assign: boolean; spend: boolean };
 }
 
 export interface NewRole {
@@ -539,6 +551,8 @@ export interface NewRole {
   spendingCapMinor?: number | null;
   spendingCapCurrency?: string;
   spendingCapPeriod?: FinancePeriod;
+  requiredSkills?: RequiredSkill[];
+  approvals?: RoleAction[];
 }
 
 export interface LinkSessionStatus {
@@ -940,6 +954,19 @@ export class InstanceClient {
     return this.#call<RoleDetail>('POST', `/api/v1/role-interests/${encodeURIComponent(interestId)}/decline`, { token, body: { response } });
   }
 
+  /** Requests under roles that this member may answer, and their own that are still open. */
+  roleRequests(token: string) {
+    return this.#call<{ requests: RoleRequest[] }>('GET', '/api/v1/me/role-requests', { token });
+  }
+
+  answerRoleRequest(token: string, id: string, approve: boolean, answer = '') {
+    return this.#call<{ request: RoleRequest }>('POST', `/api/v1/role-requests/${encodeURIComponent(id)}/${approve ? 'approve' : 'refuse'}`, { token, body: { answer } });
+  }
+
+  withdrawRoleRequest(token: string, id: string) {
+    return this.#call<{ request: RoleRequest }>('POST', `/api/v1/role-requests/${encodeURIComponent(id)}/withdraw`, { token, body: {} });
+  }
+
   myRoles(token: string) {
     return this.#call<{ roles: Array<{ assignmentId: string; status: 'offered' | 'accepted'; roleId: string; name: string; circleId: string | null; circleName: string | null; offeredAt: string; respondedAt: string | null }> }>(
       'GET', '/api/v1/me/roles', { token });
@@ -1213,7 +1240,8 @@ export class InstanceClient {
     return this.#call<FinanceTransactions>('GET', `/api/v1/finances/transactions${q.size ? `?${q}` : ''}`, { token });
   }
   createTransaction(token: string, body: NewTransaction) {
-    return this.#call<{ transaction: FinanceTransaction }>('POST', '/api/v1/finances/transactions', { token, body });
+    // An expense that must wait for approval is not recorded yet: `request` instead of `transaction`.
+    return this.#call<{ transaction: FinanceTransaction | null; request?: RoleRequest }>('POST', '/api/v1/finances/transactions', { token, body });
   }
   updateTransaction(token: string, id: string, body: Partial<NewTransaction>) {
     return this.#call<{ transaction: FinanceTransaction }>('PATCH', `/api/v1/finances/transactions/${encodeURIComponent(id)}`, { token, body });
@@ -1469,7 +1497,8 @@ export class InstanceClient {
     return this.#call<{ removed: true }>('DELETE', `/api/v1/circles/${encodeURIComponent(circleId)}/tasks/${encodeURIComponent(taskId)}`, { token });
   }
   moveTaskOnBoard(token: string, circleId: string, boardId: string, taskId: string, columnId: string, position: number) {
-    return this.#call<{ task: Task }>('PUT', `/api/v1/circles/${encodeURIComponent(circleId)}/workboards/${encodeURIComponent(boardId)}/tasks/${encodeURIComponent(taskId)}/move`, { token, body: { columnId, position } });
+    // A task that needs approval to be finished stays where it is, and `request` says so.
+    return this.#call<{ task: Task; request?: RoleRequest }>('PUT', `/api/v1/circles/${encodeURIComponent(circleId)}/workboards/${encodeURIComponent(boardId)}/tasks/${encodeURIComponent(taskId)}/move`, { token, body: { columnId, position } });
   }
 
   // ── documents (a Space's, or without `circleId` your own that an earlier app kept here: read or remove only) ──────────────────────────

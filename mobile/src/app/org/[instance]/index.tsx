@@ -11,6 +11,7 @@ import { IS_WEB, browserClient, orgParam } from '../../../session';
 import { getDevice } from '../../../device';
 import { currentOrg } from '../../../shell-client';
 import { useLoad } from '../../../use-load';
+import { requestWords } from '../../../role-words';
 import { MemberCard } from '../../../member-card';
 import { Body, Button, Card, ErrorText, Row, Screen, SectionTitle, useTheme } from '../../../ui';
 import { AgreementsIcon, DecisionsIcon, ConnectionsIcon, LinkIcon, MeetingsIcon, PencilIcon, ProfileIcon, RolesIcon } from '../../../icons';
@@ -26,6 +27,8 @@ export default function OrgHome() {
   const base = session ? `/org/${orgParam(session.instance)}` : '';
   const card = useLoad((s, tok) => (me ? s.api.member(tok, me.did) : Promise.resolve(null)), [me?.did]);
   const myRoles = useLoad((s, tok) => s.api.myRoles(tok), []);
+  // An organization on an older version has no such requests.
+  const roleRequests = useLoad((s, tok) => s.api.roleRequests(tok).catch(() => ({ requests: [] })), []);
   const toSign = useLoad((s, tok) => s.api.signatureRequests(tok), []);
   const agreementsToSign = useLoad((s, tok) => s.api.agreementsToSign(tok), []);
   const toAnswer = useLoad(async (s, tok) => {
@@ -64,7 +67,7 @@ export default function OrgHome() {
     }
   };
 
-  const nothing = !toAnswer.data?.length && !toSign.data?.requests.length && !agreementsToSign.data?.agreements.length && !applications.data?.requests.length;
+  const nothing = !toAnswer.data?.length && !toSign.data?.requests.length && !agreementsToSign.data?.agreements.length && !applications.data?.requests.length && !roleRequests.data?.requests.length;
   return (
     <Screen title={me?.org.name ?? 'Organization'} onBack={() => router.replace('/spaces')}>
       <ErrorText error={error} />
@@ -80,6 +83,10 @@ export default function OrgHome() {
       {nothing && toAnswer.data && toSign.data && agreementsToSign.data ? <Body muted>Nothing right now.</Body> : null}
       {toAnswer.data?.map((x) => (
         <Row key={x.key} icon={<DecisionsIcon color={t.accent} size={20} />} title={x.title} subtitle={[x.kind, x.where].filter(Boolean).join(' · ')} onPress={() => router.push(`${base}/${x.to}` as never)} />
+      ))}
+      {roleRequests.data?.requests.map((r) => (
+        <Row key={r.id} icon={<RolesIcon color={t.accent} size={20} />} title={requestWords(r)}
+          subtitle={r.canDecide ? `${r.requestedBy.displayName} asks for approval as ${r.roleName}` : `Waiting for approval · ${r.roleName}`} onPress={() => router.push(`${base}/role/${r.roleId}` as never)} />
       ))}
       {IS_WEB && toSign.data?.requests.length ? <Body muted>Sign these in the CoActOS app on your phone.</Body> : null}
       {toSign.data?.requests.map((r) => (

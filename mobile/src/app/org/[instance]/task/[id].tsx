@@ -11,17 +11,18 @@ import { Actions, Body, Button, Card, Checkbox, ErrorText, Field, Row, Screen, S
 export default function TaskScreen() {
   const t = useTheme();
   const router = useRouter();
-  const { id, circleId: scopeParam, boardId, columnId, decisionId } = useLocalSearchParams<{ id: string; circleId?: string; boardId?: string; columnId?: string; decisionId?: string }>();
+  const { id, circleId: scopeParam, boardId, columnId, decisionId, roleId: roleParam } = useLocalSearchParams<{ roleId?: string; id: string; circleId?: string; boardId?: string; columnId?: string; decisionId?: string }>();
   const circleId = scopeParam || ORG_SCOPE;
   const isNew = id === 'new';
 
   const { data, error, act, session } = useLoad(async (s, tok) => {
-    const [members, me, existing] = await Promise.all([
+    const [members, me, existing, roles] = await Promise.all([
       circleId === ORG_SCOPE ? s.api.members(tok).then((m) => m.members) : s.api.circle(tok, circleId).then((c) => c.members),
       s.api.me(tok),
       isNew ? null : s.api.task(tok, circleId, id).then((r) => r.task),
+      s.api.roles(tok, { circleId }).then((r) => r.roles),
     ]);
-    return { members, meDid: me.did, existing };
+    return { members, meDid: me.did, existing, roles };
   }, [id, circleId]);
   const base = session ? `/org/${orgParam(session.instance)}` : '';
 
@@ -34,6 +35,7 @@ export default function TaskScreen() {
   const [dueDate, setDueDate] = useState('');
   const [tags, setTags] = useState('');
   const [assignees, setAssignees] = useState<string[]>([]);
+  const [roleId, setRoleId] = useState<string | null>(roleParam ?? null);
   const [more, setMore] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
@@ -42,7 +44,7 @@ export default function TaskScreen() {
     if (!e) return;
     setName(e.name); setDescription(e.description); setGoals(e.goals); setDefinitionOfDone(e.definitionOfDone);
     setPriority(e.priority); setEstimatedHours(e.estimatedHours?.toString() ?? '');
-    setDueDate(e.dueDate?.slice(0, 10) ?? ''); setTags(e.tags.join(', ')); setAssignees(e.assignees.map((a) => a.did));
+    setDueDate(e.dueDate?.slice(0, 10) ?? ''); setTags(e.tags.join(', ')); setAssignees(e.assignees.map((a) => a.did)); setRoleId(e.roleId ?? null);
     setMore(Boolean(e.goals || e.definitionOfDone || e.estimatedHours || e.tags.length));
   }, [data?.existing]);
 
@@ -51,7 +53,7 @@ export default function TaskScreen() {
   const save = () => {
     const body: TaskInput = {
       name: name.trim(), description: description.trim(), goals: goals.trim(), definitionOfDone: definitionOfDone.trim(),
-      priority, assignees, estimatedHours: estimatedHours.trim() ? Number(estimatedHours) : null, dueDate: dueDate.trim() || null,
+      priority, assignees, roleId, estimatedHours: estimatedHours.trim() ? Number(estimatedHours) : null, dueDate: dueDate.trim() || null,
       tags: tags.split(',').map((s) => s.trim()).filter(Boolean),
       ...(isNew && boardId ? { workboardId: boardId, columnId } : {}),
       ...(isNew && decisionId ? { decisionId } : {}),
@@ -86,6 +88,17 @@ export default function TaskScreen() {
           ))}
         </Card>
       ) : <Body muted>No members to assign.</Body>}
+      {data?.roles.length ? (
+        <>
+          <SectionTitle>Or a role</SectionTitle>
+          <Body muted>Whoever holds the role does the task, now and later.</Body>
+          <Card>
+            {data.roles.map((r) => (
+              <Checkbox key={r.id} label={`${r.name}${r.holders.length ? ` (${r.holders.map((h) => h.displayName).join(', ')})` : ' (nobody yet)'}`} checked={roleId === r.id} onChange={(on) => setRoleId(on ? r.id : null)} />
+            ))}
+          </Card>
+        </>
+      ) : null}
       {more ? (
         <>
           <SectionTitle>More detail</SectionTitle>

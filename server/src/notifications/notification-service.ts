@@ -18,6 +18,7 @@ import type { NotificationContentBox } from './content-box.js';
 
 export type NotificationKind =
   | 'role.offered' | 'role.accepted' | 'role.declined' | 'role.interest'
+  | 'role.request' | 'role.request_answered' | 'role.changed'
   | 'agreement.to_sign' | 'agreement.in_force'
   | 'decision.started' | 'decision.step' | 'decision.to_attest' | 'decision.completed'
   | 'vote.opened' | 'vote.closed'

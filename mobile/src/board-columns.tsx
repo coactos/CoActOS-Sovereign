@@ -29,6 +29,7 @@ export function BoardColumns({ board, openTask, move, addTo }: {
           <Text style={{ color: t.fg, fontSize: 16, lineHeight: 22, fontWeight: '600' }}>{task.name}</Text>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', marginTop: 5 }}>
             {task.priority === 'medium' ? null : <Badge label={`${task.priority[0].toUpperCase()}${task.priority.slice(1)}`} tone={PRIORITY_TONE[task.priority]} />}
+            {task.roleName ? <Badge label={task.roleName} tone="accent" /> : null}
             {task.dueDate ? <Text style={{ color: t.muted, fontSize: 14 }}>Due {day(task.dueDate)}</Text> : null}
           </View>
         </Pressable>

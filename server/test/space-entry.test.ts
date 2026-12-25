@@ -225,7 +225,7 @@ test('removing, demoting and roles are the Space’s: an organization admin gets
   await api().addCircleMember(g, id, ada.did);
   for (const [what, act] of acts) await no(`as a member: ${what}`, act());
   const can = (await api().role(a, role)).can;
-  assert.deepEqual(can, { define: false, assign: false });
+  assert.deepEqual(can, { define: false, assign: false, spend: false });
   assert.equal((await api().governance(a, id)).rules.find((r) => r.action === 'role.assign')!.summary, 'Space admins');
   assert.deepEqual(await names(id), ['Ada', 'Alan', 'Grace*']);
   await api().removeCircleMember(a, id, ada.did); // leaving is always one's own
