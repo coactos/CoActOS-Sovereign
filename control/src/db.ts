@@ -21,6 +21,8 @@ export interface TenantRow {
   created_at: number;
   last_usage: string | null;
   last_usage_at: number | null;
+  /** Part of the claim link, so that knowing the address is not enough. */
+  claim_key: string;
 }
 
 export interface SignupRow {
@@ -82,13 +84,38 @@ export function openDb(path: string): ControlDb {
       requested_at      INTEGER NOT NULL DEFAULT (unixepoch()),
       decided_at        INTEGER
     )`);
+  raw.exec(`
+    CREATE TABLE IF NOT EXISTS passkeys (
+      id         TEXT PRIMARY KEY,
+      name       TEXT NOT NULL,
+      public_key BLOB NOT NULL,
+      created_at INTEGER NOT NULL DEFAULT (unixepoch()),
+      used_at    INTEGER
+    );
+    CREATE TABLE IF NOT EXISTS sessions (
+      hash       TEXT PRIMARY KEY,
+      passkey_id TEXT,
+      expires_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+    -- An organization that may have hosted agents, by the address of its server.
+    CREATE TABLE IF NOT EXISTS agent_orgs (
+      address          TEXT PRIMARY KEY,
+      slots            INTEGER NOT NULL,
+      most_run_cents   INTEGER NOT NULL,
+      most_month_cents INTEGER NOT NULL,
+      token            TEXT NOT NULL,
+      placed           INTEGER NOT NULL DEFAULT 0
+    )`);
   // Backward-compatible additive columns (no-ops on a fresh DB).
   addColumnIfMissing(raw, 'tenants', 'version', "version TEXT NOT NULL DEFAULT '1.0.0'");
   addColumnIfMissing(raw, 'tenants', 'pinned', 'pinned INTEGER NOT NULL DEFAULT 0');
   addColumnIfMissing(raw, 'tenants', 'upgraded_at', 'upgraded_at INTEGER');
+  addColumnIfMissing(raw, 'tenants', 'claim_key', 'claim_key TEXT');
+  raw.exec("UPDATE tenants SET claim_key = lower(hex(randomblob(16))) WHERE claim_key IS NULL");
   return { raw, close: () => raw.close() };
 }
 
-export const TENANT_COLUMNS = 'domain, project, port, org_name, owner_email, email_verified, status, vtn_did, claimed_at, version, pinned, upgraded_at, created_at, last_usage, last_usage_at';
+export const TENANT_COLUMNS = 'domain, project, port, org_name, owner_email, email_verified, status, vtn_did, claimed_at, version, pinned, upgraded_at, created_at, last_usage, last_usage_at, claim_key';
 
 export const SIGNUP_COLUMNS = 'id, org_name, slug, email, verify_token_hash, email_verified, status, tenant_domain, requested_at, decided_at';

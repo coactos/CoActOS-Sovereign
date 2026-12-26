@@ -306,7 +306,7 @@ test('its program tells what AI it used: the sponsor sees it and hears once that
   await other.client.useLink((await api().createInvite(await tok(ada), { maxUses: 1 })).joinUrl, 'Olu');
   assert.equal(await seen(other), null);
   for (const spentCents of [1000, 1001]) await bot.agent.reportUse(inst.url, { ...use, spentCents, state: 'resting' });
-  assert.equal((await told(grace, /used its AI allowance/)).length, 1);
+  assert.equal((await told(grace, /no AI allowance left/)).length, 1);
   await assert.rejects(bot.agent.reportUse(inst.url, { ...use, spentCents: -1 }), /whole number/);
   await assert.rejects(bot.agent.reportUse(inst.url, { ...use, month: 'soon' }), /month/);
 });

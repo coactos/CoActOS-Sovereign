@@ -181,6 +181,34 @@ test('a run counts for all it may spend until its cost is known', async () => {
   assert.equal(service.spent(scribe().id).cents, before + 3);
 });
 
+test('all agents together stop at the ceiling, also when another one began a moment before', async () => {
+  const wake = async () => { store.set(scribe().id, { wake: 1 }); await pass(3); };
+  ai.script = async () => ({ cents: 5 });
+  notes.set('ceiling', String(service.spentAll() + 30));
+  await wake();
+  assert.equal([...ai.sessions.values()].at(-1).asked.budget.max_list_cost.amount, '30');
+  assert.equal(last().cost_cents, 5);
+
+  // While it signs in, another agent takes most of what is left.
+  const runner = new ClaudeRunner(notes, new Anthropic({ apiKey: 'test', baseURL: ai.url, maxRetries: 0 }));
+  const signIn = runner.signIn.bind(runner);
+  runner.signIn = async (...a) => {
+    db.prepare("INSERT INTO runs (id, agent_id, agent_name, state, why, started_at, ended_at, limit_cents, cost_cents, seen, signed_in_at) VALUES ('other', 'other', 'Other', 'done', '', ?, ?, 50, 23, '[]', 0)").run(clock, clock);
+    return signIn(...a);
+  };
+  const n = started();
+  const mine = service;
+  service = new Service(db, store, runner, { now: () => clock, log: (l) => log.push(l) });
+  store.set(scribe().id, { wake: 1 });
+  await service.tick();
+  assert.equal(started(), n);
+  service = mine;
+  db.prepare("DELETE FROM runs WHERE id = 'other'").run();
+  notes.set('ceiling', '');
+  await wake();
+  assert.equal(started(), n + 1);
+});
+
 test('an answer that got lost does not start the work twice', async () => {
   const n = started();
   ai.next = 'lose';

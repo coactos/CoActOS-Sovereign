@@ -10,6 +10,7 @@ import { ClaudeRunner } from './claude-runner.js';
 import { googleMasterKey } from './google-kms.js';
 import { openDb, type AgentRow, type RunRow } from './db.js';
 import { fileMasterKey, newKey, type MasterKey } from './keys.js';
+import { Control } from './control.js';
 import { Hosting } from './hosting.js';
 import { nextTime, readSchedule } from './schedule.js';
 import { Service } from './service.js';
@@ -25,6 +26,9 @@ const USAGE = `usage:
   remove <name>                                     delete its keys here for good
   serve <organization's address> [options]          let its members get agents here in the app; prints the token its server needs
   served                                            the organizations that may, and what they use
+  link <control plane's address> <code>             take the limits of organizations from there, and show there what they use
+  unlink                                            stop doing so; the limits stay as they are
+  ceiling <dollars>|none                            the most all agents here together may spend in a month
   unserve <organization's address>                  no new agents or changes from its app; the agents it has go on
   run                                               keep the agents working until stopped
   health                                            say whether \`run\` is alive
@@ -109,7 +113,7 @@ async function main(): Promise<void> {
     allowPositionals: true,
     options: { about: text, instructions: text, model: text, 'claude-agent': text, 'run-limit': text, 'month-limit': text, schedule: text, zone: text, web: text, agents: text, 'most-run': text, 'most-month': text, 'new-token': { type: 'boolean' } },
   });
-  const needs = { add: 2, adopt: 2, list: 0, runs: 1, set: 1, wake: 1, hold: 1, release: 1, remove: 1, serve: 1, served: 0, unserve: 1, run: 0, health: 0, check: 0 }[command ?? ''];
+  const needs = { add: 2, adopt: 2, list: 0, runs: 1, set: 1, wake: 1, hold: 1, release: 1, remove: 1, serve: 1, served: 0, unserve: 1, link: 2, unlink: 0, ceiling: 1, run: 0, health: 0, check: 0 }[command ?? ''];
   if (needs === undefined || rest.length !== needs) {
     console.error(USAGE);
     process.exitCode = 2;
@@ -125,6 +129,8 @@ async function main(): Promise<void> {
   const service = () => new Service(db, store, new ClaudeRunner(note), { atOnce: Number(process.env.AGENTS_AT_ONCE) || 5 });
 
   const hosting = new Hosting(db, store, (a) => new ClaudeRunner(note).forget(JSON.parse(a.access!)));
+
+  const control = () => new Control(db, store, hosting, new Service(db, store, null as never), note);
 
   switch (command) {
     case 'add': {
@@ -203,12 +209,30 @@ async function main(): Promise<void> {
       const s = new Service(db, store, null as never);
       console.log(hosting.all().map((h) => {
         const agents = store.all().filter((a) => a.instance === h.instance);
-        return `${h.instance}\n  ${agents.length} of ${h.slots} agents, ${dollars(s.spentBy(h.instance, month))} of ${dollars(h.slots * h.most_month_cents)} this month${h.note ? `\n  note: ${h.note}` : ''}`;
+        return `${h.instance}\n  ${agents.length} of ${h.slots} agents, ${dollars(s.spentBy(h.instance, month))} of ${dollars(h.slots * h.most_month_cents)} this month${h.note ? `\n  note: ${h.note}` : ''}${h.managed ? '\n  set at the control plane' : ''}`;
       }).join('\n\n') || 'No organization can get agents here in its app yet. See `serve`.');
+      const most = s.ceiling();
+      const link = control().linked();
+      console.log(`\nAll agents together: ${dollars(s.spentAll(month))}${most === null ? ' this month, with no ceiling. See `ceiling`.' : ` of ${dollars(most)} this month`}`);
+      if (link) console.log(`Control plane: ${link.url}${link.note ? `\n  note: ${link.note}` : ''}`);
+      break;
+    }
+    case 'link': {
+      const url = await control().link(rest[0], rest[1]);
+      const s = new Service(db, store, null as never);
+      if (s.ceiling() === null) note.set('ceiling', '5000');
+      console.log(`Connected to ${url}. Organizations can be given agents there from now on.\nAll agents here together may spend at most ${dollars(s.ceiling()!)} in a month, whatever is set there. Change that with \`ceiling\`.`);
+      break;
+    }
+    case 'unlink': control().unlink(); console.log('Not connected any more. The limits stay as they are, and `serve` changes them here.'); break;
+    case 'ceiling': {
+      note.set('ceiling', rest[0] === 'none' ? '' : String(cents(rest[0], 'ceiling')));
+      console.log(rest[0] === 'none' ? 'There is no ceiling any more. Each agent and organization still has its own limit.' : `All agents here together may spend at most ${dollars(cents(rest[0], 'ceiling'))} in a month.`);
       break;
     }
     case 'unserve': {
       const instance = new URL(rest[0].includes('://') ? rest[0] : `https://${rest[0]}`).origin;
+      if (hosting.all().some((h) => h.instance === instance && h.managed)) throw new Error('Its limits come from the control plane. Change them there.');
       if (!db.prepare('DELETE FROM hosts WHERE instance = ?').run(instance).changes) throw new Error(`${instance} is not on the list.`);
       console.log(`${instance} can get no new agents here. Those it has go on; use \`hold\` or \`remove\` for each.`);
       break;
@@ -217,6 +241,7 @@ async function main(): Promise<void> {
       const [first] = store.all();
       if (first) await master.open(Buffer.from(first.sealed_key), first.id); // better to stop here than to fail for every agent
       const s = service();
+      const c = control();
       if (!s.claim()) throw new Error('The service is already running with this data. If it was just killed, try again in three minutes.');
       let stop: (() => void) | null = null;
       let stopping = false;
@@ -224,6 +249,7 @@ async function main(): Promise<void> {
       console.log(`Looking after ${store.all().length} agent${store.all().length === 1 ? '' : 's'}. Stop with Control-C; a run that has begun goes on, and is picked up again at the next start.`);
       while (!stopping) {
         if (!s.claim()) throw new Error('Another copy of the service took over.');
+        await c.tick();
         await hosting.tick();
         await s.tick();
         if (!stopping) await new Promise<void>((r) => { const t = setTimeout(r, EVERY_MS); stop = () => { clearTimeout(t); r(); }; });

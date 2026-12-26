@@ -14,9 +14,33 @@ plane only records the resulting `vtn_did`.
   (`docker compose up`), `makeUpgrader` (`pull && up`), `makeEdgeSyncer` (regenerate the
   edge Caddyfile + reload). `index.ts` wires real host I/O when `CONTROL_INSTANCES_DIR` is set.
 - `src/app.ts` — REST API + HTML pages.
-- `src/render.ts` — landing, wizard, verified + dashboard HTML.
+- `src/auth.ts` — signing in: passkeys, sessions, the admin token.
+- `src/agents.ts` — which organizations may have hosted agents, and the connection to the agent server.
+- `src/render.ts` — sign-in, dashboard, wizard, verified and claim pages.
 
-## Auth (two static bearer tokens)
+## Signing in
+
+Open the control plane's address. Strangers see a sign-in page and nothing else. The first time,
+sign in with `CONTROL_ADMIN_TOKEN` and press **Add a passkey**. From then on Touch ID, a phone or a
+security key is enough. If every passkey is lost, the token still works. A browser gets a session of
+30 days, never the token itself. Passkeys belong to the host name in `CONTROL_PUBLIC_URL`, so they
+have to be added again if that changes.
+
+`/launch` and `/claim` are the only pages for others. Nothing here links to them: `/launch` is
+reached from the landing page, and a claim link has a key in it and is sent by email.
+
+## Agents
+
+**Connect the agent server** on the dashboard gives one command to run on that server (see
+`agent-service/README.md`). It then asks here every 20 seconds or so what each organization may have,
+and says what its agents cost. Nothing connects to it, and its own ceiling can't be raised here.
+
+**Switch on AI agents** for an organization hosted here puts `COACTOS_AGENTS_TOKEN` in its `.env` and
+restarts it. For one that is not, you get the line to put there. Setting the number to 0 stops its
+agents, and so does suspending the organization. Lines added to an organization's `.env` by hand are
+kept when it is upgraded.
+
+## Tokens
 
 - **`CONTROL_ADMIN_TOKEN`** — the operator, for everything (provision, lifecycle,
   upgrades, the signup queue, `/admin`, edge sync).
@@ -45,8 +69,14 @@ instance/VTA.
 | GET | `/api/v1/signups/verify?token=…` | public | Confirm email. |
 | GET | `/api/v1/signups` | admin | Pending requests. |
 | POST | `/api/v1/signups/:id/approve` · `/reject` | admin | Approve (provisions + returns claim link) / reject. |
-| GET | `/` | public | Landing page. |
-| GET | `/launch` | public | Signup wizard. |
+| GET | `/` | public | Sign in. |
+| GET | `/launch` | public | Signup wizard, reached from the landing page. |
+| GET | `/claim?domain=…&key=…` | public | Claim link for the founding admin. |
+| GET | `/api/v1/agents` | admin | Agents, limits and costs. |
+| PUT | `/api/v1/agent-orgs` | admin | What an organization may have: `{address, slots, mostRunCents, mostMonthCents}`. |
+| POST | `/api/v1/agent-orgs/token` | admin | A new token for its server. |
+| POST | `/api/v1/agent-host/code` | admin | A code to connect the agent server. |
+| POST | `/api/v1/agent-host/link` · `/sync` | code · agent server | Used by the agent server. |
 | GET | `/admin` | admin | Dashboard. |
 | GET | `/healthz` | public | Health + version. |
 
@@ -59,7 +89,8 @@ instance/VTA.
 | `CONTROL_PUSH_TOKEN` | Instance push token (optional; falls back to admin). |
 | `CONTROL_CURRENT_VERSION` | Version new tenants get; default upgrade target. |
 | `RESEND_API_KEY` · `CONTROL_MAIL_FROM` · `CONTROL_NOTIFY_EMAIL` | Email: provider key, sender, and where operator notices go. |
-| `CONTROL_PUBLIC_URL` | Public base URL for verification links. |
+| `CONTROL_PUBLIC_URL` | Its own public address, for links and passkeys. |
+| `CONTROL_LANDING_URL` | Landing page the sign-in page links to (optional). |
 | `CONTROL_INSTANCES_DIR` | Set to enable real provisioning/upgrading (`instances/<tenant>/.env`). |
 | `CONTROL_COMPOSE_FILE` | Path to `deploy/docker-compose.yml`. |
 | `CONTROL_WORK_DIR` | Working dir for `docker compose`. |
@@ -96,7 +127,7 @@ CONTROL_WORK_DIR=/opt/coactos/deploy \
 CONTROL_EDGE_CADDYFILE=/opt/coactos/deploy/edge/Caddyfile \
 CONTROL_EDGE_COMPOSE=/opt/coactos/deploy/edge/docker-compose.yml \
 CONTROL_CURRENT_VERSION=1.0.0 \
-CONTROL_PUBLIC_URL=https://sovereign.coactos.com \
+CONTROL_PUBLIC_URL=https://control.coactos.com \
 CONTROL_ADMIN_TOKEN=… CONTROL_PUSH_TOKEN=… \
 npm start -w @coactos/control
 ```

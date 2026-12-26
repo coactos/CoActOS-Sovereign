@@ -1,10 +1,11 @@
 /** Standalone control-plane entry point. */
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { openDb } from './db.js';
 import { buildApp } from './app.js';
+import { agentsTokenFor } from './agents.js';
 import { makeDestroyer, makeEdgeSyncer, makeProvisioner, makeUpgrader, type ProvisionerIO } from './provision.js';
 import { makeCloudflareDns } from './dns.js';
 
@@ -14,6 +15,14 @@ const realIo: ProvisionerIO = {
   async writeFile(path, content) {
     await mkdir(dirname(path), { recursive: true });
     await writeFile(path, content);
+  },
+  async readFile(path) {
+    try {
+      return await readFile(path, 'utf8');
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null;
+      throw e;
+    }
   },
   async run(cmd, cwd) {
     const { stdout } = await execP('sh', ['-c', cmd], { cwd });
@@ -82,6 +91,8 @@ const host = process.env.HOST ?? '127.0.0.1';
 const port = Number(process.env.PORT ?? 8789);
 const dbPath = process.env.CONTROL_DB ?? '/data/control.db';
 
+const db = openDb(dbPath);
+
 // Real provisioning is active only when the operator points it at a host layout.
 const provisioner = process.env.CONTROL_INSTANCES_DIR
   ? makeProvisioner(realIo, {
@@ -113,6 +124,7 @@ const upgrader = process.env.CONTROL_INSTANCES_DIR
       directoryUrl: process.env.CONTROL_DIRECTORY_URL,
       controlUrl: process.env.CONTROL_PUBLIC_URL,
       controlToken: process.env.CONTROL_PUSH_TOKEN,
+      agentsTokenFor: (domain) => agentsTokenFor(db, domain),
     })
   : undefined;
 
@@ -124,8 +136,9 @@ const destroyer = process.env.CONTROL_INSTANCES_DIR
     })
   : undefined;
 
-const db = openDb(dbPath);
-const app = buildApp(db, { provisioner, edgeSync, setupOpener: openSetup, mailer, notifyEmail, upgrader, destroyer, dns, currentVersion: process.env.CONTROL_CURRENT_VERSION, publicUrl: process.env.CONTROL_PUBLIC_URL, pushToken: process.env.CONTROL_PUSH_TOKEN, adminToken: process.env.CONTROL_ADMIN_TOKEN ?? undefined });
+// Without a token everything here is open to anyone, which is only for trying it out on one's own computer.
+if (process.env.CONTROL_PUBLIC_URL?.startsWith('https:') && !process.env.CONTROL_ADMIN_TOKEN) throw new Error('CONTROL_ADMIN_TOKEN is not set.');
+const app = buildApp(db, { provisioner, edgeSync, setupOpener: openSetup, mailer, notifyEmail, upgrader, destroyer, dns, currentVersion: process.env.CONTROL_CURRENT_VERSION, publicUrl: process.env.CONTROL_PUBLIC_URL, pushToken: process.env.CONTROL_PUSH_TOKEN, adminToken: process.env.CONTROL_ADMIN_TOKEN ?? undefined, landingUrl: process.env.CONTROL_LANDING_URL?.trim() || undefined });
 
 const shutdown = (signal: string) => {
   console.log(`[control] ${signal}: shutting down`);

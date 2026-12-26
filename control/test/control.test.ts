@@ -66,9 +66,12 @@ test('provisioning returns a claim URL and /claim opens a fresh session', async 
   const auth = { authorization: 'Bearer secret-token' };
   const created = (await app.inject({ method: 'POST', url: '/api/v1/tenants', headers: auth, payload: { orgName: 'Echo', email: 'e@e.dev' } })).json() as { domain: string; claimUrl: string; status: string };
   assert.equal(created.status, 'pending_claim');
-  assert.equal(created.claimUrl, 'https://control.coactos.com/claim?domain=echo.coactos.com');
+  assert.match(created.claimUrl, /^https:\/\/control\.coactos\.com\/claim\?domain=echo\.coactos\.com&key=[0-9a-f]{32}$/);
+  const key = new URL(created.claimUrl).searchParams.get('key');
+  assert.equal((await app.inject({ method: 'POST', url: '/api/v1/claim', payload: { domain: 'echo.coactos.com' } })).statusCode, 404);
+  assert.deepEqual(opened, []);
 
-  const claim = (await app.inject({ method: 'POST', url: '/api/v1/claim', payload: { domain: 'echo.coactos.com' } })).json() as { enrollUrl: string; qrSvg: string };
+  const claim = (await app.inject({ method: 'POST', url: '/api/v1/claim', payload: { domain: 'echo.coactos.com', key } })).json() as { enrollUrl: string; qrSvg: string };
   assert.equal(claim.enrollUrl, 'coactos://setup?instance=echo.coactos.com&token=tok');
   assert.equal(claim.qrSvg, '<svg></svg>');
   assert.deepEqual(opened, ['coactos-echo:Echo:3001']);
@@ -135,7 +138,7 @@ test('an admin can sign in and use the dashboard via a cookie', async () => {
   const login = await app.inject({ method: 'POST', url: '/admin/login', payload: { token: 'secret-token' } });
   assert.equal(login.statusCode, 200);
   const cookie = login.headers['set-cookie'] as string;
-  assert.ok(cookie && cookie.includes('control_auth='));
+  assert.ok(cookie && cookie.includes('control_session='));
   const admin = await app.inject({ method: 'GET', url: '/admin', headers: { cookie } });
   assert.equal(admin.statusCode, 200);
   assert.match(admin.body as string, /CoActOS hosting/);
@@ -155,7 +158,7 @@ test('tenant lifecycle over HTTP', async () => {
   const created = (await app.inject({ method: 'POST', url: '/api/v1/tenants', headers: auth, payload: { orgName: 'Acme Co-op', email: 'owner@acme.dev' } })).json() as { domain: string; status: string; claimUrl: string; port: number; vtn_did: string | null; version: string; pinned: number };
   assert.equal(created.status, 'pending_claim');
   assert.equal(created.domain, 'acme-co-op.coactos.com');
-  assert.match(created.claimUrl, /\/claim\?domain=acme-co-op\.coactos\.com$/);
+  assert.match(created.claimUrl, /\/claim\?domain=acme-co-op\.coactos\.com&key=/);
   assert.equal(created.version, '1.0.0');
   assert.equal(created.pinned, 0);
   assert.deepEqual(provisioned, ['acme-co-op.coactos.com']);
@@ -282,7 +285,7 @@ test('signup request → verify → approve provisions a tenant', async () => {
   const approved = (await app.inject({ method: 'POST', url: `/api/v1/signups/${s.id}/approve`, headers: adminAuth })).json() as { approved: boolean; domain: string; claimUrl: string };
   assert.equal(approved.approved, true);
   assert.equal(approved.domain, 'delta.coactos.com');
-  assert.equal(approved.claimUrl, 'https://control.coactos.com/claim?domain=delta.coactos.com');
+  assert.match(approved.claimUrl, /^https:\/\/control\.coactos\.com\/claim\?domain=delta\.coactos\.com&key=/);
 
   // Claiming tells the operator once, however often the instance reports it.
   for (let i = 0; i < 2; i++) {

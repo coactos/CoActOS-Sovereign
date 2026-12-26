@@ -8,7 +8,7 @@ export class CtlError extends Error {
   }
 }
 
-export type TenantView = Omit<TenantRow, 'last_usage' | 'last_usage_at'> & {
+export type TenantView = Omit<TenantRow, 'last_usage' | 'last_usage_at' | 'claim_key'> & {
   usage: Record<string, unknown> | null;
   usage_at: number | null;
 };
@@ -74,4 +74,6 @@ export interface ControlOpts {
   /** Public base URL for building verification links (e.g. https://sovereign.coactos.com). */
   publicUrl?: string;
   adminToken?: string;
+  /** The page that says what CoActOS is, for people who end up here by mistake. */
+  landingUrl?: string;
 }

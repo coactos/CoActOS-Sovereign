@@ -112,3 +112,14 @@ test('edge blocks can use a shared wildcard cert', () => {
   assert.match(block, /tls \/etc\/caddy\/certs\/\*\.coactos\.com\.pem/);
   assert.match(block, /reverse_proxy 127\.0\.0\.1:3001/);
 });
+
+test('an upgrade keeps what was added to the .env by hand, and puts the agents token in', async () => {
+  const files = new Map([['/i/acme.coactos.com/.env', '# note\nCOACTOS_VERSION=1.0.0\nCOACTOS_AI_KEY=abc=1\nCOACTOS_AGENTS_TOKEN=old\n']]);
+  const up = makeUpgrader({ writeFile: async (p, c) => { files.set(p, c); }, readFile: async (p) => files.get(p) ?? null, run: async () => '' },
+    { instancesDir: '/i', composeFile: '/c', workDir: '/w', agentsTokenFor: (d) => (d === 'acme.coactos.com' ? 'new' : undefined) });
+  await up({ domain: 'acme.coactos.com', project: 'coactos-acme', port: 3001 } as never, '1.0.7');
+  const env = files.get('/i/acme.coactos.com/.env')!;
+  assert.match(env, /^COACTOS_VERSION=1\.0\.7$/m);
+  assert.match(env, /^COACTOS_AI_KEY=abc=1$/m);
+  assert.deepEqual(env.match(/COACTOS_AGENTS_TOKEN=.*/g), ['COACTOS_AGENTS_TOKEN=new']);
+});

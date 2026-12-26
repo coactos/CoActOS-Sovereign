@@ -49,6 +49,8 @@ export interface HostRow {
   sealed_token: Uint8Array;
   next_at: number;
   note: string;
+  /** 1: its limits come from the control plane. */
+  managed: number;
 }
 
 /** `starting`: it may or may not have begun at the runner. The last four are how a run ended. */
@@ -154,7 +156,7 @@ export function openDb(path: string): DatabaseSync {
 /** What came after the first version of these tables. */
 function addColumns(db: DatabaseSync): void {
   const has = (table: string, column: string) => (db.prepare(`SELECT 1 FROM pragma_table_info('${table}') WHERE name = ?`).get(column)) !== undefined;
-  if (has('runs', 'instance') && has('agents', 'edited')) return;
+  if (has('runs', 'instance') && has('agents', 'edited') && has('hosts', 'managed')) return;
   db.exec('BEGIN IMMEDIATE'); // a command and the service may open it at the same time
   try {
     if (!has('agents', 'edited')) {
@@ -163,6 +165,7 @@ function addColumns(db: DatabaseSync): void {
         DROP INDEX IF EXISTS agents_name`); // two organizations may each have an agent of the same name
     }
     if (!has('runs', 'instance')) db.exec('ALTER TABLE runs ADD COLUMN instance TEXT; UPDATE runs SET instance = (SELECT instance FROM agents WHERE id = runs.agent_id)');
+    if (!has('hosts', 'managed')) db.exec('ALTER TABLE hosts ADD COLUMN managed INTEGER NOT NULL DEFAULT 0');
     db.exec('COMMIT');
   } catch (err) {
     db.exec('ROLLBACK');

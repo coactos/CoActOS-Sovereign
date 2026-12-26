@@ -1,9 +1,11 @@
 /** CoActOS-Sovereign hosting control plane: tenant registry + wizard/dashboard/billing API. Holds no identity. */
 import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { SIGNUP_COLUMNS, TENANT_COLUMNS, type ControlDb, type SignupRow, type TenantRow, type TenantStatus } from './db.js';
 import { domainFor, nextPort, projectFor, slugify, validateSlug } from './alloc.js';
-import { esc, renderClaim, renderDashboard, renderLanding, renderLogin, renderVerified, renderWizard } from './render.js';
+import { addAgents } from './agents.js';
+import { addAuth, limiter, same } from './auth.js';
+import { esc, renderClaim, renderDashboard, renderLogin, renderVerified, renderWizard } from './render.js';
 import { CtlError, toView, type ControlOpts, type Provisioner, type Upgrader } from './types.js';
 
 export function buildApp(db: ControlDb, opts: ControlOpts = {}): FastifyInstance {
@@ -26,25 +28,9 @@ export function buildApp(db: ControlDb, opts: ControlOpts = {}): FastifyInstance
     db.raw.prepare(`SELECT ${TENANT_COLUMNS} FROM tenants WHERE domain = ?`).get(domain) as unknown as TenantRow | undefined;
   const all = () => db.raw.prepare(`SELECT ${TENANT_COLUMNS} FROM tenants ORDER BY created_at`).all() as unknown as TenantRow[];
 
-  const AUTH_COOKIE = 'control_auth';
-  const readCookie = (req: FastifyRequest): string | null => {
-    const header = req.headers.cookie;
-    if (!header) return null;
-    const pair = header.split(';').map((s) => s.trim()).find((s) => s.startsWith(`${AUTH_COOKIE}=`));
-    return pair ? decodeURIComponent(pair.slice(AUTH_COOKIE.length + 1)) : null;
-  };
-  /** True when the request carries the admin token (bearer header or session cookie). */
-  const authed = (req: FastifyRequest): boolean => {
-    if (!secret) return true;
-    const bearer = (req.headers.authorization ?? '').replace(/^Bearer\s+/i, '');
-    const candidate = bearer || readCookie(req) || '';
-    const a = Buffer.from(candidate);
-    const b = Buffer.from(secret);
-    return a.length === b.length && timingSafeEqual(a, b);
-  };
-  const guard = async (req: FastifyRequest): Promise<void> => {
-    if (!authed(req)) throw new CtlError(401, 'Unauthorized');
-  };
+  const auth = addAuth(app, db, secret, publicBaseUrl);
+  const { authed, guard } = auth;
+  const claimUrlOf = (t: TenantRow) => `${publicBaseUrl}/claim?domain=${encodeURIComponent(t.domain)}&key=${t.claim_key}`;
 
   // A scoped token for instance pushes (claimed/usage). Falls back to the admin
   // token when unset, so a tenant never needs full control-plane admin rights.
@@ -52,9 +38,7 @@ export function buildApp(db: ControlDb, opts: ControlOpts = {}): FastifyInstance
   const guardPush = async (req: FastifyRequest): Promise<void> => {
     if (!pushEffective) return;
     const provided = (req.headers.authorization ?? '').replace(/^Bearer\s+/i, '');
-    const a = Buffer.from(provided);
-    const b = Buffer.from(pushEffective);
-    if (a.length !== b.length || !timingSafeEqual(a, b)) throw new CtlError(401, 'Unauthorized');
+    if (!same(provided, pushEffective)) throw new CtlError(401, 'Unauthorized');
   };
 
   const liveTenants = () => all().filter((t) => t.status !== 'suspended');
@@ -66,6 +50,15 @@ export function buildApp(db: ControlDb, opts: ControlOpts = {}): FastifyInstance
     return reply.status(500).send({ error: err instanceof Error ? err.message : 'Internal error' });
   });
 
+  // Nothing here is for search engines, or for showing inside another page.
+  app.addHook('onSend', async (_req, reply) => {
+    reply.headers({
+      'x-robots-tag': 'noindex, nofollow', 'x-content-type-options': 'nosniff', 'referrer-policy': 'same-origin',
+      'content-security-policy': "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+      ...(publicBaseUrl.startsWith('https:') ? { 'strict-transport-security': 'max-age=31536000' } : {}),
+    });
+  });
+
   app.get('/healthz', { logLevel: 'warn' }, async () => ({ ok: true, control: true }));
 
   const provisionTenant = async (orgName: string, email: string, subdomain?: string) => {
@@ -75,8 +68,8 @@ export function buildApp(db: ControlDb, opts: ControlOpts = {}): FastifyInstance
     const domain = domainFor(slug, base);
     if (get(domain)) throw new CtlError(409, 'That subdomain is already taken.');
     const taken = new Set((db.raw.prepare('SELECT port FROM tenants').all() as unknown as Array<{ port: number }>).map((r) => r.port));
-    db.raw.prepare('INSERT INTO tenants (domain, project, port, org_name, owner_email, status, version) VALUES (?, ?, ?, ?, ?, \'provisioning\', ?)')
-      .run(domain, projectFor(slug), nextPort(taken), orgName, email, currentVersion);
+    db.raw.prepare('INSERT INTO tenants (domain, project, port, org_name, owner_email, status, version, claim_key) VALUES (?, ?, ?, ?, ?, \'provisioning\', ?, ?)')
+      .run(domain, projectFor(slug), nextPort(taken), orgName, email, currentVersion, randomBytes(16).toString('hex'));
     await provisioner(get(domain)!);
     // The claim link is stable (no token baked in); a fresh short-lived session is
     // opened on demand when the founding admin visits /claim.
@@ -84,9 +77,9 @@ export function buildApp(db: ControlDb, opts: ControlOpts = {}): FastifyInstance
     if (opts.dns) {
       try { await opts.dns.create(domain); } catch (e) { console.error('[control] dns create failed', e); }
     }
-    const claimUrl = `${publicBaseUrl}/claim?domain=${encodeURIComponent(domain)}`;
+    const claimUrl = claimUrlOf(get(domain)!);
     void mailer(email, 'Claim your CoActOS organization',
-      `<!doctype html><p>Your CoActOS organization is ready at <strong>${domain}</strong>.</p><p><a href="${claimUrl}">Claim your organization</a></p>`)
+      `<!doctype html><p>Your CoActOS organization is ready at <strong>${domain}</strong>.</p><p><a href="${esc(claimUrl)}">Claim your organization</a></p>`)
       .catch((e) => console.error('[control] mailer failed:', e));
     db.raw.prepare("UPDATE tenants SET status = 'pending_claim' WHERE domain = ?").run(domain);
     return { ...toView(get(domain)!), claimUrl };
@@ -147,6 +140,7 @@ export function buildApp(db: ControlDb, opts: ControlOpts = {}): FastifyInstance
     }
     db.raw.prepare('DELETE FROM tenants WHERE domain = ?').run(req.params.domain);
     db.raw.prepare('DELETE FROM signups WHERE tenant_domain = ?').run(req.params.domain);
+    db.raw.prepare('DELETE FROM agent_orgs WHERE address = ?').run(`https://${req.params.domain}`);
     await syncEdgeNow();
     return { domain: req.params.domain, deleted: true };
   });
@@ -189,17 +183,13 @@ export function buildApp(db: ControlDb, opts: ControlOpts = {}): FastifyInstance
   app.post('/api/v1/edge/sync', { preHandler: guard }, async () => { await syncEdgeNow(); return { ok: true }; });
 
   // Public, on-demand claim handoff. Open a fresh session and return a scannable link.
-  const claimHits = new Map<string, number[]>();
+  const allowClaim = limiter(10, 15 * 60_000);
   app.post<{ Body: Record<string, unknown> }>('/api/v1/claim', async (req, reply) => {
-    const now = Date.now();
-    const hits = (claimHits.get(req.ip) ?? []).filter((t) => now - t < 15 * 60_000);
-    if (hits.length >= 10) return reply.status(429).send({ error: 'Too many attempts. Try again shortly.' });
-    hits.push(now);
-    claimHits.set(req.ip, hits);
-
+    if (!allowClaim(req.ip)) return reply.status(429).send({ error: 'Too many attempts. Try again shortly.' });
     const domain = typeof req.body?.domain === 'string' ? req.body.domain.trim() : '';
     const r = get(domain);
-    if (!r) throw new CtlError(404, 'No such tenant.');
+    if (!r || !same(String(req.body?.key ?? ''), r.claim_key)) throw new CtlError(404, 'This link is not complete or not valid any more. Ask for a new one.');
+    if (r.status !== 'pending_claim') throw new CtlError(409, 'This organization has been claimed already. Open its own address to sign in.');
     if (!opts.setupOpener) throw new CtlError(501, 'Claim is not configured on this host.');
     const session = await opts.setupOpener(r.project, r.org_name, r.port);
     return { orgName: r.org_name, ...session };
@@ -216,18 +206,10 @@ export function buildApp(db: ControlDb, opts: ControlOpts = {}): FastifyInstance
     if (!r) throw new CtlError(404, 'No such tenant.');
     if (!opts.setupOpener) throw new CtlError(501, 'Claim is not configured on this host.');
     const session = await opts.setupOpener(r.project, r.org_name, r.port);
-    return { domain: r.domain, claimUrl: `${publicBaseUrl}/claim?domain=${encodeURIComponent(r.domain)}`, ...session };
+    return { domain: r.domain, claimUrl: claimUrlOf(r), ...session };
   });
 
-  const signupHits = new Map<string, number[]>();
-  const allowSignup = (ip: string): boolean => {
-    const now = Date.now();
-    const window = (signupHits.get(ip) ?? []).filter((t) => now - t < 3_600_000);
-    if (window.length >= 5) return false;
-    window.push(now);
-    signupHits.set(ip, window);
-    return true;
-  };
+  const allowSignup = limiter(5, 3_600_000);
   const signupById = (id: string) => db.raw.prepare(`SELECT ${SIGNUP_COLUMNS} FROM signups WHERE id = ?`).get(id) as unknown as SignupRow | undefined;
   const pendingSignups = () => db.raw.prepare(`SELECT ${SIGNUP_COLUMNS} FROM signups WHERE status = 'pending' ORDER BY requested_at`).all() as unknown as SignupRow[];
 
@@ -289,9 +271,11 @@ export function buildApp(db: ControlDb, opts: ControlOpts = {}): FastifyInstance
     return { rejected: true };
   });
 
-  app.get('/', async (_req, reply) => {
-    reply.type('text/html').header('cache-control', 'no-cache');
-    return renderLanding();
+  // Whoever runs this signs in here. Organizations start from the landing page, which leads to /launch.
+  app.get('/', async (req, reply) => {
+    if (secret && authed(req)) return reply.redirect('/admin');
+    reply.type('text/html').header('cache-control', 'no-store');
+    return renderLogin(opts.landingUrl);
   });
 
   app.get('/launch', async (_req, reply) => {
@@ -299,21 +283,16 @@ export function buildApp(db: ControlDb, opts: ControlOpts = {}): FastifyInstance
     return renderWizard();
   });
 
-  app.get('/admin', async (req, reply) => {
-    reply.type('text/html').header('cache-control', 'no-cache');
-    if (!authed(req)) return renderLogin();
-    const signups = pendingSignups().map((s) => ({
-      id: s.id, orgName: s.org_name, slug: s.slug, email: s.email,
-      emailVerified: s.email_verified === 1, requestedAt: s.requested_at,
-    }));
-    return renderDashboard(all().map(toView), publicBaseUrl, signups);
-  });
+  const agents = addAgents(app, db, auth, { publicUrl: publicBaseUrl, restart: upgrader, tenant: get });
 
-  app.post<{ Body: Record<string, unknown> }>('/admin/login', async (req, reply) => {
-    const token = typeof req.body?.token === 'string' ? req.body.token : '';
-    if (!secret || token !== secret) return reply.status(401).send({ error: 'Invalid token' });
-    reply.header('set-cookie', `${AUTH_COOKIE}=${encodeURIComponent(secret)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=2592000`);
-    return { ok: true };
+  app.get('/admin', async (req, reply) => {
+    reply.type('text/html').header('cache-control', 'no-store');
+    if (!authed(req)) return renderLogin(opts.landingUrl);
+    return renderDashboard({
+      tenants: all().map((t) => ({ ...toView(t), claimUrl: t.status === 'pending_claim' ? claimUrlOf(t) : null })),
+      signups: pendingSignups().map((s) => ({ id: s.id, orgName: s.org_name, domain: domainFor(s.slug, base), email: s.email, emailVerified: s.email_verified === 1 })),
+      agents: agents.view(), passkeys: auth.passkeys(),
+    });
   });
 
   return app;

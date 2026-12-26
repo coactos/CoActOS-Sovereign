@@ -277,7 +277,7 @@ export class AgentService {
     await this.#db.query('UPDATE app.agents SET ai_use = $2 WHERE identity_uuid = $1', [a.identityUuid, JSON.stringify(use)]);
     if (use.state !== 'ok' && (before?.state !== use.state || before.month !== use.month)) {
       const [title, text] = use.state === 'resting'
-        ? [`${r.name} has used its AI allowance for this month`, 'It starts no new work until next month, unless its limit is raised.']
+        ? [`${r.name} has no AI allowance left`, 'It starts no new work until it has some again: next month, or when a limit is raised.']
         : [`${r.name} could not work`, 'Its last attempts failed. Whoever runs it can see why.'];
       await this.#tellSponsor(r, title, text, null);
     }

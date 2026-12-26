@@ -102,9 +102,26 @@ export class Service {
    * its places together. Ending an agent and getting another one does not start the count afresh.
    */
   #leftForOrganization(a: AgentRow): number {
+    const all = (this.ceiling() ?? Infinity) - this.spentAll();
     const h = a.order_id && this.#db.prepare('SELECT slots * most_month_cents AS most FROM hosts WHERE instance = ?').get(a.instance) as { most: number } | undefined;
-    if (!h) return Infinity;
-    return h.most - this.spentBy(a.instance!);
+    return h ? Math.min(all, h.most - this.spentBy(a.instance!)) : all;
+  }
+
+  #left(a: AgentRow): number {
+    return Math.min(a.month_cents - this.spent(a.id).cents, this.#leftForOrganization(a));
+  }
+
+  /** The most all agents here together may spend in a month. Null: it was never set. */
+  ceiling(): number | null {
+    const r = this.#db.prepare("SELECT value FROM notes WHERE key = 'ceiling'").get() as { value: string } | undefined;
+    return r?.value ? Number(r.value) : null;
+  }
+
+  spentAll(month = monthOf(this.#now())): number {
+    return (this.#db.prepare(
+      `SELECT coalesce(sum(CASE WHEN ended_at IS NULL THEN limit_cents ELSE cost_cents END), 0) AS cents
+         FROM runs WHERE strftime('%Y-%m', started_at / 1000, 'unixepoch') = ?`,
+    ).get(month) as { cents: number }).cents;
   }
 
   spentBy(instance: string, month = monthOf(this.#now())): number {
@@ -127,7 +144,7 @@ export class Service {
     const client = await this.#store.client(a);
     const me = await client.me(a.instance); // refused, with the reason, while nobody answers for it or it is paused
     for (const r of me.roles) if (r.status === 'offered' && r.ceremonyId) await client.acceptRole(a.instance, r.ceremonyId);
-    const left = Math.min(a.month_cents - this.spent(a.id).cents, this.#leftForOrganization(a));
+    const left = this.#left(a);
     if (left < LEAST_CENTS) return this.#tell(a, 'resting'); // what waits stays new, and is taken up when there is room again
     if (!a.told?.includes('"trouble"')) await this.#tell(a, 'ok'); // trouble is over once it has worked again
 
@@ -135,7 +152,7 @@ export class Service {
     const due = a.next_at !== null && a.next_at <= now;
     const why = [...(a.wake ? ['asked to by hand'] : []), ...(due ? ['its schedule'] : []), ...news.why];
     if (!why.length) return this.#store.set(a.id, { note: '' });
-    await this.#start(a, client, { why, due, news, limit: Math.min(a.run_cents, left) });
+    await this.#start(a, client, { why, due, news });
   }
 
   /** What has come up for it since it last worked. */
@@ -169,21 +186,24 @@ export class Service {
     return out;
   }
 
-  async #start(a: AgentRow, client: AgentClient, o: { why: string[]; due: boolean; news: { keys: string[]; lines: string[] }; limit: number }): Promise<void> {
+  async #start(a: AgentRow, client: AgentClient, o: { why: string[]; due: boolean; news: { keys: string[]; lines: string[] } }): Promise<void> {
     const now = this.#now();
     const door = `${a.instance}/api/v1/agent/mcp`;
     const access = await this.#signIn(a, client, door);
     if (this.#open() >= this.#atOnce) return this.#store.set(a.id, { look_at: now }); // its turn comes
+    // Counted only now, with nothing to wait for before it is on record: others may have begun since.
+    const limit = Math.min(a.run_cents, this.#left(a));
+    if (limit < LEAST_CENTS) return this.#store.set(a.id, { look_at: now });
     const id = randomBytes(9).toString('hex');
     // On record before it begins, so that nothing can be spent that is not counted.
     this.#db.prepare(`INSERT INTO runs (id, agent_id, agent_name, state, why, started_at, limit_cents, seen, signed_in_at, instance) VALUES (?, ?, ?, 'starting', ?, ?, ?, ?, ?, ?)`)
-      .run(id, a.id, a.name, o.why.join(', '), now, o.limit, JSON.stringify(o.news.keys), now, a.instance);
+      .run(id, a.id, a.name, o.why.join(', '), now, limit, JSON.stringify(o.news.keys), now, a.instance);
     this.#store.set(a.id, { wake: 0, ...(o.due ? { next_at: nextTime(a.schedule!, new Date(now)).getTime() } : {}) });
-    this.#log(`${a.name}: starts, for ${o.why.join(', ')}, with up to $${(o.limit / 100).toFixed(2)}`);
+    this.#log(`${a.name}: starts, for ${o.why.join(', ')}, with up to $${(limit / 100).toFixed(2)}`);
     try {
       const ref = await this.#runner.start({
         runId: id, name: a.name, model: a.model, instructions: a.instructions, existing: a.existing,
-        web: a.web === '' ? 'none' : a.web === 'any' ? 'any' : a.web.split(','), door, access, message: messageFor(o.news.lines, o.due), limitCents: o.limit,
+        web: a.web === '' ? 'none' : a.web === 'any' ? 'any' : a.web.split(','), door, access, message: messageFor(o.news.lines, o.due), limitCents: limit,
       });
       this.#db.prepare("UPDATE runs SET state = 'working', ref = ? WHERE id = ?").run(ref, id);
     } catch (err) {
@@ -253,7 +273,7 @@ export class Service {
       throw err;
     }
     this.#log(`${a.name}: ${state}, $${(cents / 100).toFixed(2)}${error ? `. ${error}` : ''}`);
-    await this.#tell(a, trouble ? 'trouble' : Math.min(a.month_cents - this.spent(a.id).cents, this.#leftForOrganization(a)) < LEAST_CENTS ? 'resting' : 'ok');
+    await this.#tell(a, trouble ? 'trouble' : this.#left(a) < LEAST_CENTS ? 'resting' : 'ok');
   }
 
   async #signIn(a: AgentRow, client: AgentClient, door: string): Promise<Access> {

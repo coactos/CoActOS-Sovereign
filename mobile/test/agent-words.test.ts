@@ -20,7 +20,7 @@ test('AI use says what was used, of what, and why an agent has stopped', () => {
   const u = { month: '2026-12', spentCents: 120, limitCents: 1000, runs: 1, state: 'ok' as const };
   assert.match(useWords(u).line, /^\$1\.20 of \$10\.00 in .+, over 1 run$/);
   assert.equal(useWords(u).note, null);
-  assert.match(useWords({ ...u, state: 'resting' }).note!, /until next month/);
+  assert.match(useWords({ ...u, state: 'resting' }).note!, /no allowance left/);
 });
 
 test('the form for an agent gives back the settings it was opened with, and says what is wrong', () => {

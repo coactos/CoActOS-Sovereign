@@ -85,3 +85,12 @@ test('an organization is let in with a token of its own, which is shown once', a
   assert.equal((await run('unserve', 'org.example.com')).code, 0);
   assert.match((await run('served')).out, /No organization/);
 });
+
+test('the ceiling for all agents together is set here', async () => {
+  assert.match((await run('served')).out, /no ceiling/);
+  assert.match((await run('ceiling', 'lots')).out, /amount in dollars/);
+  assert.equal((await run('ceiling', '20')).code, 0);
+  assert.match((await run('served')).out, /together: \$\d\.\d\d of \$20\.00 this month/);
+  assert.equal((await run('ceiling', 'none')).code, 0);
+  assert.match((await run('served')).out, /no ceiling/);
+});

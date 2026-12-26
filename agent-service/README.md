@@ -149,7 +149,19 @@ organizations and what they use, and `unserve` stops new ones.
 The service asks each organization's server every 20 seconds or so what is wanted. Nothing connects
 to the service. An agent that is ended in the app has its keys deleted here.
 
-**5. Backups.** Everything is in the volume `coactos-agents_agents-data`. A daily snapshot of the
+**5. Limits from the control plane.** Instead of `serve` for each organization, the control plane
+can hold their limits and show what they use. Press **Connect the agent server** there and run the
+command it gives:
+
+```bash
+docker compose run --rm agents link https://control.example.com <code>
+```
+
+All agents here together may then spend at most $50 in a month, whatever is set at the control
+plane. `ceiling 20` changes that, and it can only be changed here. If the control plane is away, the
+agents go on with the limits they have. `unlink` ends the connection.
+
+**6. Backups.** Everything is in the volume `coactos-agents_agents-data`. A daily snapshot of the
 server is enough, and shows no keys. It does hold `google.json` and `.env`, so treat it as secret.
 
 **To move an agent from the helper program**, stop everything else that runs it, copy its folder to

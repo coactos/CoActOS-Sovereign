@@ -24,7 +24,7 @@ export function useWords(u: AgentUse): { line: string; note: string | null } {
   const month = new Date(`${u.month}-15T12:00:00`).toLocaleDateString(undefined, { month: 'long' });
   return {
     line: `${dollars(u.spentCents)} of ${dollars(u.limitCents)} in ${month}, over ${u.runs} run${u.runs === 1 ? '' : 's'}`,
-    note: u.state === 'resting' ? 'It has used its allowance, so it starts no new work until next month.' : u.state === 'trouble' ? 'Its last attempts to work failed. Whoever runs it can see why.' : null,
+    note: u.state === 'resting' ? 'It has no allowance left, so it starts no new work until it has some again.' : u.state === 'trouble' ? 'Its last attempts to work failed. Whoever runs it can see why.' : null,
   };
 }
 

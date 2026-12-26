@@ -136,7 +136,8 @@ test('a backup brings everything of the person’s back to a new phone, and the 
   assert.deepEqual([before.people.length, before.documents[0].events.length, before.versions[0].length], [1, 2, 2]);
   const { file, madeAt, mark } = await old.backup();
   const raw = Buffer.from(file).toString('latin1');
-  for (const secret of ['Pat', 'Garden', 'acme', old.did, 'did:', ...old.mnemonic.split(' ').filter((w) => w.length > 5)]) assert.ok(!raw.includes(secret), secret);
+  // The name in quotes: three letters alone turn up by chance in a locked file of this size.
+  for (const secret of ['"Pat"', 'Garden', 'acme', old.did, 'did:', ...old.mnemonic.split(' ').filter((w) => w.length > 5)]) assert.ok(!raw.includes(secret), secret);
   assert.equal(raw.slice(0, 15), 'CoActOS backup\n');
   assert.notDeepEqual((await old.backup()).file.slice(16, 80), file.slice(16, 80), 'salt, check and nonce are new every time');
 

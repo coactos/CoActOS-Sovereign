@@ -54,13 +54,19 @@ export class Hosting {
     if (u.protocol !== 'https:' && !['localhost', '127.0.0.1'].includes(u.hostname)) throw new Error('The address must begin with https://.');
     const instance = u.origin;
     const before = this.all().find((h) => h.instance === instance);
+    if (before?.managed) throw new Error('Its limits come from the control plane. Change them there.');
     const token = before && !newToken ? null : newKey();
-    const sealed = token ? await this.#store.sealFor(about(instance), token) : before!.sealed_token;
-    this.#db.prepare(
-      `INSERT INTO hosts (instance, slots, most_run_cents, most_month_cents, sealed_token) VALUES (?, ?, ?, ?, ?)
-       ON CONFLICT DO UPDATE SET slots = excluded.slots, most_run_cents = excluded.most_run_cents, most_month_cents = excluded.most_month_cents, sealed_token = excluded.sealed_token, next_at = 0, note = ''`,
-    ).run(instance, limits.slots, limits.mostRunCents, limits.mostMonthCents, sealed);
+    await this.put(instance, limits, token, false);
     return { instance, token: token?.toString('base64url') ?? null };
+  }
+
+  /** `token`: null to keep the one it has. `managed`: this came from the control plane. */
+  async put(instance: string, limits: HostingLimits, token: Buffer | null, managed: boolean): Promise<void> {
+    const sealed = token ? await this.#store.sealFor(about(instance), token) : this.all().find((h) => h.instance === instance)!.sealed_token;
+    this.#db.prepare(
+      `INSERT INTO hosts (instance, slots, most_run_cents, most_month_cents, sealed_token, managed) VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT DO UPDATE SET slots = excluded.slots, most_run_cents = excluded.most_run_cents, most_month_cents = excluded.most_month_cents, sealed_token = excluded.sealed_token, managed = excluded.managed, next_at = 0, note = ''`,
+    ).run(instance, limits.slots, limits.mostRunCents, limits.mostMonthCents, sealed, Number(managed));
   }
 
   /** Go through every organization once. One organization's trouble never stops the others. */
@@ -90,7 +96,7 @@ export class Hosting {
     this.#failed.delete(h.instance);
     let plan: HostPlan;
     try {
-      plan = await new InstanceClient(h.instance).agentHostSync(await this.#token(h), { limits, has, failed });
+      plan = await new InstanceClient(h.instance).agentHostSync(await this.token(h), { limits, has, failed });
     } catch (err) {
       this.#failed.set(h.instance, failed);
       throw err;
@@ -160,7 +166,8 @@ export class Hosting {
     this.#failed.set(h.instance, [...(this.#failed.get(h.instance) ?? []), { id, error }]);
   }
 
-  async #token(h: HostRow): Promise<string> {
+  /** What its server knows this service by. */
+  async token(h: HostRow): Promise<string> {
     const key = Buffer.from(h.sealed_token).toString('base64');
     let t = this.#tokens.get(key);
     if (!t) this.#tokens.set(key, t = (await this.#store.openFor(about(h.instance), h.sealed_token)).toString('base64url'));
