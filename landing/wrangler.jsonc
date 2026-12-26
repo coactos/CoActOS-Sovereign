@@ -1,0 +1,6 @@
+{
+  // Cloudflare Workers publishes this folder as a static site. See README.md.
+  "name": "coactos-sovereign",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "." }
+}
