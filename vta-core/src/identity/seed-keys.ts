@@ -36,6 +36,19 @@ export function rotationSeed(rootSeed: Uint8Array, index: number, candidate = 0)
   return hkdf(sha256, rootSeed, SALT, info, 32);
 }
 
+const AGENT_SALT = new TextEncoder().encode('coactos/own-agent/v1');
+
+/**
+ * The root seed of an AI agent a person runs with their own AI tool: made from the person's own
+ * root seed and a label, which is no secret. So the agent's keys are never stored, and the
+ * person's 24 words bring them back. Nothing in the agent's identity shows whose it is.
+ */
+export function agentSeed(rootSeed: Uint8Array, label: string): Uint8Array {
+  if (rootSeed.length !== 32) throw new Error('root seed must be 32 bytes');
+  if (!/^[\w-]{16,64}$/.test(label)) throw new Error('an agent label is 16 to 64 letters and digits');
+  return hkdf(sha256, rootSeed, AGENT_SALT, new TextEncoder().encode(label), 32);
+}
+
 export function rotationKeyPair(rootSeed: Uint8Array, index: number, candidate = 0): Ed25519KeyPair {
   const secretKey = rotationSeed(rootSeed, index, candidate);
   return { secretKey, publicKey: ed25519.getPublicKey(secretKey) };

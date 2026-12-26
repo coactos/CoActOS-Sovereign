@@ -89,6 +89,11 @@ export class RoleService {
             kind: 'role.offered', title: `${x.offeredByName} offered you the role ${x.roleName}`, body: 'Review it and sign on your phone to accept.',
             link: `role/${x.roleId}`, actor: x.offeredBy,
           });
+          // An agent that works through an AI tool has its keys on its sponsor's phone, so that is where it accepts.
+          const s = (await this.#db.query(
+            `SELECT s.sponsor, g.name FROM app.agents g JOIN app.agent_sponsorships s ON s.identity_uuid = g.identity_uuid AND s.status = 'active'
+              WHERE g.identity_uuid = $1 AND g.key_label IS NOT NULL`, [x.assignee])).rows[0];
+          if (s) await this.#notify([s.sponsor], { kind: 'role.offered', title: `${s.name} is offered the role ${x.roleName}`, body: 'Accept it for your agent on your phone.', link: `agent/${x.assignee}` });
         }
       } else if (signer.intent === 'accept') {
         const r = await this.#db.query("UPDATE app.role_assignments SET status = 'accepted', responded_at = now() WHERE id = $1 AND status = 'offered'", [c.subjectId]);

@@ -86,3 +86,28 @@ export function scheduleWords(schedule: string | null): string {
 }
 
 export const webWords = (web: string): string => (web === 'none' ? 'No' : web === 'any' ? 'Yes, any site' : `Only ${web.replace(/,/g, ', ')}`);
+
+export type ToolKind = 'claude' | 'chatgpt' | 'code' | 'other';
+/** How to connect each AI tool. `paste`: what to copy into it. Their menus change, so these name as little as possible. */
+export const TOOL_STEPS: Record<ToolKind, { add: string; paste: (address: string) => string; signIn: string }> = {
+  claude: {
+    add: 'In Claude, open Customize, then Connectors. Choose Add, then “Add custom connector”, and paste this address:',
+    paste: (address) => address,
+    signIn: 'Choose Connect in Claude. A page of your organization opens. Type this code there:',
+  },
+  chatgpt: {
+    add: 'In ChatGPT, open Plugins, choose the plus sign, then “Add custom MCP server”, and paste this address:',
+    paste: (address) => address,
+    signIn: 'Sign in when ChatGPT asks. A page of your organization opens. Type this code there:',
+  },
+  code: {
+    add: 'In a terminal on your computer, run this command:',
+    paste: (address) => `claude mcp add --transport http coactos ${address}`,
+    signIn: 'Start Claude Code, type /mcp, choose coactos and sign in. A page of your organization opens. Type this code there:',
+  },
+  other: {
+    add: 'In your AI tool, add an MCP server, which some tools call a connector, with this address:',
+    paste: (address) => address,
+    signIn: 'Sign in when the tool asks. A page of your organization opens. Type this code there:',
+  },
+};

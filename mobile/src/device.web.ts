@@ -8,11 +8,11 @@
  *
  * A *plain browser* holds no identity at all; screens that need one redirect away.
  */
-import type { ChatStore, CoactosClient } from '@coactos/client-core';
+import { AgentClient, type ChatStore, type CoactosClient } from '@coactos/client-core';
 import type { EmbeddedVtaLayer } from '@coactos/vta-core';
 import { inDeviceShell } from './device-bridge';
 import { coactosClient, instances as shellInstances } from './shell-client';
-import { shellAgentHost, shellChatStore } from './shell-host';
+import { instanceFetch, shellAgentHost, shellAgentKeys, shellChatStore } from './shell-host';
 
 export interface SavedInstance {
   url: string;
@@ -42,6 +42,12 @@ export function getDevice(): Promise<Device> {
     instances: shellInstances,
   });
   return device;
+}
+
+/** An AI agent this person runs with their own AI tool, as this phone acts for it. `known`: one it has made before. */
+export async function ownAgent(label: string, known?: { did: string; log: string[] }): Promise<AgentClient> {
+  await getDevice(); // says so in a plain browser
+  return new AgentClient(await shellAgentKeys(label, known), { fetch: instanceFetch });
 }
 
 export function secureStore(): never {

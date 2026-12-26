@@ -32,7 +32,7 @@ import { resolveDidPeer4 } from '@p2p-trust-stack/core/did/resolve.js';
 import { sha256 } from '@p2p-trust-stack/core/crypto/primitives.js';
 import { runBundledTrustMigrations } from '../db/run-bundled-migrations.js';
 import { deriveContextAgreementKey, deriveContextSigningKey } from '../context/derive.js';
-import { rotationKeyPair } from './seed-keys.js';
+import { agentSeed, rotationKeyPair } from './seed-keys.js';
 import { createScidVhFromSeed } from './create-from-seed.js';
 import { appendRotationEntries, readRotationLog } from './rotation-log-rows.js';
 import { buildContextDelegation, delegationRootKeyVersion, type DelegationPurpose } from './delegation.js';
@@ -99,6 +99,9 @@ export interface HeldCredential {
   receivedAt: number;
   vc: DtgCredentialVc;
 }
+
+/** As much of an `AgentHost` as an AI agent's identity needs to join an organization, sign in and accept a role. */
+export type AgentKeys = Pick<AgentHost, 'rotationLog' | 'provisionContext' | 'saveMembershipCredential' | 'signArtifact'>;
 
 /** Implemented by this embedded layer now, and by the mobile agent app later. */
 export interface AgentHost {
@@ -307,6 +310,24 @@ export class EmbeddedVtaLayer implements AgentHost {
   /** Encrypt a backup that only this identity's 24 words open. */
   async sealBackup(content: Uint8Array): Promise<Uint8Array> {
     return sealBackup(await this.#rootSeed(), content);
+  }
+
+  /**
+   * The identity of an AI agent this person runs with their own AI tool (see `agentSeed`).
+   * `db`: an empty database for it to work in; one in memory will do, since what lasts is the
+   * label and the identity's public log. Without `known`, a new identity is made. With it,
+   * this fails unless this person's seed and the label control that identity.
+   */
+  async agentIdentity(db: DataSource, label: string, known?: { did: string; log: RotationLogEntry[] }): Promise<EmbeddedVtaLayer> {
+    const seed = agentSeed(await this.#rootSeed(), label);
+    if (known) {
+      try { requireSeedControls(seed, known.did, known.log); } catch { throw new VtaLayerError('This phone does not hold the keys of that agent.'); }
+    }
+    const { did, log } = known ?? createScidVhFromSeed(seed);
+    const kept = new Map<string, string>();
+    const layer = await EmbeddedVtaLayer.open(db, { get: async (k) => kept.get(k) ?? null, set: async (k, v) => void kept.set(k, v), delete: async (k) => void kept.delete(k) });
+    await layer.#persist(seed, 'AI agent', did, log);
+    return layer;
   }
 
   async #persist(rootSeed: Uint8Array, name: string, did: string, log: RotationLogEntry[]): Promise<void> {

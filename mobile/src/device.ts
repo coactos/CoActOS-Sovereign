@@ -7,7 +7,7 @@ import * as SQLite from 'expo-sqlite';
 import * as SecureStore from 'expo-secure-store';
 import { EmbeddedVtaLayer, type SecretStore } from '@coactos/vta-core';
 import { ExpoSqliteDataSource } from '@coactos/vta-core/expo';
-import { CoactosClient, type ChatStore } from '@coactos/client-core';
+import { AgentClient, CoactosClient, decodeLog, type ChatStore } from '@coactos/client-core';
 
 /**
  * Keychain items readable only while the device is unlocked and never synced
@@ -100,4 +100,11 @@ export function getDevice(): Promise<Device> {
     return { vta, client: new CoactosClient(vta), instances: await InstanceRegistry.open() };
   })();
   return device;
+}
+
+/** An AI agent this person runs with their own AI tool, as this phone acts for it. `known`: one it has made before. */
+export async function ownAgent(label: string, known?: { did: string; log: string[] }): Promise<AgentClient> {
+  const { vta } = await getDevice();
+  const db = await ExpoSqliteDataSource.open(SQLite.openDatabaseAsync, ':memory:');
+  return new AgentClient(await vta.agentIdentity(db, label, known && { did: known.did, log: decodeLog(known.log) }));
 }

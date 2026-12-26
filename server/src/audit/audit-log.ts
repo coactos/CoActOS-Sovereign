@@ -12,7 +12,7 @@ import type { AuthedMember } from '../identity/member-service.js';
 /** Public routes that are security events even without a signed-in member. */
 const PUBLIC_EVENTS = new Set([
   '/api/v1/auth/login', '/api/v1/join', '/setup/start', '/api/v1/setup/enroll', '/api/v1/link/sessions',
-  '/api/v1/agent/connect', '/api/v1/agent/login',
+  '/api/v1/agent/connect', '/api/v1/agent/login', '/oauth/authorize',
 ]);
 /** Changes too frequent or too private to log. */
 const SKIP = [
@@ -32,7 +32,7 @@ export class AuditLog {
   wants(method: string, route: string | undefined, member: boolean): route is string {
     if (!route || method === 'GET' || method === 'HEAD' || method === 'OPTIONS') return false;
     if (SKIP.some((r) => r.test(route))) return false;
-    return member ? route.startsWith('/api/') : PUBLIC_EVENTS.has(route);
+    return member ? route.startsWith('/api/') || route === '/mcp' : PUBLIC_EVENTS.has(route);
   }
 
   async record(e: { identityUuid: string | null; deviceId: string | null; ip: string; method: string; route: string; params: Record<string, unknown>; status: number }) {

@@ -68,10 +68,25 @@ export async function createVtaLayer(home) {
 
 let openDb = null;
 
+/** AI agents this person runs with their own AI tool, by DID: each worked out from the person's seed when it is first needed. */
+const agents = new Map();
+
+/** `known`: its DID and public log, as the organization keeps them. Without it, a new agent identity is made. */
+async function agentLayer(layer, label, known) {
+  const open = known && agents.get(`${label} ${known.did}`);
+  if (open) return open;
+  const { SqliteDataSource, decodeRotationLogEntry } = await import('./vta.bundle.mjs');
+  const log = known?.log.map((e) => decodeRotationLogEntry(new Uint8Array(Buffer.from(String(e), 'base64'))));
+  const agent = await layer.agentIdentity(new SqliteDataSource(':memory:'), label, known && { did: String(known.did), log });
+  agents.set(`${label} ${(await agent.getVta()).did}`, agent);
+  return agent;
+}
+
 /** Let go of the trust database's file, so that a restore can put another in its place. */
 export async function closeVtaLayer() {
   const db = openDb;
   openDb = null;
+  agents.clear();
   if (db) await db.close();
 }
 
@@ -109,6 +124,15 @@ export function registerVtaOps(channel, run, send, getLayer) {
     validUntil: Number(p.validUntil ?? 0),
     ...(Array.isArray(p.purposes) ? { purposes: p.purposes } : {}),
   }));
+  von('agent.open', async (l, p) => {
+    const { encodeRotationLogEntry } = await import('./vta.bundle.mjs');
+    const agent = await agentLayer(l, String(p.label ?? ''), p.known);
+    return { did: (await agent.getVta()).did, log: (await agent.rotationLog()).map((e) => b64(encodeRotationLogEntry(e))) };
+  });
+  const ofAgent = (l, p) => agentLayer(l, String(p.label ?? ''), p.known);
+  von('agent.provisionContext', async (l, p) => (await ofAgent(l, p)).provisionContext(String(p.contextId ?? '')).then(encodeBundle));
+  von('agent.saveCredential', async (l, p) => (await ofAgent(l, p)).saveMembershipCredential(p.vc, p.status));
+  von('agent.signArtifact', async (l, p) => (await ofAgent(l, p)).signArtifact(String(p.contextId ?? ''), p.request));
   von('vta.keepSignature', (l, p) => l.keepSignature(p.vc, p.signerRotationLog));
   von('vta.listSignatures', (l, p) => l.listSignatures(p.artifactId));
   von('vta.signRelationshipMessage', (l, p) => l.signRelationshipMessage(p.message));

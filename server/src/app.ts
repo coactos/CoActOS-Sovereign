@@ -1,7 +1,7 @@
 /** Build the Fastify app. Separate from index.ts so tests can inject requests. */
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import Fastify, { type FastifyInstance } from 'fastify';
+import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import fastifyStatic from '@fastify/static';
 import QRCode from 'qrcode';
 import type { Db } from './db/sqlite.js';
@@ -58,7 +58,9 @@ import { IdentityError } from './identity/member-identity.js';
 import { RateLimiter } from './rate-limit.js';
 import { readSecret } from './secrets.js';
 import { ORG_SCOPE } from '@coactos/client-core/workboards';
+import { AgentConnections } from './agents/agent-connections.js';
 import { AgentService } from './agents/agent-service.js';
+import { registerConnectRoutes } from './agents/connect-routes.js';
 import { AgentHostingService } from './agents/agent-hosting.js';
 import { AgentTools, type CallNote } from './agents/agent-tools.js';
 import { answerMcp, mcpError } from './agents/mcp.js';
@@ -69,6 +71,10 @@ declare module 'fastify' {
     member?: AuthedMember;
     /** Set at the agent door: what to log of this call, or null for nothing. */
     auditNote?: CallNote;
+  }
+  interface FastifyReply {
+    /** On the page where an AI tool signs in: where its form may lead, besides this server. */
+    sendsOnTo?: string;
   }
 }
 
@@ -159,10 +165,11 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     await notifications.notify([who], { kind: 'group.added', title: `You were added to ${name}`, link: `group/${circleId}`, actor: by });
     await agreements.notifyNewSigner(who, circleId);
   };
+  const connections = new AgentConnections({ db: deps.db, publicUrl: deps.publicUrl, sessionSecret: readSecret(deps.secretsDir, 'session_secret') });
   const agents = new AgentService({
     db: deps.db, trust: deps.trust, domain: deps.domain, publicUrl: deps.publicUrl,
     sessionSecret: readSecret(deps.secretsDir, 'session_secret'), communityKeySecret: readSecret(deps.secretsDir, 'community_key_secret'),
-    members, governance, signatures, roles, circles, notifications,
+    members, governance, signatures, roles, circles, notifications, connections,
   });
   const hosting = new AgentHostingService({ db: deps.db, agents, publicUrl: deps.publicUrl, sessionSecret: readSecret(deps.secretsDir, 'session_secret'), token: deps.agentsToken });
   const agentTimer = setInterval(() => { void agents.tick().catch((err) => app.log.error(err)); }, 3_600_000);
@@ -267,7 +274,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   };
   // Every API call counts toward a per-IP limit (long polls included: one per 25 s).
   app.addHook('onRequest', async (req) => {
-    if (req.url.startsWith('/api/') && !apiLimiter.take(req.ip)) throw new IdentityError('Too many requests. Wait a minute and try again.', 429);
+    if (/^\/(api|oauth|mcp)\b/.test(req.url) && !apiLimiter.take(req.ip)) throw new IdentityError('Too many requests. Wait a minute and try again.', 429);
   });
 
   app.setErrorHandler((err: Error & { statusCode?: number }, _req, reply) => {
@@ -283,7 +290,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     reply.header('x-content-type-options', 'nosniff');
     reply.header('referrer-policy', 'no-referrer');
     reply.header('x-frame-options', 'DENY');
-    reply.header('cross-origin-opener-policy', 'same-origin');
+    // An AI tool may open the sign-in page in a window of its own and wait for it to come back.
+    reply.header('cross-origin-opener-policy', reply.sendsOnTo ? 'unsafe-none' : 'same-origin');
     reply.header('permissions-policy', 'camera=(self), microphone=(), geolocation=(), payment=(), usb=()');
     if (https) reply.header('strict-transport-security', 'max-age=31536000');
     // Pages: only this instance's own scripts (the setup page's one inline script by hash);
@@ -291,7 +299,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     if (String(reply.getHeader('content-type') ?? '').startsWith('text/html')) {
       reply.header('content-security-policy', [
         "default-src 'self'", `script-src 'self' ${SETUP_SCRIPT_HASH}`, "style-src 'self' 'unsafe-inline'", "img-src 'self' data: blob: https:",
-        "connect-src 'self'", "font-src 'self' data:", "object-src 'none'", "base-uri 'none'", "form-action 'self'", "frame-ancestors 'none'",
+        "connect-src 'self'", "font-src 'self' data:", "object-src 'none'", "base-uri 'none'", `form-action 'self'${reply.sendsOnTo ? ` ${reply.sendsOnTo}` : ''}`, "frame-ancestors 'none'",
       ].join('; '));
     }
   });
@@ -919,6 +927,8 @@ document.addEventListener('click', function (e) {
   app.post(`${API}/org/agents/links`, { preHandler: requireMember }, async (req) => agents.createLink(req.member!));
   app.get<Id>(`${API}/org/agents/:id`, { preHandler: requireMember }, async (req) => agents.get(req.member!, req.params.id));
   app.post<Id>(`${API}/org/agents/:id/sponsor`, { preHandler: requireMember }, async (req) => agents.sponsor(req.member!, req.params.id));
+  app.post<Id>(`${API}/org/agents/:id/tools/code`, { preHandler: requireMember }, async (req) => agents.connectCode(req.member!, req.params.id));
+  app.delete<{ Params: { id: string; tool: string } }>(`${API}/org/agents/:id/tools/:tool`, { preHandler: requireMember }, async (req) => agents.disconnectTool(req.member!, req.params.id, req.params.tool));
   app.post<Id>(`${API}/org/agents/:id/step-back`, { preHandler: requireMember }, async (req) => agents.stepBack(req.member!, req.params.id));
   app.post<Id & { Body: { reason?: string } }>(`${API}/org/agents/:id/pause`, { preHandler: requireMember }, async (req) => agents.pause(req.member!, req.params.id, req.body?.reason));
   app.post<Id>(`${API}/org/agents/:id/resume`, { preHandler: requireMember }, async (req) => agents.resume(req.member!, req.params.id));
@@ -941,6 +951,10 @@ document.addEventListener('click', function (e) {
   });
   app.get(`${API}/agent/me`, { preHandler: requireAgent }, async (req) => agents.self(req.member!));
   app.post<{ Body: Record<string, unknown> }>(`${API}/agent/use`, { preHandler: requireAgent }, async (req) => { req.auditNote = null; return agents.reportUse(req.member!, req.body ?? {}); });
+  const mcpAnswer = async (req: FastifyRequest, reply: FastifyReply) => {
+    const answer = await answerMcp(req.body, req.headers, agentTools.for({ ...req.member!, displayName: `${req.member!.displayName} (AI agent)` }, (n) => { req.auditNote = n; }));
+    return reply.status(answer.status).send(answer.body);
+  };
   // Where an agent does its work: tools over the Model Context Protocol. Failures are answered in its own format.
   app.post(`${API}/agent/mcp`, async (req, reply) => {
     req.auditNote = null;
@@ -954,11 +968,29 @@ document.addEventListener('click', function (e) {
       if (err.status === 401) reply.header('www-authenticate', 'Bearer');
       return reply.status(err.status).send(mcpError(id, -32600, err.message));
     }
-    const answer = await answerMcp(req.body, req.headers, agentTools.for({ ...req.member!, displayName: `${req.member!.displayName} (AI agent)` }, (n) => { req.auditNote = n; }));
-    return reply.status(answer.status).send(answer.body);
+    return mcpAnswer(req, reply);
   });
-  for (const method of ['GET', 'DELETE'] as const) {
-    app.route({ method, url: `${API}/agent/mcp`, handler: async (_req, reply) => reply.status(405).header('allow', 'POST').send({ error: 'Send requests with POST.' }) });
+  // The same door for an AI tool that signs in by itself, at an address short enough to type.
+  app.post('/mcp', async (req, reply) => {
+    req.auditNote = null;
+    const id = (req.body as { id?: unknown } | null)?.id;
+    try {
+      const { agent, redirectUri } = await agents.authenticateTool(req.headers.authorization);
+      req.member = agent;
+      const origin = req.headers.origin; // besides this server, only the website the tool signed in from
+      const own = [deps.publicUrl, redirectUri].map((u) => new URL(u).origin).filter((o) => o !== 'null');
+      if (origin && !own.includes(origin)) return reply.status(403).send(mcpError(id, -32600, 'Requests from other websites are not accepted here.'));
+      if (!writeLimiter.take(agent.identityUuid)) throw new IdentityError('Too many requests. Wait a minute and try again.', 429);
+    } catch (err) {
+      if (!(err instanceof IdentityError)) throw err;
+      if (err.status === 401) reply.header('www-authenticate', connections.challenge(Boolean(req.headers.authorization)));
+      return reply.status(err.status).send(mcpError(id, -32600, err.message));
+    }
+    return mcpAnswer(req, reply);
+  });
+  await registerConnectRoutes(app, { connections, orgName: async () => (await setup.instance())?.orgName ?? 'CoActOS', limit: limit(authLimiter), typing: limit(new RateLimiter(Math.ceil((deps.requestsPerMinute ?? 600) / 30), 60_000)) });
+  for (const [method, url] of [['GET', `${API}/agent/mcp`], ['DELETE', `${API}/agent/mcp`], ['GET', '/mcp'], ['DELETE', '/mcp']] as const) {
+    app.route({ method, url, handler: async (_req, reply) => reply.status(405).header('allow', 'POST').send({ error: 'Send requests with POST.' }) });
   }
   app.get(`${API}/agent/credentials`, { preHandler: requireAgent }, async (req) => members.myCredentials(req.member!));
   app.post<Id>(`${API}/agent/signatures/:id/request`, { preHandler: requireAgent }, async (req) =>

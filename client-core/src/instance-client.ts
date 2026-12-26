@@ -9,7 +9,7 @@ import type { DocumentDetail, DocumentEvent, DocumentSummary } from './documents
 import type { FeeStanding, NewPaymentItem, Payment, PaymentItem, PaymentSettings, PaymentsOverview } from './payments.js';
 import type { FinanceTransactions, FinanceBalance, FinanceBudget, FinanceDashboard, FinancePeriod, FinanceTransaction, NewBalance, NewBudget, NewTransaction, TransactionKind } from './finances.js';
 import type { HostPlan, HostReport, HostingInfo, HostingSettings } from './agent-hosting.js';
-import type { AgentAction, AgentCard, AgentSelf, AgentUse, AgentView } from './agents.js';
+import type { AgentAction, AgentCard, AgentConnectCode, AgentSelf, AgentUse, AgentView } from './agents.js';
 import type { RequiredSkill, RoleAction, RoleRequest, RoleSpending } from './roles.js';
 import type { SharedSkill, SkillLevel, SkillSnapshot } from './skills.js';
 import type { MemberIcon, MyOrgProfile, ProfileSend, SharedProfile } from './profiles.js';
@@ -1097,6 +1097,15 @@ export class InstanceClient {
     return this.#call<{ ceremonyId: string }>('POST', `/api/v1/org/agents/${encodeURIComponent(id)}/sponsor`, { token, body: {} });
   }
 
+  /** A code for one AI tool to sign in as an agent you answer for. An earlier unused one stops working. */
+  agentConnectCode(token: string, id: string) {
+    return this.#call<AgentConnectCode>('POST', `/api/v1/org/agents/${encodeURIComponent(id)}/tools/code`, { token, body: {} });
+  }
+
+  disconnectAgentTool(token: string, id: string, toolId: string) {
+    return this.#call<{ agent: AgentView }>('DELETE', `/api/v1/org/agents/${encodeURIComponent(id)}/tools/${encodeURIComponent(toolId)}`, { token });
+  }
+
   changeAgent(token: string, id: string, change: 'pause' | 'resume' | 'end' | 'step-back', reason = '') {
     return this.#call<{ agent: AgentView }>('POST', `/api/v1/org/agents/${encodeURIComponent(id)}/${change}`, { token, body: { reason } });
   }
@@ -1112,7 +1121,7 @@ export class InstanceClient {
     return this.#call<{ orgName: string; domain: string; sponsor: string; expiresAt: string }>('GET', `/api/v1/agent/link?token=${encodeURIComponent(linkToken)}`);
   }
 
-  agentConnect(body: { token: string; name: string; about: string; nonce: string; signature: string } & IdentityPresentation) {
+  agentConnect(body: { token: string; name: string; about: string; nonce: string; signature: string; keyLabel?: string } & IdentityPresentation) {
     return this.#call<{ orgName: string; did: string; sponsor: string }>('POST', '/api/v1/agent/connect', { body });
   }
 

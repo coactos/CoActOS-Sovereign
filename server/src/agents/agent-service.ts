@@ -6,6 +6,9 @@
  *   phone   → signs the sponsor credential    → the agent becomes a member, marked as an AI agent
  *   program → challenge / POST /agent/login   → a token that works only under /agent
  *
+ * The program can be the sponsor's own phone, for an agent that works through an AI tool such
+ * as Claude or ChatGPT: the tool then signs in by itself (agent-connections.ts).
+ *
  * An agent may act only while a member answers for it: their signed credential is in
  * force, not expired, and nobody has paused the agent. That is asked on every call.
  * The sponsor or an organization admin can pause or end it at any time.
@@ -14,7 +17,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import {
   AGENT_SPONSORSHIP, SPONSOR_INTENT, SPONSORSHIP_DAYS, agentCode, buildSponsorStatement, primitives, verifySponsorCredential, type SponsorStatement,
 } from '@coactos/vta-core';
-import { AGENTS_PER_SPONSOR, type AgentSelf, type AgentUse, type AgentView } from '@coactos/client-core/agents';
+import { AGENTS_PER_SPONSOR, type AgentConnectCode, type AgentSelf, type AgentUse, type AgentView } from '@coactos/client-core/agents';
 import { buildCoactosLink, signedStatement } from '@coactos/client-core/protocol';
 import type { Db } from '../db/sqlite.js';
 import type { TrustDb } from '../trust/trust-db.js';
@@ -32,6 +35,7 @@ import type { RoleService } from '../roles/role-service.js';
 import type { SignatureService } from '../signatures/signature-service.js';
 import { AGENT_SQL, agentState } from './agent-standing.js';
 import { hostingOf } from './agent-hosting.js';
+import type { AgentConnections } from './agent-connections.js';
 
 const LINK_MINUTES = 30;
 const WARN_DAYS = 7;
@@ -54,6 +58,7 @@ interface Deps {
   roles: RoleService;
   circles: CircleService;
   notifications: NotificationService;
+  connections: AgentConnections;
 }
 
 export class AgentService {
@@ -109,6 +114,7 @@ export class AgentService {
     const r = await this.#row(id);
     if (r.sponsor !== m.identityUuid) throw new IdentityError('You do not answer for this agent.', 403);
     await this.#close('identity_uuid = $1', [id], 'the sponsor stopped');
+    await this.#d.connections.disconnectAll(id, 'the sponsor stopped');
     await this.#tellAdmins(`${r.name} needs a new sponsor`, `${m.displayName} no longer answers for it. It is paused until someone does.`, id, m.identityUuid);
     return this.get(m, id);
   }
@@ -143,6 +149,7 @@ export class AgentService {
     // First, so that it can do nothing while the rest is undone.
     await this.#db.query("UPDATE app.agents SET status = 'ended', ended_at = now(), ended_by = $2 WHERE identity_uuid = $1", [id, m.identityUuid]);
     await this.#close('identity_uuid = $1', [id], 'the agent was ended');
+    await this.#d.connections.disconnectAll(id, 'the agent was ended');
     if (r.status === 'admitted') {
       await this.#d.roles.endAll(id, m.identityUuid, 'the agent was ended');
       await this.#d.circles.removeEverywhere(id, m.identityUuid, 'the agent was ended');
@@ -186,8 +193,9 @@ export class AgentService {
   }
 
   /** The agent shows its identity and proves it holds the keys; its sponsor is asked to sign for it. */
-  async connect(body: { token?: unknown; name?: unknown; about?: unknown; did?: unknown; rotationLog?: unknown; delegation?: unknown; nonce?: unknown; signature?: unknown }) {
+  async connect(body: { token?: unknown; name?: unknown; about?: unknown; did?: unknown; rotationLog?: unknown; delegation?: unknown; nonce?: unknown; signature?: unknown; keyLabel?: unknown }) {
     const name = cleanName(body.name);
+    if (body.keyLabel !== undefined && (typeof body.keyLabel !== 'string' || !/^[\w-]{16,64}$/.test(body.keyLabel))) throw new IdentityError('keyLabel is not valid.');
     const about = typeof body.about === 'string' ? body.about.trim().slice(0, 500) : '';
     const p = verifyPresentation(body);
     const did = p.vta.did;
@@ -205,16 +213,16 @@ export class AgentService {
     if (!used.rowCount) throw new IdentityError('This link is not valid (it may have expired or been used).', 404);
     if (before) await this.#close("identity_uuid = $1", [id], 'connected again');
     await this.#db.query(
-      `INSERT INTO app.agents (identity_uuid, did, name, about, rotation_log, delegation) VALUES ($1, $2, $3, $4, $5, $6)
+      `INSERT INTO app.agents (identity_uuid, did, name, about, rotation_log, delegation, key_label) VALUES ($1, $2, $3, $4, $5, $6, $7)
        ON CONFLICT (identity_uuid) DO UPDATE SET name = EXCLUDED.name, about = EXCLUDED.about, rotation_log = EXCLUDED.rotation_log,
-         delegation = EXCLUDED.delegation, status = 'waiting', created_at = now(), paused_at = NULL, paused_by = NULL, paused_as = NULL,
+         delegation = EXCLUDED.delegation, key_label = EXCLUDED.key_label, status = 'waiting', created_at = now(), paused_at = NULL, paused_by = NULL, paused_as = NULL,
          pause_reason = '', ended_at = NULL, ended_by = NULL, ai_use = NULL`,
-      [id, did, name, about, body.rotationLog, body.delegation],
+      [id, did, name, about, body.rotationLog, body.delegation, body.keyLabel ?? null],
     );
     if (l.hosting_id) await this.#db.query("UPDATE app.agent_hosting SET identity_uuid = $2, status = 'made' WHERE id = $1 AND status = 'wanted'", [l.hosting_id, id]);
     const ceremonyId = await this.#ask(sponsor, await this.#row(id));
     await this.#d.notifications.notify([sponsor.identityUuid], {
-      kind: 'agent.to_sponsor', title: `Will you answer for ${name}?`, body: l.hosting_id ? 'The agent you asked for is ready to join. Sign for it on your phone.' : 'An AI agent asks to join with you as its sponsor. Compare its code, then sign on your phone.', link: `sign/${ceremonyId}`,
+      kind: 'agent.to_sponsor', title: `Will you answer for ${name}?`, body: body.keyLabel ? 'You made this agent on your phone. Sign for it there.' : l.hosting_id ? 'The agent you asked for is ready to join. Sign for it on your phone.' : 'An AI agent asks to join with you as its sponsor. Compare its code, then sign on your phone.', link: `sign/${ceremonyId}`,
     });
     return { orgName: (await this.#org()).org_name, did, sponsor: sponsor.displayName };
   }
@@ -244,6 +252,28 @@ export class AgentService {
     if (!r) throw new IdentityError('Sign in required.', 401);
     this.#mayAct(r);
     return { identityUuid: r.identity_uuid, did: r.did, displayName: r.name, isOrgAdmin: false, agent: true };
+  }
+
+  /** An AI tool its sponsor connected: it may do what the agent may, for as long as that same person answers for the agent. */
+  async authenticateTool(authorization: string | undefined): Promise<{ agent: AuthedMember; redirectUri: string }> {
+    const c = await this.#d.connections.session(authorization);
+    const r = c && (await this.#db.query(`${AGENT_SQL} WHERE g.identity_uuid = $1`, [c.agentId])).rows[0];
+    if (!c || !r || (r.sponsor && r.sponsor !== c.sponsor)) throw new IdentityError('Sign in required.', 401);
+    this.#mayAct(r);
+    return { agent: { identityUuid: r.identity_uuid, did: r.did, displayName: r.name, isOrgAdmin: false, agent: true }, redirectUri: c.redirectUri };
+  }
+
+  /** A code for one AI tool to work as this agent. */
+  async connectCode(m: AuthedMember, id: string): Promise<AgentConnectCode<Date>> {
+    await this.#row(id);
+    return this.#d.connections.createCode(m, id);
+  }
+
+  async disconnectTool(m: AuthedMember, id: string, toolId: string) {
+    const r = await this.#managed(m, id);
+    await this.#d.connections.disconnect(id, toolId, m.displayName);
+    await this.#tellSponsor(r, `${m.displayName} disconnected an AI tool from ${r.name}`, '', m.identityUuid);
+    return this.get(m, id);
   }
 
   async self(a: AuthedMember): Promise<AgentSelf<Date>> {
@@ -433,18 +463,22 @@ export class AgentService {
     const pausedBy = r.paused_at && (await this.#db.query('SELECT display_name FROM app.members WHERE identity_uuid = $1', [r.paused_by])).rows[0]?.display_name;
     const live = r.status === 'admitted';
     const mine = r.sponsor === m.identityUuid;
+    const hosting = r.status === 'ended' ? null : await hostingOf(this.#db, r.identity_uuid);
     return {
       id: r.identity_uuid, did: r.did, name: r.name, about: r.about, state, code: agentCode(r.did), createdAt: r.created_at, endedAt: r.ended_at ?? null,
       sponsor: r.sponsor_did ? { did: r.sponsor_did, displayName: r.sponsor_name } : null, validUntil: r.valid_until ?? null,
       paused: live && r.paused_at ? { by: pausedBy, as: r.paused_as, at: r.paused_at, reason: r.pause_reason } : null,
       roles: roles.map((x) => ({ id: x.id, name: x.name, circleName: x.circle_name })),
-      toSign, use: manage ? r.ai_use ?? null : null, hosting: manage && r.status !== 'ended' ? await hostingOf(this.#db, r.identity_uuid) : null,
+      toSign, use: manage ? r.ai_use ?? null : null, hosting: manage ? hosting : null,
+      keys: r.key_label && r.status !== 'ended' && (mine || toSign) ? { label: r.key_label, log: r.rotation_log } : null,
+      tools: manage && live ? await this.#d.connections.list(r.identity_uuid) : [],
       can: {
         pause: live && manage && (!r.paused_at || (!mine && r.paused_as === 'sponsor')),
         resume: live && manage && Boolean(r.paused_at) && this.#mayResume(m, r),
         end: manage && r.status !== 'ended',
         sponsor: live && (mine || state === 'unsponsored') && await this.#d.governance.can(m, 'agent.sponsor', null),
         stepBack: live && mine,
+        connect: live && mine && !hosting,
       },
     };
   }

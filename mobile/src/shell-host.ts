@@ -13,6 +13,7 @@
  */
 import type {
   AgentHost,
+  AgentKeys,
   AppContextBundle,
   CompleteRelationshipInput,
   DtgCredentialVc,
@@ -52,6 +53,32 @@ export const instanceFetch: typeof globalThis.fetch = (input, init) => {
   return globalThis.fetch(input, { ...init, headers });
 };
 
+interface WireBundle {
+  contextId: string;
+  vtaDid: string;
+  signingKeyPair: { secretKey: string; publicKey: string };
+  agreementKeyPair: { secretKey: string; publicKey: string };
+  delegation: DtgCredentialVc;
+}
+const unbundle = (b: WireBundle): AppContextBundle => ({
+  contextId: b.contextId,
+  vtaDid: b.vtaDid,
+  signingKeyPair: { secretKey: unb64(b.signingKeyPair.secretKey), publicKey: unb64(b.signingKeyPair.publicKey) },
+  agreementKeyPair: { secretKey: unb64(b.agreementKeyPair.secretKey), publicKey: unb64(b.agreementKeyPair.publicKey) },
+  delegation: b.delegation,
+});
+
+/** An AI agent this person runs with their own AI tool. Its keys come from the person's, inside the embedded agent. */
+export async function shellAgentKeys(label: string, known?: { did: string; log: string[] }): Promise<AgentKeys> {
+  const at = { label, known: await request<{ did: string; log: string[] }>('agent.open', { label, known }) };
+  return {
+    rotationLog: async () => at.known.log.map((e) => decodeRotationLogEntry(unb64(e))),
+    provisionContext: async (contextId) => unbundle(await request<WireBundle>('agent.provisionContext', { ...at, contextId })),
+    saveMembershipCredential: (vc, status) => request('agent.saveCredential', { ...at, vc, status }),
+    signArtifact: (contextId, req) => request('agent.signArtifact', { ...at, contextId, request: req }),
+  };
+}
+
 export class ShellAgentHost implements AgentHost {
   getVta(): Promise<VtaSummary | null> {
     return request('vta.get', {});
@@ -73,20 +100,7 @@ export class ShellAgentHost implements AgentHost {
   }
 
   async provisionContext(contextId: string): Promise<AppContextBundle> {
-    const b = await request<{
-      contextId: string;
-      vtaDid: string;
-      signingKeyPair: { secretKey: string; publicKey: string };
-      agreementKeyPair: { secretKey: string; publicKey: string };
-      delegation: DtgCredentialVc;
-    }>('vta.provisionContext', { contextId });
-    return {
-      contextId: b.contextId,
-      vtaDid: b.vtaDid,
-      signingKeyPair: { secretKey: unb64(b.signingKeyPair.secretKey), publicKey: unb64(b.signingKeyPair.publicKey) },
-      agreementKeyPair: { secretKey: unb64(b.agreementKeyPair.secretKey), publicKey: unb64(b.agreementKeyPair.publicKey) },
-      delegation: b.delegation,
-    };
+    return unbundle(await request<WireBundle>('vta.provisionContext', { contextId }));
   }
 
   saveMembershipCredential(vc: DtgCredentialVc, status: 'issued' | 'revoked'): Promise<HeldCredential> {

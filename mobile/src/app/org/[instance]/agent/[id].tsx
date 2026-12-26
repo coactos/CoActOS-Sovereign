@@ -4,6 +4,7 @@ import { Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { AGENT_STATE, dollars, endsSoon, longDate, scheduleWords, useWords, webWords } from '../../../../agent-words';
 import { AgentActivity } from '../../../../agent-activity';
+import { AgentOffers, AgentTools } from '../../../../agent-tools';
 import { RolesIcon } from '../../../../icons';
 import { useOrg } from '../../../../org-context';
 import { IS_WEB, orgParam } from '../../../../session';
@@ -15,7 +16,7 @@ export default function Agent() {
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id: string }>();
   const { me } = useOrg();
-  const { data, error, act, session } = useLoad((s, tok) => s.api.agent(tok, id), [id]);
+  const { data, error, act, reload, session } = useLoad((s, tok) => s.api.agent(tok, id), [id]);
   const [asking, setAsking] = useState<'pause' | 'end' | 'step-back' | null>(null);
   const [reason, setReason] = useState('');
   const base = session ? `/org/${orgParam(session.instance)}` : '';
@@ -59,6 +60,7 @@ export default function Agent() {
           {IS_WEB ? null : <Button label="Review and sign" onPress={() => router.push(`${base}/sign/${a.toSign}` as never)} />}
         </Card>
       ) : null}
+      {live && mine && a.keys && session ? <AgentOffers agent={a} session={session} onAnswered={reload} /> : null}
 
       <Card>
         {line('Who answers for it', a.sponsor ? `${a.sponsor.displayName}${mine ? ' (you)' : ''}` : 'Nobody')}
@@ -83,6 +85,8 @@ export default function Agent() {
           </Card>
         </>
       ) : null}
+
+      {live ? <AgentTools agent={a} act={act} reload={reload} /> : null}
 
       {live ? <SectionTitle>Its roles</SectionTitle> : null}
       {live && !a.roles.length ? <Body muted>It holds no role. Offer it one from the role’s page.</Body> : null}

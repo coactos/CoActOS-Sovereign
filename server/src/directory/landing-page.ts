@@ -10,7 +10,7 @@
 import type { SpaceListingView } from './space-directory-service.js';
 import { PUBLIC_STYLE } from '../public-style.js';
 
-const esc = (s: unknown): string => String(s ?? '')
+export const esc = (s: unknown): string => String(s ?? '')
   .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
   .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 

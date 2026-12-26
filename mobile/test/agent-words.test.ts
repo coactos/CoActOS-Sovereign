@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { actionWords, fromForm, nameOf, scheduleWords, toForm, useWords, webWords } from '../src/agent-words.js';
+import { TOOL_STEPS, actionWords, fromForm, nameOf, scheduleWords, toForm, useWords, webWords } from '../src/agent-words.js';
 
 test('what an agent did reads as a sentence, and a refusal says so', () => {
   assert.equal(actionWords({ tool: 'update_task', outcome: 'done' }), 'Updated a task');
@@ -42,4 +42,13 @@ test('when an agent works, and where on the web, in words', () => {
   assert.equal(scheduleWords(null), 'When it has a task');
   assert.equal(scheduleWords('mon,thu 14:30 Europe/Oslo'), 'When it has a task, and on Mon, Thu at 14:30');
   assert.equal(webWords('example.com,example.org'), 'Only example.com, example.org');
+});
+
+test('each AI tool is told the organization’s address, and where to type the code', () => {
+  const at = 'https://org.example/mcp';
+  for (const s of Object.values(TOOL_STEPS)) {
+    assert.ok(s.paste(at).includes(at));
+    assert.match(s.signIn, /Type this code there:$/);
+  }
+  assert.equal(TOOL_STEPS.code.paste(at), 'claude mcp add --transport http coactos https://org.example/mcp');
 });

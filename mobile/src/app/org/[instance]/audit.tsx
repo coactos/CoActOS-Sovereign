@@ -19,6 +19,9 @@ const WORDS: Array<[RegExp, string]> = [
   [/\/agent\/roles\/:id\/decline$/, 'Declined a role'],
   [/\/org\/agents\/links$/, 'Made a link for an AI agent'],
   [/\/org\/agents\/:id\/sponsor$/, 'Offered to answer for an AI agent'],
+  [/POST \/api\/v1\/org\/agents\/:id\/tools\/code$/, 'Asked for a code to connect an AI tool'],
+  [/\/org\/agents\/:id\/tools\/:tool$/, 'Disconnected an AI tool'],
+  [/\/oauth\/authorize$/, 'Connected an AI tool to an agent'],
   [/\/org\/agents\/:id\/step-back$/, 'Stopped answering for an AI agent'],
   [/\/org\/agents\/:id\/pause$/, 'Paused an AI agent'],
   [/\/org\/agents\/:id\/resume$/, 'Resumed an AI agent'],
@@ -61,7 +64,7 @@ const WORDS: Array<[RegExp, string]> = [
 
 const describe = (e: AuditEntry) => {
   const key = `${e.method} ${e.route}`;
-  if (e.route.endsWith('/agent/mcp')) return agentDid(e);
+  if (e.route === '/mcp' || e.route.endsWith('/agent/mcp')) return agentDid(e);
   const word = WORDS.find(([r]) => r.test(key))?.[1];
   return word ?? key;
 };

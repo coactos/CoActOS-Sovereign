@@ -32,12 +32,25 @@ export interface AgentView<T = string> extends AgentCard {
   use: AgentUse | null;
   /** When the organization's agent service runs it. Only for its sponsor and organization admins. */
   hosting: AgentHosting | null;
+  /** For an agent whose keys come from its sponsor's own identity: what its sponsor's phone needs to use them. Only for that person. */
+  keys: { label: string; log: string[] } | null;
+  /** The AI tools connected to it, latest first. Only for its sponsor and organization admins. */
+  tools: AgentToolConnection<T>[];
   /** The roles it holds that the viewer may see. */
   roles: Array<{ id: string; name: string; circleName: string | null }>;
   /** What the viewer is to sign to become (or stay) its sponsor. */
   toSign: string | null;
-  can: { pause: boolean; resume: boolean; end: boolean; sponsor: boolean; stepBack: boolean };
+  can: { pause: boolean; resume: boolean; end: boolean; sponsor: boolean; stepBack: boolean; connect: boolean };
 }
+
+/** An AI tool, such as Claude or ChatGPT, that signed in to work as an agent. `name` is what the tool calls itself; `where` is the address it signed in from. */
+export interface AgentToolConnection<T = string> { id: string; name: string; where: string; since: T; lastUsedAt: T | null }
+
+/** What to give an AI tool so that it can work as an agent: the address to add there, and the code its page asks for. */
+export interface AgentConnectCode<T = string> { address: string; code: string; expiresAt: T }
+
+/** An agent may be connected to this many AI tools at a time. */
+export const TOOLS_PER_AGENT = 5;
 
 /**
  * AI use in one calendar month (UTC). `resting`: it has reached its monthly limit and starts

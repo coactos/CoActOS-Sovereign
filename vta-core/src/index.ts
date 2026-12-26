@@ -58,6 +58,7 @@ export {
   requireSeedControls,
   ROOT_SEED_KEY,
   type AgentHost,
+  type AgentKeys,
   type AppContextBundle,
   type SecretStore,
   type VtaSummary,
@@ -71,7 +72,7 @@ export {
 export {
   BACKUP_VERSION, BackupFileError, checkBackupFile, openBackup, sealBackup, type BackupProblem,
 } from './backup/backup-file.js';
-export { rotationKeyPair, rotationSeed, ROTATION_DERIVATION_SCHEME } from './identity/seed-keys.js';
+export { agentSeed, rotationKeyPair, rotationSeed, ROTATION_DERIVATION_SCHEME } from './identity/seed-keys.js';
 export {
   SPACE_RECORDS_VERSION,
   SpaceRecordsError,

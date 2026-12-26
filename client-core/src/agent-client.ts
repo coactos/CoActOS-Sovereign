@@ -3,7 +3,7 @@
  * with that program; here it asks to join with a sponsor, signs in at the agent door, and
  * answers the roles it is offered.
  */
-import { agentCode, primitives, type AgentHost, type AppContextBundle } from '@coactos/vta-core';
+import { agentCode, primitives, type AgentKeys, type AppContextBundle } from '@coactos/vta-core';
 import type { AgentSelf, AgentUse } from './agents.js';
 import { encodeLog } from './coactos-client.js';
 import { InstanceClient } from './instance-client.js';
@@ -28,12 +28,12 @@ export function mcpHeaders(message: McpMessage, version?: string): Record<string
 }
 
 export class AgentClient {
-  readonly #host: AgentHost;
+  readonly #host: AgentKeys;
   readonly #fetch: typeof fetch | undefined;
   #bundle: AppContextBundle | null = null;
   readonly #tokens = new Map<string, { accessToken: string; expiresAt: number }>();
 
-  constructor(host: AgentHost, opts: { fetch?: typeof fetch } = {}) {
+  constructor(host: AgentKeys, opts: { fetch?: typeof fetch } = {}) {
     this.#host = host;
     this.#fetch = opts.fetch;
   }
@@ -47,8 +47,11 @@ export class AgentClient {
     return (await this.#context()).vtaDid;
   }
 
-  /** Ask to join with a member's link (coactos://agent?…). That member then has to sign on their phone. */
-  async connect(rawLink: string, name: string, about = ''): Promise<{ instance: string; orgName: string; sponsor: string; code: string }> {
+  /**
+   * Ask to join with a member's link (coactos://agent?…). That member then has to sign on their phone.
+   * `keyLabel`: for an agent whose keys come from its sponsor's own (see vta-core's `agentSeed`), what they were made with.
+   */
+  async connect(rawLink: string, name: string, about = '', keyLabel?: string): Promise<{ instance: string; orgName: string; sponsor: string; code: string }> {
     const link = parseCoactosLink(rawLink);
     if (link.kind !== 'agent') throw new Error('That is not a link for an AI agent.');
     const api = this.#api(link.instance);
@@ -57,6 +60,7 @@ export class AgentClient {
     const { nonce, signature } = await this.#prove(api, 'agent-connect');
     const out = await api.agentConnect({
       token: link.token, name, about, did: bundle.vtaDid, rotationLog: encodeLog(await this.#host.rotationLog()), delegation: bundle.delegation, nonce, signature,
+      ...(keyLabel ? { keyLabel } : {}),
     });
     return { instance: api.baseUrl, orgName: out.orgName, sponsor: out.sponsor, code: agentCode(bundle.vtaDid) };
   }

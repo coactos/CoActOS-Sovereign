@@ -1,7 +1,6 @@
 /** The organization's AI agents, who answers for each, and adding one. */
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { Text, View } from 'react-native';
-import * as Clipboard from 'expo-clipboard';
 import { useRouter } from 'expo-router';
 import { AGENT_STATE } from '../../../agent-words';
 import { SparkIcon } from '../../../icons';
@@ -13,8 +12,6 @@ export default function Agents() {
   const t = useTheme();
   const router = useRouter();
   const { data, error, act, reload, session } = useLoad((s, tok) => s.api.agents(tok), []);
-  const [link, setLink] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
   const base = session ? `/org/${orgParam(session.instance)}` : '';
   const agents = data?.agents ?? [];
   const hosting = data?.hosting ?? null;
@@ -56,18 +53,9 @@ export default function Agents() {
         </>
       ) : null}
       {data?.canAdd ? (
-        link ? (
-          <Card>
-            <Text style={{ color: t.fg, fontSize: 16, fontWeight: '600' }}>Give this link to the program that runs your agent</Text>
-            <Body muted style={{ marginTop: 6 }}>It works once, for 30 minutes. The agent then shows a code, and you are asked to sign for it on your phone.</Body>
-            <Text selectable style={{ color: t.fg, fontSize: 14, marginBottom: 10 }}>{link}</Text>
-            <Button label={copied ? 'Copied' : 'Copy the link'} kind="secondary" onPress={() => { void Clipboard.setStringAsync(link); setCopied(true); }} />
-          </Card>
-        ) : (
-          <Button label={hosting?.slots ? 'Connect an agent you run yourself' : 'Add an AI agent'} kind={hosting?.slots ? 'secondary' : 'primary'} onPress={() => void act(async (s, tok) => { setLink((await s.api.createAgentLink(tok)).link); setCopied(false); })} />
-        )
+        <Button label={hosting?.slots ? 'Bring your own agent' : 'Add an AI agent'} kind={hosting?.slots ? 'secondary' : 'primary'} onPress={() => router.push(`${base}/own-agent` as never)} />
       ) : null}
-      {data?.canAdd && !link ? <Body muted style={{ marginTop: 8 }}>You will answer for it. One person can answer for at most {data.perSponsor} agents.</Body> : null}
+      {data?.canAdd ? <Body muted style={{ marginTop: 8 }}>Use Claude, ChatGPT or another AI tool you have. You will answer for it. One person can answer for at most {data.perSponsor} agents.</Body> : null}
       {ended.length ? <SectionTitle>Ended</SectionTitle> : null}
       {ended.map(row)}
     </Screen>
