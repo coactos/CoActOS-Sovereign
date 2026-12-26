@@ -28,6 +28,8 @@ export interface Config {
   /** Hosting control plane the instance reports to. Unset = standalone. */
   controlUrl: string | undefined;
   controlToken: string | undefined;
+  /** What the agent service signs in with here. Unset = no hosted agents. */
+  agentsToken: string | undefined;
   /** Native push credentials (APNs key + FCM service account). Unset = no push. */
   push: PushConfig;
   /** The org's attached trust hub (utility server) — Option A. Unset = standalone. */
@@ -67,6 +69,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     directoryUrl: env.COACTOS_DIRECTORY_URL?.trim().replace(/\/+$/, '') || undefined,
     controlUrl: env.COACTOS_CONTROL_URL?.trim().replace(/\/+$/, '') || undefined,
     controlToken: env.COACTOS_CONTROL_TOKEN?.trim() || undefined,
+    agentsToken: env.COACTOS_AGENTS_TOKEN?.trim() || undefined,
     push: {
       apns: env.COACTOS_APNS_KEY_PATH?.trim()
         ? { keyPath: env.COACTOS_APNS_KEY_PATH.trim(), keyId: env.COACTOS_APNS_KEY_ID?.trim() ?? '', teamId: env.COACTOS_APNS_TEAM_ID?.trim() ?? '', bundleId: env.COACTOS_APNS_BUNDLE_ID?.trim() ?? '', environment: env.COACTOS_APNS_ENVIRONMENT?.trim() === 'sandbox' ? 'sandbox' : 'production' }

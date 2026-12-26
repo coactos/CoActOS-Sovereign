@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import { Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { AGENT_STATE, endsSoon, longDate, useWords } from '../../../../agent-words';
+import { AGENT_STATE, dollars, endsSoon, longDate, scheduleWords, useWords, webWords } from '../../../../agent-words';
 import { AgentActivity } from '../../../../agent-activity';
 import { RolesIcon } from '../../../../icons';
 import { useOrg } from '../../../../org-context';
@@ -68,6 +68,21 @@ export default function Agent() {
         {a.use && live ? line('AI use', useWords(a.use).line) : null}
         {a.use && live && useWords(a.use).note ? <Body muted style={{ marginTop: 6, marginBottom: 0 }}>{useWords(a.use).note}</Body> : null}
       </Card>
+
+      {a.hosting && live ? (
+        <>
+          <SectionTitle>How it works</SectionTitle>
+          <Card>
+            {line('When', scheduleWords(a.hosting.settings.schedule))}
+            {line('Web', webWords(a.hosting.settings.web))}
+            {line('Limits', `${dollars(a.hosting.settings.runCents)} a run, ${dollars(a.hosting.settings.monthCents)} a month`)}
+            {a.hosting.settings.instructions ? line('Instructions', a.hosting.settings.instructions) : null}
+            {a.hosting.pending ? <Body muted style={{ marginTop: 8, marginBottom: 0 }}>Your last change takes effect within a minute or so.</Body> : null}
+            <ErrorText error={a.hosting.error || null} />
+            <Button label="Change" kind="secondary" onPress={() => router.push(`${base}/agent-setup?id=${encodeURIComponent(a.id)}` as never)} />
+          </Card>
+        </>
+      ) : null}
 
       {live ? <SectionTitle>Its roles</SectionTitle> : null}
       {live && !a.roles.length ? <Body muted>It holds no role. Offer it one from the role’s page.</Body> : null}

@@ -86,11 +86,16 @@ export default function Sign() {
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id: string }>();
   const { me } = useOrg();
-  const { data, error, act, session } = useLoad((s, tok) => s.api.ceremony(tok, id), [id]);
+  const { data: loaded, error, act, session } = useLoad(async (s, tok) => {
+    const ceremony = await s.api.ceremony(tok, id);
+    const did = ceremony.artifactType === AGENT_SPONSORSHIP ? ceremony.artifact.agent?.did : null;
+    return { ceremony, hosted: did ? (await s.api.agents(tok)).agents.some((x) => x.did === did && x.hosting) : false };
+  }, [id]);
   const [busy, setBusy] = useState(false);
   const [signError, setSignError] = useState<string | null>(null);
 
-  if (!data) return <Screen title="Sign" onBack={() => router.back()}><ErrorText error={error} /></Screen>;
+  if (!loaded) return <Screen title="Sign" onBack={() => router.back()}><ErrorText error={error} /></Screen>;
+  const { ceremony: data, hosted } = loaded;
   const a = data.artifact;
   const mySlot = data.signers.find((s) => s.did === me?.did && !s.signedAt);
   const myTurn = data.status === 'open' && data.waitingFor?.did === me?.did && mySlot;
@@ -114,7 +119,7 @@ export default function Sign() {
       {data.artifactType === 'role-assignment' ? <RoleAssignment a={a} intent={mySlot?.intent} />
         : data.artifactType === 'decision-record' ? <DecisionRecord a={a} />
         : data.artifactType === 'agreement' ? <AgreementText a={a} />
-        : data.artifactType === AGENT_SPONSORSHIP ? <AgentSponsorship a={a} />
+        : data.artifactType === AGENT_SPONSORSHIP ? <AgentSponsorship a={a} hosted={hosted} />
         : data.artifactType === 'meeting-minutes' ? <MeetingMinutes a={a} /> : (
         <Card><Text style={{ color: t.fg }} selectable>{JSON.stringify(a, null, 2)}</Text></Card>
       )}
@@ -152,7 +157,7 @@ export default function Sign() {
 }
 
 /** Asked of the person who will answer for an AI agent: which agent, what it means, and until when. */
-function AgentSponsorship({ a }: { a: Record<string, any> }) {
+function AgentSponsorship({ a, hosted }: { a: Record<string, any>; hosted: boolean }) {
   const t = useTheme();
   return (
     <>
@@ -162,8 +167,12 @@ function AgentSponsorship({ a }: { a: Record<string, any> }) {
         <Text style={{ color: t.muted, fontSize: 14, marginTop: 8 }}>In {a.organization?.name}, until</Text>
         <Text style={{ color: t.fg, fontSize: 16 }}>{longDate(a.validUntil)}</Text>
       </Card>
-      <Body>Check that the computer running the agent shows this code:</Body>
-      <Card><Body style={{ fontSize: 20, fontWeight: '700', letterSpacing: 1, textAlign: 'center', marginBottom: 0 }}>{agentCode(String(a.agent?.did))}</Body></Card>
+      {hosted ? <Body>It runs on your organization’s agent service, which made it when it was asked for in the app.</Body> : (
+        <>
+          <Body>Check that the computer running the agent shows this code:</Body>
+          <Card><Body style={{ fontSize: 20, fontWeight: '700', letterSpacing: 1, textAlign: 'center', marginBottom: 0 }}>{agentCode(String(a.agent?.did))}</Body></Card>
+        </>
+      )}
       <Body muted>What it does here is recorded with {a.sponsor?.name}’s name beside it. It can only do what its roles allow, and {a.sponsor?.name} can pause it or stop answering for it at any time.</Body>
     </>
   );

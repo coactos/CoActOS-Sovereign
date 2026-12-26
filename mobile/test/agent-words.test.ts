@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { actionWords, nameOf, useWords } from '../src/agent-words.js';
+import { actionWords, fromForm, nameOf, scheduleWords, toForm, useWords, webWords } from '../src/agent-words.js';
 
 test('what an agent did reads as a sentence, and a refusal says so', () => {
   assert.equal(actionWords({ tool: 'update_task', outcome: 'done' }), 'Updated a task');
@@ -21,4 +21,25 @@ test('AI use says what was used, of what, and why an agent has stopped', () => {
   assert.match(useWords(u).line, /^\$1\.20 of \$10\.00 in .+, over 1 run$/);
   assert.equal(useWords(u).note, null);
   assert.match(useWords({ ...u, state: 'resting' }).note!, /until next month/);
+});
+
+test('the form for an agent gives back the settings it was opened with, and says what is wrong', () => {
+  const limits = { slots: 1, mostRunCents: 100, mostMonthCents: 1000 };
+  const s = { instructions: 'Be brief.', web: 'example.com,example.org', runCents: 25, monthCents: 200, schedule: 'weekdays 09:00 Europe/Oslo' };
+  assert.deepEqual(fromForm(toForm(s, limits), limits), s);
+  const other = { ...s, web: 'any', schedule: 'mon,thu 14:30 Europe/Oslo' };
+  assert.deepEqual(fromForm(toForm(other, limits), limits), other);
+  const fresh = toForm(null, limits, 'Europe/Oslo');
+  assert.deepEqual(fromForm(fresh, limits), { instructions: '', web: 'none', runCents: 50, monthCents: 500, schedule: null });
+  assert.equal(fromForm({ ...fresh, run: '0,75' }, limits).runCents, 75);
+  assert.throws(() => fromForm({ ...fresh, run: 'lots' }, limits), /amounts in dollars/);
+  assert.throws(() => fromForm({ ...fresh, run: '2' }, limits), /at most \$1\.00/);
+  assert.throws(() => fromForm({ ...fresh, when: 'daily', time: '9' }, limits), /09:00/);
+  assert.throws(() => fromForm({ ...fresh, web: 'sites' }, limits), /websites/);
+});
+
+test('when an agent works, and where on the web, in words', () => {
+  assert.equal(scheduleWords(null), 'When it has a task');
+  assert.equal(scheduleWords('mon,thu 14:30 Europe/Oslo'), 'When it has a task, and on Mon, Thu at 14:30');
+  assert.equal(webWords('example.com,example.org'), 'Only example.com, example.org');
 });

@@ -97,6 +97,23 @@ export class Service {
     return { cents: r.cents, runs: r.runs };
   }
 
+  /**
+   * What an organization may still spend this month on the agents it got in the app: as much as all
+   * its places together. Ending an agent and getting another one does not start the count afresh.
+   */
+  #leftForOrganization(a: AgentRow): number {
+    const h = a.order_id && this.#db.prepare('SELECT slots * most_month_cents AS most FROM hosts WHERE instance = ?').get(a.instance) as { most: number } | undefined;
+    if (!h) return Infinity;
+    return h.most - this.spentBy(a.instance!);
+  }
+
+  spentBy(instance: string, month = monthOf(this.#now())): number {
+    return (this.#db.prepare(
+      `SELECT coalesce(sum(CASE WHEN ended_at IS NULL THEN limit_cents ELSE cost_cents END), 0) AS cents
+         FROM runs WHERE instance = ? AND strftime('%Y-%m', started_at / 1000, 'unixepoch') = ?`,
+    ).get(instance, month) as { cents: number }).cents;
+  }
+
   // ── one agent ───────────────────────────────────────────────────────────
 
   async #step(a: AgentRow): Promise<void> {
@@ -110,7 +127,7 @@ export class Service {
     const client = await this.#store.client(a);
     const me = await client.me(a.instance); // refused, with the reason, while nobody answers for it or it is paused
     for (const r of me.roles) if (r.status === 'offered' && r.ceremonyId) await client.acceptRole(a.instance, r.ceremonyId);
-    const left = a.month_cents - this.spent(a.id).cents;
+    const left = Math.min(a.month_cents - this.spent(a.id).cents, this.#leftForOrganization(a));
     if (left < LEAST_CENTS) return this.#tell(a, 'resting'); // what waits stays new, and is taken up when there is room again
     if (!a.told?.includes('"trouble"')) await this.#tell(a, 'ok'); // trouble is over once it has worked again
 
@@ -159,8 +176,8 @@ export class Service {
     if (this.#open() >= this.#atOnce) return this.#store.set(a.id, { look_at: now }); // its turn comes
     const id = randomBytes(9).toString('hex');
     // On record before it begins, so that nothing can be spent that is not counted.
-    this.#db.prepare(`INSERT INTO runs (id, agent_id, agent_name, state, why, started_at, limit_cents, seen, signed_in_at) VALUES (?, ?, ?, 'starting', ?, ?, ?, ?, ?)`)
-      .run(id, a.id, a.name, o.why.join(', '), now, o.limit, JSON.stringify(o.news.keys), now);
+    this.#db.prepare(`INSERT INTO runs (id, agent_id, agent_name, state, why, started_at, limit_cents, seen, signed_in_at, instance) VALUES (?, ?, ?, 'starting', ?, ?, ?, ?, ?, ?)`)
+      .run(id, a.id, a.name, o.why.join(', '), now, o.limit, JSON.stringify(o.news.keys), now, a.instance);
     this.#store.set(a.id, { wake: 0, ...(o.due ? { next_at: nextTime(a.schedule!, new Date(now)).getTime() } : {}) });
     this.#log(`${a.name}: starts, for ${o.why.join(', ')}, with up to $${(o.limit / 100).toFixed(2)}`);
     try {
@@ -236,7 +253,7 @@ export class Service {
       throw err;
     }
     this.#log(`${a.name}: ${state}, $${(cents / 100).toFixed(2)}${error ? `. ${error}` : ''}`);
-    await this.#tell(a, trouble ? 'trouble' : a.month_cents - this.spent(a.id).cents < LEAST_CENTS ? 'resting' : 'ok');
+    await this.#tell(a, trouble ? 'trouble' : Math.min(a.month_cents - this.spent(a.id).cents, this.#leftForOrganization(a)) < LEAST_CENTS ? 'resting' : 'ok');
   }
 
   async #signIn(a: AgentRow, client: AgentClient, door: string): Promise<Access> {

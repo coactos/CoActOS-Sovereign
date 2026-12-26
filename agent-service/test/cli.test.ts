@@ -71,3 +71,17 @@ test('an agent is taken over, looked after, and removed', async () => {
   assert.match((await run('runs', 'Robin')).out, /working +up to \$0\.25/);
   assert.match((await run('remove', 'Robin')).out, /working now/);
 });
+
+test('an organization is let in with a token of its own, which is shown once', async () => {
+  assert.match((await run('serve', 'org.example.com')).out, /how many agents/);
+  assert.match((await run('serve', 'http://org.example.com', '--agents', '1')).out, /https/);
+  const first = await run('serve', 'org.example.com', '--agents', '2', '--most-month', '5');
+  assert.match(first.out, /https:\/\/org\.example\.com may have 2 agents, each at most \$1\.00 a run and \$5\.00 a month: up to \$10\.00/);
+  assert.match(first.out, /^COACTOS_AGENTS_TOKEN=[\w-]{43}$/m);
+  const again = await run('serve', 'org.example.com', '--agents', '3');
+  assert.equal(again.code, 0, again.out);
+  assert.ok(!/TOKEN/.test(again.out));
+  assert.match((await run('served')).out, /0 of 3 agents, \$0\.00 of \$30\.00/);
+  assert.equal((await run('unserve', 'org.example.com')).code, 0);
+  assert.match((await run('served')).out, /No organization/);
+});

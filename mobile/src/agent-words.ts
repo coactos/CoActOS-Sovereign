@@ -1,5 +1,5 @@
 /** How the app says where an AI agent stands. */
-import type { AgentAction, AgentState, AgentUse } from '@coactos/client-core';
+import { checkHosting, type AgentAction, type AgentState, type AgentUse, type HostingLimits, type HostingSettings } from '@coactos/client-core';
 
 export const AGENT_STATE: Record<AgentState, { label: string; tone: 'muted' | 'ok' | 'danger' | 'warm' }> = {
   waiting: { label: 'Waiting for its sponsor', tone: 'warm' },
@@ -18,7 +18,7 @@ export const longDate = (d: string): string => new Date(d).toLocaleDateString(un
 /** A person's or agent's name, saying so when it is an AI agent. */
 export const nameOf = (p: { displayName: string; agent?: boolean }): string => (p.agent ? `${p.displayName} (AI agent)` : p.displayName);
 
-const dollars = (cents: number): string => `$${(cents / 100).toFixed(2)}`;
+export const dollars = (cents: number): string => `$${(cents / 100).toFixed(2)}`;
 /** "$1.20 of $10.00 in December, over 9 runs", and what to know when it has stopped. */
 export function useWords(u: AgentUse): { line: string; note: string | null } {
   const month = new Date(`${u.month}-15T12:00:00`).toLocaleDateString(undefined, { month: 'long' });
@@ -44,3 +44,45 @@ export function actionWords(a: Pick<AgentAction, 'tool' | 'outcome'>): string {
   if (a.outcome === 'waiting' && a.tool === 'update_task') return 'Asked to finish a task';
   return `${DID[a.tool] ?? a.tool}${a.outcome === 'working' ? ' (did not finish)' : ''}`;
 }
+
+/** An agent's settings as a person fills them in. `kept`: a schedule the form has no choice for, left as it is. */
+export interface HostingForm {
+  instructions: string;
+  web: 'none' | 'sites' | 'any';
+  sites: string;
+  when: 'work' | 'weekdays' | 'daily' | 'kept';
+  time: string;
+  zone: string;
+  run: string;
+  month: string;
+  kept: string | null;
+}
+const plain = (cents: number): string => (cents / 100).toFixed(2);
+
+export function toForm(s: HostingSettings | null, limits: HostingLimits, here = Intl.DateTimeFormat().resolvedOptions().timeZone): HostingForm {
+  const [days, time, zone] = s?.schedule?.split(' ') ?? [];
+  return {
+    instructions: s?.instructions ?? '',
+    web: !s || s.web === 'none' ? 'none' : s.web === 'any' ? 'any' : 'sites', sites: s && s.web !== 'none' && s.web !== 'any' ? s.web.replace(/,/g, ', ') : '',
+    when: !days ? 'work' : days === 'daily' || days === 'weekdays' ? days : 'kept', time: time ?? '09:00', zone: zone ?? here, kept: s?.schedule ?? null,
+    run: plain(s?.runCents ?? Math.min(50, limits.mostRunCents)), month: plain(s?.monthCents ?? Math.min(500, limits.mostMonthCents)),
+  };
+}
+
+/** Throws with what is wrong, in words for the person who filled it in. */
+export function fromForm(f: HostingForm, limits: HostingLimits): HostingSettings {
+  const cents = (text: string) => (/^\d{1,6}([.,]\d{1,2})?$/.test(text.trim()) ? Math.round(Number(text.trim().replace(',', '.')) * 100) : NaN);
+  return checkHosting({
+    instructions: f.instructions, web: f.web === 'sites' ? f.sites : f.web, runCents: cents(f.run), monthCents: cents(f.month),
+    schedule: f.when === 'work' ? null : f.when === 'kept' ? f.kept : `${f.when} ${f.time.trim() || '?'} ${f.zone}`,
+  }, limits);
+}
+
+/** "Works when it has a task", "Works every weekday at 09:00 too". */
+export function scheduleWords(schedule: string | null): string {
+  if (!schedule) return 'When it has a task';
+  const [days, time] = schedule.split(' ');
+  return `When it has a task, and ${days === 'daily' ? 'every day' : days === 'weekdays' ? 'every weekday' : `on ${days.split(',').map((d) => d[0].toUpperCase() + d.slice(1)).join(', ')}`} at ${time}`;
+}
+
+export const webWords = (web: string): string => (web === 'none' ? 'No' : web === 'any' ? 'Yes, any site' : `Only ${web.replace(/,/g, ', ')}`);

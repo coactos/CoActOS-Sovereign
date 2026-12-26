@@ -90,6 +90,7 @@ async function main(command: string): Promise<void> {
     webDir: config.webDir,
     directoryUrl: config.directoryUrl,
     pushConfig: config.push,
+    agentsToken: config.agentsToken,
     onClaimed: async (info) => {
       await pushClaimed(controlCfg, info.domain, info.vtnDid);
       try { await pushUsage(controlCfg, config.domain, await computeUsageDigest(db)); } catch { /* best effort */ }

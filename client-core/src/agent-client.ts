@@ -43,6 +43,10 @@ export class AgentClient {
     return agentCode((await this.#context()).vtaDid);
   }
 
+  async did(): Promise<string> {
+    return (await this.#context()).vtaDid;
+  }
+
   /** Ask to join with a member's link (coactos://agent?…). That member then has to sign on their phone. */
   async connect(rawLink: string, name: string, about = ''): Promise<{ instance: string; orgName: string; sponsor: string; code: string }> {
     const link = parseCoactosLink(rawLink);

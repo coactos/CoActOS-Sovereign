@@ -8,6 +8,7 @@ import type { DecisionLog, DecisionTask, DecisionTaskInput, Task, TaskComment, T
 import type { DocumentDetail, DocumentEvent, DocumentSummary } from './documents.js';
 import type { FeeStanding, NewPaymentItem, Payment, PaymentItem, PaymentSettings, PaymentsOverview } from './payments.js';
 import type { FinanceTransactions, FinanceBalance, FinanceBudget, FinanceDashboard, FinancePeriod, FinanceTransaction, NewBalance, NewBudget, NewTransaction, TransactionKind } from './finances.js';
+import type { HostPlan, HostReport, HostingInfo, HostingSettings } from './agent-hosting.js';
 import type { AgentAction, AgentCard, AgentSelf, AgentUse, AgentView } from './agents.js';
 import type { RequiredSkill, RoleAction, RoleRequest, RoleSpending } from './roles.js';
 import type { SharedSkill, SkillLevel, SkillSnapshot } from './skills.js';
@@ -1057,7 +1058,7 @@ export class InstanceClient {
   // ── AI agents ───────────────────────────────────────────────────────────
 
   agents(token: string) {
-    return this.#call<{ agents: AgentView[]; canAdd: boolean; perSponsor: number }>('GET', '/api/v1/org/agents', { token });
+    return this.#call<{ agents: AgentView[]; canAdd: boolean; perSponsor: number; hosting?: HostingInfo | null }>('GET', '/api/v1/org/agents', { token });
   }
 
   agent(token: string, id: string) {
@@ -1067,6 +1068,28 @@ export class InstanceClient {
   /** A one-time link for the program that runs the agent. You are asked to be its sponsor. */
   createAgentLink(token: string) {
     return this.#call<{ link: string; expiresAt: string }>('POST', '/api/v1/org/agents/links', { token, body: {} });
+  }
+
+  /** Ask the organization's agent service for an agent. You are asked to sign for it once it is there. */
+  orderAgent(token: string, body: { name: string; about: string; settings: HostingSettings }) {
+    return this.#call<{ id: string }>('POST', '/api/v1/org/agents/hosting', { token, body });
+  }
+
+  retryAgentOrder(token: string, id: string) {
+    return this.#call<{ ok: true }>('POST', `/api/v1/org/agents/hosting/${encodeURIComponent(id)}/retry`, { token, body: {} });
+  }
+
+  cancelAgentOrder(token: string, id: string) {
+    return this.#call<{ ok: true }>('DELETE', `/api/v1/org/agents/hosting/${encodeURIComponent(id)}`, { token });
+  }
+
+  changeAgentHosting(token: string, id: string, settings: HostingSettings) {
+    return this.#call<{ agent: AgentView }>('PUT', `/api/v1/org/agents/${encodeURIComponent(id)}/hosting`, { token, body: { settings } });
+  }
+
+  /** For the agent service, with the token it shares with this organization's server. */
+  agentHostSync(hostToken: string, report: HostReport) {
+    return this.#call<HostPlan>('POST', '/api/v1/agent-host/sync', { token: hostToken, body: report });
   }
 
   /** Answer for an agent (or for longer for yours): returns what to sign on the phone. */

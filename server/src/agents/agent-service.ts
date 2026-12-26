@@ -31,6 +31,7 @@ import type { NotificationService } from '../notifications/notification-service.
 import type { RoleService } from '../roles/role-service.js';
 import type { SignatureService } from '../signatures/signature-service.js';
 import { AGENT_SQL, agentState } from './agent-standing.js';
+import { hostingOf } from './agent-hosting.js';
 
 const LINK_MINUTES = 30;
 const WARN_DAYS = 7;
@@ -210,9 +211,10 @@ export class AgentService {
          pause_reason = '', ended_at = NULL, ended_by = NULL, ai_use = NULL`,
       [id, did, name, about, body.rotationLog, body.delegation],
     );
+    if (l.hosting_id) await this.#db.query("UPDATE app.agent_hosting SET identity_uuid = $2, status = 'made' WHERE id = $1 AND status = 'wanted'", [l.hosting_id, id]);
     const ceremonyId = await this.#ask(sponsor, await this.#row(id));
     await this.#d.notifications.notify([sponsor.identityUuid], {
-      kind: 'agent.to_sponsor', title: `Will you answer for ${name}?`, body: 'An AI agent asks to join with you as its sponsor. Compare its code, then sign on your phone.', link: `sign/${ceremonyId}`,
+      kind: 'agent.to_sponsor', title: `Will you answer for ${name}?`, body: l.hosting_id ? 'The agent you asked for is ready to join. Sign for it on your phone.' : 'An AI agent asks to join with you as its sponsor. Compare its code, then sign on your phone.', link: `sign/${ceremonyId}`,
     });
     return { orgName: (await this.#org()).org_name, did, sponsor: sponsor.displayName };
   }
@@ -364,6 +366,16 @@ export class AgentService {
 
   // ── helpers ─────────────────────────────────────────────────────────────
 
+  async requireMaySponsor(m: AuthedMember): Promise<void> {
+    await this.#maySponsor(m);
+  }
+
+  /** One that asked to join and never can, because its keys are gone. */
+  async turnAway(id: string): Promise<void> {
+    const r = await this.#db.query("UPDATE app.agents SET status = 'ended', ended_at = now() WHERE identity_uuid = $1 AND status = 'waiting'", [id]);
+    if (r.rowCount) await this.#close('identity_uuid = $1', [id], 'it could not be set up');
+  }
+
   /** The rule allows it, and they do not already answer for as many as one person may. */
   async #maySponsor(m: AuthedMember) {
     await this.#d.governance.require(m, 'agent.sponsor', null);
@@ -426,7 +438,7 @@ export class AgentService {
       sponsor: r.sponsor_did ? { did: r.sponsor_did, displayName: r.sponsor_name } : null, validUntil: r.valid_until ?? null,
       paused: live && r.paused_at ? { by: pausedBy, as: r.paused_as, at: r.paused_at, reason: r.pause_reason } : null,
       roles: roles.map((x) => ({ id: x.id, name: x.name, circleName: x.circle_name })),
-      toSign, use: manage ? r.ai_use ?? null : null,
+      toSign, use: manage ? r.ai_use ?? null : null, hosting: manage && r.status !== 'ended' ? await hostingOf(this.#db, r.identity_uuid) : null,
       can: {
         pause: live && manage && (!r.paused_at || (!mine && r.paused_as === 'sponsor')),
         resume: live && manage && Boolean(r.paused_at) && this.#mayResume(m, r),

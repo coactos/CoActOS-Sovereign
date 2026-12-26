@@ -34,6 +34,8 @@ services:
       COACTOS_DIRECTORY_URL: ${COACTOS_DIRECTORY_URL:-}
       COACTOS_CONTROL_URL: ${COACTOS_CONTROL_URL:-}
       COACTOS_CONTROL_TOKEN: ${COACTOS_CONTROL_TOKEN:-}
+      # Optional: the agent service that runs AI agents for this organization (see agent-service/).
+      COACTOS_AGENTS_TOKEN: ${COACTOS_AGENTS_TOKEN:-}
       # Option A: the org's trust hub (utility server). Unset = standalone.
       # See docs/utility-server-integration.md + deploy/utility-hub/.
       COACTOS_TRUST_HUB_URL: ${COACTOS_TRUST_HUB_URL:-}

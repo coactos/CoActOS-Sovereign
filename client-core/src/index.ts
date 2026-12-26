@@ -17,6 +17,7 @@ export * from './documents.js';
 export * from './finances.js';
 export * from './roles.js';
 export * from './agents.js';
+export * from './agent-hosting.js';
 export * from './agent-client.js';
 export * from './skills.js';
 export * from './org-sync.js';

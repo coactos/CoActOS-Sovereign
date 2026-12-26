@@ -32,6 +32,23 @@ export interface AgentRow {
   /** What its sponsor was last told, to not repeat it. */
   told: string | null;
   created_at: number;
+  /** Its number at the organization's server, when it is on that server's list. */
+  order_id: string | null;
+  /** The settings it works with, as numbered there. */
+  version: number;
+  /** 1: its settings were changed here since, which that server is still to hear. */
+  edited: number;
+}
+
+/** An organization whose members can get agents from this service in the app. */
+export interface HostRow {
+  instance: string;
+  slots: number;
+  most_run_cents: number;
+  most_month_cents: number;
+  sealed_token: Uint8Array;
+  next_at: number;
+  note: string;
 }
 
 /** `starting`: it may or may not have begun at the runner. The last four are how a run ended. */
@@ -54,6 +71,8 @@ export interface RunRow {
   stopping: string | null;
   error: string | null;
   cleared: number;
+  /** The organization it worked for. */
+  instance: string | null;
 }
 
 export function openDb(path: string): DatabaseSync {
@@ -86,7 +105,6 @@ export function openDb(path: string): DatabaseSync {
       told         TEXT,
       created_at   INTEGER NOT NULL
     );
-    CREATE UNIQUE INDEX IF NOT EXISTS agents_name ON agents (lower(name));
     CREATE TABLE IF NOT EXISTS secrets (
       agent_id TEXT NOT NULL REFERENCES agents (id) ON DELETE CASCADE,
       name     TEXT NOT NULL,
@@ -119,6 +137,35 @@ export function openDb(path: string): DatabaseSync {
     CREATE INDEX IF NOT EXISTS runs_agent ON runs (agent_id, started_at);
     -- One run at a time for each agent, whatever else goes wrong.
     CREATE UNIQUE INDEX IF NOT EXISTS runs_open ON runs (agent_id) WHERE ended_at IS NULL;
-    CREATE TABLE IF NOT EXISTS notes (key TEXT PRIMARY KEY, value TEXT NOT NULL);`);
+    CREATE TABLE IF NOT EXISTS notes (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS hosts (
+      instance         TEXT PRIMARY KEY,
+      slots            INTEGER NOT NULL,
+      most_run_cents   INTEGER NOT NULL,
+      most_month_cents INTEGER NOT NULL,
+      sealed_token     BLOB NOT NULL,
+      next_at          INTEGER NOT NULL DEFAULT 0,
+      note             TEXT NOT NULL DEFAULT ''
+    );`);
+  addColumns(db);
   return db;
+}
+
+/** What came after the first version of these tables. */
+function addColumns(db: DatabaseSync): void {
+  const has = (table: string, column: string) => (db.prepare(`SELECT 1 FROM pragma_table_info('${table}') WHERE name = ?`).get(column)) !== undefined;
+  if (has('runs', 'instance') && has('agents', 'edited')) return;
+  db.exec('BEGIN IMMEDIATE'); // a command and the service may open it at the same time
+  try {
+    if (!has('agents', 'edited')) {
+      db.exec(`ALTER TABLE agents ADD COLUMN order_id TEXT; ALTER TABLE agents ADD COLUMN version INTEGER NOT NULL DEFAULT 0; ALTER TABLE agents ADD COLUMN edited INTEGER NOT NULL DEFAULT 0;
+        CREATE UNIQUE INDEX agents_order ON agents (order_id, instance) WHERE order_id IS NOT NULL;
+        DROP INDEX IF EXISTS agents_name`); // two organizations may each have an agent of the same name
+    }
+    if (!has('runs', 'instance')) db.exec('ALTER TABLE runs ADD COLUMN instance TEXT; UPDATE runs SET instance = (SELECT instance FROM agents WHERE id = runs.agent_id)');
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
 }

@@ -59,6 +59,7 @@ import { RateLimiter } from './rate-limit.js';
 import { readSecret } from './secrets.js';
 import { ORG_SCOPE } from '@coactos/client-core/workboards';
 import { AgentService } from './agents/agent-service.js';
+import { AgentHostingService } from './agents/agent-hosting.js';
 import { AgentTools, type CallNote } from './agents/agent-tools.js';
 import { answerMcp, mcpError } from './agents/mcp.js';
 import { VERSION } from '@coactos/client-core/version';
@@ -90,6 +91,8 @@ export interface AppDeps {
   webDir?: string;
   /** Public instance directory to push an opt-in org listing to (COACTOS_DIRECTORY_URL). */
   directoryUrl?: string;
+  /** What the agent service that runs agents for this organization signs in with (COACTOS_AGENTS_TOKEN). */
+  agentsToken?: string;
   /** Called when the founding admin claims the instance (push to the control plane). */
   onClaimed?: (info: { domain: string; vtnDid: string }) => void | Promise<void>;
   /** Where content-free push notifications go (default: direct APNs/FCM). */
@@ -161,6 +164,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     sessionSecret: readSecret(deps.secretsDir, 'session_secret'), communityKeySecret: readSecret(deps.secretsDir, 'community_key_secret'),
     members, governance, signatures, roles, circles, notifications,
   });
+  const hosting = new AgentHostingService({ db: deps.db, agents, publicUrl: deps.publicUrl, sessionSecret: readSecret(deps.secretsDir, 'session_secret'), token: deps.agentsToken });
   const agentTimer = setInterval(() => { void agents.tick().catch((err) => app.log.error(err)); }, 3_600_000);
   agentTimer.unref();
   app.decorate('agents', agents); // tests drive reminders with agents.tick(now)
@@ -901,7 +905,17 @@ document.addEventListener('click', function (e) {
 
   // Signing ceremonies: what waits for the member's signature, and signing it (on their phone).
   // ── AI agents ───────────────────────────────────────────────────────────
-  app.get(`${API}/org/agents`, { preHandler: requireMember }, async (req) => agents.list(req.member!));
+  app.get(`${API}/org/agents`, { preHandler: requireMember }, async (req) => {
+    const all = await agents.list(req.member!);
+    return { ...all, hosting: all.canAdd ? await hosting.info(req.member!) : null };
+  });
+  app.post<{ Body: Record<string, unknown> }>(`${API}/org/agents/hosting`, { preHandler: requireMember }, async (req) => hosting.order(req.member!, req.body ?? {}));
+  app.post<Id>(`${API}/org/agents/hosting/:id/retry`, { preHandler: requireMember }, async (req) => hosting.retry(req.member!, req.params.id));
+  app.delete<Id>(`${API}/org/agents/hosting/:id`, { preHandler: requireMember }, async (req) => hosting.cancel(req.member!, req.params.id));
+  app.put<Id & { Body: Record<string, unknown> }>(`${API}/org/agents/:id/hosting`, { preHandler: requireMember }, async (req) => {
+    await hosting.change(req.member!, req.params.id, req.body ?? {});
+    return agents.get(req.member!, req.params.id);
+  });
   app.post(`${API}/org/agents/links`, { preHandler: requireMember }, async (req) => agents.createLink(req.member!));
   app.get<Id>(`${API}/org/agents/:id`, { preHandler: requireMember }, async (req) => agents.get(req.member!, req.params.id));
   app.post<Id>(`${API}/org/agents/:id/sponsor`, { preHandler: requireMember }, async (req) => agents.sponsor(req.member!, req.params.id));
@@ -914,6 +928,9 @@ document.addEventListener('click', function (e) {
     await agents.requireMayManage(req.member!, req.params.id);
     return agentTools.activity(req.member!, req.params.id, /^\d+$/.test(req.query.before ?? '') ? Number(req.query.before) : undefined);
   });
+
+  // The service that runs agents for this organization asks here what is wanted of it.
+  app.post(`${API}/agent-host/sync`, { logLevel: 'warn', preHandler: async (req) => { req.auditNote = null; hosting.requireHost(req.headers.authorization); } }, async (req) => hosting.sync(req.body));
 
   // The agent door. An agent's sign-in works here and nowhere else.
   app.get<{ Querystring: { token?: string } }>(`${API}/agent/link`, { preHandler: limit(authLimiter) }, async (req) => agents.linkInfo(req.query.token));

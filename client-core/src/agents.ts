@@ -1,5 +1,7 @@
 /** AI agents that are members: what the app is told about them. */
 
+import type { AgentHosting } from './agent-hosting.js';
+
 /** The most agents one person answers for at a time. */
 export const AGENTS_PER_SPONSOR = 3;
 
@@ -28,6 +30,8 @@ export interface AgentView<T = string> extends AgentCard {
   paused: { by: string; as: 'sponsor' | 'admin'; at: T; reason: string } | null;
   /** Its AI use, as told by the program that runs it. Only for its sponsor and organization admins, and null until it has said so. */
   use: AgentUse | null;
+  /** When the organization's agent service runs it. Only for its sponsor and organization admins. */
+  hosting: AgentHosting | null;
   /** The roles it holds that the viewer may see. */
   roles: Array<{ id: string; name: string; circleName: string | null }>;
   /** What the viewer is to sign to become (or stay) its sponsor. */

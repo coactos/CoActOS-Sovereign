@@ -5,11 +5,12 @@ import { parseArgs } from 'node:util';
 import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { AgentStore, type Settings } from './agent-store.js';
+import { AgentStore, DEFAULTS, type Settings } from './agent-store.js';
 import { ClaudeRunner } from './claude-runner.js';
 import { googleMasterKey } from './google-kms.js';
 import { openDb, type AgentRow, type RunRow } from './db.js';
 import { fileMasterKey, newKey, type MasterKey } from './keys.js';
+import { Hosting } from './hosting.js';
 import { nextTime, readSchedule } from './schedule.js';
 import { Service } from './service.js';
 
@@ -22,6 +23,9 @@ const USAGE = `usage:
   wake <name>                                       work now, also if it was held
   hold <name> | release <name>                      stop it from working, or let it work again
   remove <name>                                     delete its keys here for good
+  serve <organization's address> [options]          let its members get agents here in the app; prints the token its server needs
+  served                                            the organizations that may, and what they use
+  unserve <organization's address>                  no new agents or changes from its app; the agents it has go on
   run                                               keep the agents working until stopped
   health                                            say whether \`run\` is alive
   check                                             try the master key and the sign-in at Anthropic; uses no AI
@@ -35,6 +39,10 @@ options:
   --month-limit <dollars>      the most a calendar month may cost, default 10
   --schedule "<when>"          "daily 09:00", "weekdays 09:00", "mon,thu 14:30" or "none"
   --zone <time zone>           default ${Intl.DateTimeFormat().resolvedOptions().timeZone}
+  --agents <number>            how many agents an organization may have here at a time (serve only)
+  --most-run <dollars>         the most its members may allow for one run, default 1 (serve only)
+  --most-month <dollars>       the most they may allow for one agent in a month, default 10 (serve only)
+  --new-token                  replace the token of its server (serve only)
   --web <sites>                the websites it may search and read: "example.com,example.org", "any" or "none" (default)
 
 The data is in AGENTS_DIR (default ~/coactos-agents). The master key is in Google Cloud KMS if AGENTS_KMS_KEY names one there,
@@ -45,7 +53,7 @@ const from = process.env.INIT_CWD ?? process.cwd(); // npm runs scripts from the
 const dir = resolve(from, process.env.AGENTS_DIR ?? join(homedir(), 'coactos-agents'));
 const dollars = (cents: number) => `$${(cents / 100).toFixed(2)}`;
 
-type Options = Record<string, string | undefined>;
+type Options = { [name: string]: string | undefined };
 
 function cents(text: string, what: string): number {
   if (!/^\d{1,5}(\.\d{1,2})?$/.test(text)) throw new Error(`--${what} must be an amount in dollars, such as 0.50.`);
@@ -85,8 +93,6 @@ function masterKey(mayCreate: boolean): MasterKey {
   return fileMasterKey(resolve(from, file ?? join(homedir(), '.coactos-agents.key')), mayCreate);
 }
 
-const DEFAULTS: Omit<Settings, 'name'> = { about: '', model: 'claude-sonnet-5-6', instructions: '', existing: null, run_cents: 50, month_cents: 1000, schedule: null, web: '', next_at: null };
-
 function describe(a: AgentRow, used: { cents: number; runs: number }): string {
   const lines = [
     `${a.name}${a.held ? ' (held)' : ''}, at ${a.instance ?? 'no organization yet'}`,
@@ -99,11 +105,11 @@ function describe(a: AgentRow, used: { cents: number; runs: number }): string {
 
 async function main(): Promise<void> {
   const text = { type: 'string' } as const;
-  const { values, positionals: [command, ...rest] } = parseArgs({
+  const { values: { 'new-token': newToken, ...values }, positionals: [command, ...rest] } = parseArgs({
     allowPositionals: true,
-    options: { about: text, instructions: text, model: text, 'claude-agent': text, 'run-limit': text, 'month-limit': text, schedule: text, zone: text, web: text },
+    options: { about: text, instructions: text, model: text, 'claude-agent': text, 'run-limit': text, 'month-limit': text, schedule: text, zone: text, web: text, agents: text, 'most-run': text, 'most-month': text, 'new-token': { type: 'boolean' } },
   });
-  const needs = { add: 2, adopt: 2, list: 0, runs: 1, set: 1, wake: 1, hold: 1, release: 1, remove: 1, run: 0, health: 0, check: 0 }[command ?? ''];
+  const needs = { add: 2, adopt: 2, list: 0, runs: 1, set: 1, wake: 1, hold: 1, release: 1, remove: 1, serve: 1, served: 0, unserve: 1, run: 0, health: 0, check: 0 }[command ?? ''];
   if (needs === undefined || rest.length !== needs) {
     console.error(USAGE);
     process.exitCode = 2;
@@ -113,10 +119,12 @@ async function main(): Promise<void> {
   const fresh = !existsSync(file);
   if (fresh && command === 'health') throw new Error('The service has never run here.');
   const db = openDb(file);
-  const master = masterKey(!db.prepare('SELECT 1 FROM agents LIMIT 1').get());
+  const master = masterKey(!db.prepare('SELECT 1 FROM agents UNION ALL SELECT 1 FROM hosts LIMIT 1').get());
   const store = new AgentStore(db, join(dir, 'identities'), master, { fetch: (url, init) => fetch(url, { ...init, signal: AbortSignal.timeout(30_000) }) });
   const note = { get: (k: string) => (db.prepare('SELECT value FROM notes WHERE key = ?').get(k) as { value: string } | undefined)?.value ?? null, set: (k: string, v: string) => { db.prepare('INSERT INTO notes (key, value) VALUES (?, ?) ON CONFLICT DO UPDATE SET value = excluded.value').run(k, v); } };
   const service = () => new Service(db, store, new ClaudeRunner(note), { atOnce: Number(process.env.AGENTS_AT_ONCE) || 5 });
+
+  const hosting = new Hosting(db, store, (a) => new ClaudeRunner(note).forget(JSON.parse(a.access!)));
 
   switch (command) {
     case 'add': {
@@ -149,7 +157,7 @@ async function main(): Promise<void> {
       const s = settings(values);
       if (values.about !== undefined) throw new Error('What it does was signed by its sponsor, so it cannot be changed here.');
       if (!Object.keys(s).length) throw new Error('Say what to change.');
-      store.set(a.id, { ...s, look_at: 0 });
+      store.set(a.id, { ...s, look_at: 0, ...(a.order_id ? { edited: 1 } : {}) });
       console.log(`Changed. It counts from its next run.`);
       break;
     }
@@ -181,6 +189,30 @@ async function main(): Promise<void> {
       console.log('The sign-in at Anthropic works.');
       break;
     }
+    case 'serve': {
+      if (!/^\d{1,3}$/.test(values.agents ?? '')) throw new Error('Say how many agents it may have, such as --agents 1.');
+      const limits = { slots: Number(values.agents), mostRunCents: cents(values['most-run'] ?? '1', 'most-run'), mostMonthCents: cents(values['most-month'] ?? '10', 'most-month') };
+      if (limits.mostRunCents < 5 || limits.mostMonthCents < limits.mostRunCents) throw new Error('--most-run must be at least 0.05, and --most-month no less than that.');
+      const r = await hosting.serve(rest[0], limits, newToken);
+      console.log(`${r.instance} may have ${limits.slots} agent${limits.slots === 1 ? '' : 's'}, each at most ${dollars(limits.mostRunCents)} a run and ${dollars(limits.mostMonthCents)} a month: up to ${dollars(limits.slots * limits.mostMonthCents)} a month in all.`);
+      if (r.token) console.log(`\nPut this line in the .env file of that organization's server and restart it. It is secret, and is not shown again:\n\nCOACTOS_AGENTS_TOKEN=${r.token}`);
+      break;
+    }
+    case 'served': {
+      const month = new Date().toISOString().slice(0, 7);
+      const s = new Service(db, store, null as never);
+      console.log(hosting.all().map((h) => {
+        const agents = store.all().filter((a) => a.instance === h.instance);
+        return `${h.instance}\n  ${agents.length} of ${h.slots} agents, ${dollars(s.spentBy(h.instance, month))} of ${dollars(h.slots * h.most_month_cents)} this month${h.note ? `\n  note: ${h.note}` : ''}`;
+      }).join('\n\n') || 'No organization can get agents here in its app yet. See `serve`.');
+      break;
+    }
+    case 'unserve': {
+      const instance = new URL(rest[0].includes('://') ? rest[0] : `https://${rest[0]}`).origin;
+      if (!db.prepare('DELETE FROM hosts WHERE instance = ?').run(instance).changes) throw new Error(`${instance} is not on the list.`);
+      console.log(`${instance} can get no new agents here. Those it has go on; use \`hold\` or \`remove\` for each.`);
+      break;
+    }
     case 'run': {
       const [first] = store.all();
       if (first) await master.open(Buffer.from(first.sealed_key), first.id); // better to stop here than to fail for every agent
@@ -192,6 +224,7 @@ async function main(): Promise<void> {
       console.log(`Looking after ${store.all().length} agent${store.all().length === 1 ? '' : 's'}. Stop with Control-C; a run that has begun goes on, and is picked up again at the next start.`);
       while (!stopping) {
         if (!s.claim()) throw new Error('Another copy of the service took over.');
+        await hosting.tick();
         await s.tick();
         if (!stopping) await new Promise<void>((r) => { const t = setTimeout(r, EVERY_MS); stop = () => { clearTimeout(t); r(); }; });
       }

@@ -132,7 +132,24 @@ docker compose logs -f agents
 Times on the server are in UTC, so give `--zone` with a schedule. To paste an agent's instructions,
 use `--instructions -` and finish with Control-D.
 
-**4. Backups.** Everything is in the volume `coactos-agents_agents-data`. A daily snapshot of the
+**4. Agents from inside the app.** To let an organization's members get agents themselves:
+
+```bash
+docker compose run --rm agents serve org.example.com --agents 1
+```
+
+This prints a line with `COACTOS_AGENTS_TOKEN`. Put it in the `.env` file of that organization's
+server and restart that server. "Get an AI agent" then appears on its page for AI agents, for
+members who may add them. An agent already here for that organization shows up there as well, and
+takes one of the places. `--most-run` and `--most-month` set the most its members may allow
+(default $1 and $10). All its agents together can never cost more in a month than the number of
+places times `--most-month`, also when agents are ended and new ones made. `served` lists the
+organizations and what they use, and `unserve` stops new ones.
+
+The service asks each organization's server every 20 seconds or so what is wanted. Nothing connects
+to the service. An agent that is ended in the app has its keys deleted here.
+
+**5. Backups.** Everything is in the volume `coactos-agents_agents-data`. A daily snapshot of the
 server is enough, and shows no keys. It does hold `google.json` and `.env`, so treat it as secret.
 
 **To move an agent from the helper program**, stop everything else that runs it, copy its folder to

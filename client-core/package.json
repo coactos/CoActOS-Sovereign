@@ -21,6 +21,7 @@
     "./finances": "./src/finances.ts",
     "./roles": "./src/roles.ts",
     "./agents": "./src/agents.ts",
+    "./agent-hosting": "./src/agent-hosting.ts",
     "./skills": "./src/skills.ts",
     "./profiles": "./src/profiles.ts",
     "./payments": "./src/payments.ts"
