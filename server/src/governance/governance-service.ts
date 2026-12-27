@@ -20,6 +20,7 @@ import {
   type GovernedAction, type GroupNoun, type RuleCondition, type RuleFacts, type RuleScope, type RuleSource,
 } from '@coactos/client-core/governance';
 import type { Db } from '../db/sqlite.js';
+import type { MembershipRegistry } from '../trust/membership-registry.js';
 import { IdentityError } from '../identity/member-identity.js';
 import type { AuthedMember } from '../identity/member-service.js';
 import { canAccessCircle, requireCircleAccess } from '../circles/circle-access.js';
@@ -70,9 +71,11 @@ export interface GovernanceView {
 
 export class GovernanceService {
   readonly #db: Db;
+  readonly #registry: MembershipRegistry;
 
-  constructor(deps: { db: Db }) {
+  constructor(deps: { db: Db; registry: MembershipRegistry }) {
     this.#db = deps.db;
+    this.#registry = deps.registry;
   }
 
   // ── checking ────────────────────────────────────────────────────────────
@@ -265,16 +268,19 @@ export class GovernanceService {
       return { verifiedMember: here, groupMember: here, groupAdmin: false, orgAdmin: false, roleIds: new Set(here ? [m.actingAs!.roleId] : []) };
     }
     const [cm, roles] = await Promise.all([
-      groupId === null ? null : this.#db.query('SELECT is_admin FROM app.circle_members WHERE circle_id = $1 AND identity_uuid = $2', [groupId, m.identityUuid]),
+      groupId === null ? null : this.#db.query('SELECT cm.is_admin, c.formality FROM app.circle_members cm JOIN app.circles c ON c.id = cm.circle_id WHERE cm.circle_id = $1 AND cm.identity_uuid = $2', [groupId, m.identityUuid]),
       this.#db.query(
         `SELECT a.role_id FROM app.role_assignments a JOIN app.roles r ON r.id = a.role_id
           WHERE a.identity_uuid = $1 AND a.status = 'accepted' AND r.archived_at IS NULL`, [m.identityUuid],
       ),
     ]);
+    // In a formal group the membership credential decides, as it does for the organization.
+    const row = cm?.rows[0];
+    const held = row?.formality === 'formal' ? await this.#registry.standing(m.identityUuid, groupId) : row && { admin: Boolean(row.is_admin) };
     return {
       verifiedMember: true, // everyone who can sign in was verified when they joined
-      groupMember: Boolean(cm?.rowCount),
-      groupAdmin: Boolean(cm?.rows[0]?.is_admin),
+      groupMember: Boolean(held),
+      groupAdmin: Boolean(held?.admin),
       orgAdmin: m.isOrgAdmin,
       roleIds: new Set(roles.rows.map((r) => r.role_id as string)),
     };

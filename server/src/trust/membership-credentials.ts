@@ -12,7 +12,7 @@ import type { Identity } from '@p2p-trust-stack/core/db/repositories/identities-
 import * as membershipsRepo from '@p2p-trust-stack/core/db/repositories/memberships-repo.js';
 import * as credentialsRepo from '@p2p-trust-stack/core/db/repositories/credentials-repo.js';
 import * as statusListsRepo from '@p2p-trust-stack/core/db/repositories/status-lists-repo.js';
-import { buildDtgCredential, type DtgCredentialVc } from '@coactos/vta-core';
+import { buildDtgCredential, extractEd25519PublicKey, resolveDidPeer4, verifyDtgProof, type DtgCredentialVc } from '@coactos/vta-core';
 import { decryptSecretKey } from '@p2p-trust-stack/core/keystore/sqlite-keystore.js';
 
 export interface CommunitySigner {
@@ -82,7 +82,16 @@ export async function admitWithCredential(
   } else if (membership.status === 'revoked') {
     await tx.run("UPDATE memberships SET status = 'pending', role = ?, revoked_at = NULL WHERE uuid = ?", input.role, membership.uuid);
   }
+  return issue(tx, input, membership.uuid);
+}
 
+/** Issue and store the credential for a membership row. `since`: when they became a member, if not now. */
+async function issue(
+  tx: DataSource,
+  input: { community: Identity; member: Identity; memberDid: string; role: string; passphrase: string },
+  membershipUuid: string, since?: string,
+): Promise<IssuedVmc> {
+  const { community, member } = input;
   const signer = await communitySigner(tx, community.uuid, input.passphrase);
   const statusList = await statusListsRepo.findForCommunity(tx, community.uuid, 'revocation');
   if (!statusList) throw new Error(`community ${community.uuid} has no revocation status list`);
@@ -97,7 +106,7 @@ export async function admitWithCredential(
     claim: {
       memberOf: signer.communityDid,
       membershipRole: input.role,
-      membershipSince: new Date(now * 1000).toISOString(),
+      membershipSince: since ?? new Date(now * 1000).toISOString(),
       // Absent for people, as in every credential issued before agents.
       ...(member.subjectKind === 'ai_agent' ? { subjectKind: 'ai_agent' } : {}),
       credentialStatus: { statusPurpose: 'revocation', statusList: statusList.uuid, statusListIndex: slot },
@@ -116,27 +125,73 @@ export async function admitWithCredential(
     validFrom: now,
   });
   await credentialsRepo.setStatusListSlot(tx, credentialUuid, statusList.uuid, slot);
-  await membershipsRepo.approve(tx, membership.uuid, credentialUuid);
+  await membershipsRepo.approve(tx, membershipUuid, credentialUuid);
   return { credentialUuid, vc };
 }
 
-/** End a membership: revoke its VMC (status-list flip) and the membership row. */
-export async function removeWithRevocation(tx: DataSource, input: { community: Identity; member: Identity; reason: string }) {
-  const membership = await membershipsRepo.findByPair(tx, input.member.uuid, input.community.uuid);
-  if (!membership || membership.status === 'revoked') return false;
-  if (membership.membershipCredentialUuid) {
-    const cred = await credentialsRepo.findByUuid(tx, membership.membershipCredentialUuid);
-    if (cred && cred.status !== 'revoked') {
-      await credentialsRepo.updateStatus(tx, cred.uuid, 'revoked');
-      if (cred.statusListUuid !== null && cred.statusListIndex !== null) {
-        await statusListsRepo.flip(tx, {
-          statusListUuid: cred.statusListUuid, slotIndex: cred.statusListIndex, value: 1, reason: input.reason,
-        });
-      }
-    }
+/** Revoke a credential: its status, and its slot on the community's status list. */
+async function revokeCredential(tx: DataSource, uuid: string, reason: string): Promise<void> {
+  const cred = await credentialsRepo.findByUuid(tx, uuid);
+  if (!cred || cred.status === 'revoked') return;
+  await credentialsRepo.updateStatus(tx, cred.uuid, 'revoked');
+  if (cred.statusListUuid !== null && cred.statusListIndex !== null) {
+    await statusListsRepo.flip(tx, { statusListUuid: cred.statusListUuid, slotIndex: cred.statusListIndex, value: 1, reason });
   }
+}
+
+/** End a membership: revoke its VMC and the membership row. Null when there was none in force. */
+export async function removeWithRevocation(tx: DataSource, input: { community: Identity; member: Identity; reason: string }): Promise<{ credentialUuid: string | null } | null> {
+  const membership = await membershipsRepo.findByPair(tx, input.member.uuid, input.community.uuid);
+  if (!membership || membership.status === 'revoked') return null;
+  if (membership.membershipCredentialUuid) await revokeCredential(tx, membership.membershipCredentialUuid, input.reason);
   await membershipsRepo.revoke(tx, membership.uuid);
-  return true;
+  return { credentialUuid: membership.membershipCredentialUuid ?? null };
+}
+
+/**
+ * Give a member another role: a credential cannot be changed, so the one they hold is revoked
+ * and one with the new role issued. Null when they already hold that role.
+ */
+export async function reissueWithRole(
+  tx: DataSource,
+  input: { community: Identity; member: Identity; memberDid: string; role: 'admin' | 'member'; passphrase: string; reason: string },
+): Promise<{ ended: string; issued: IssuedVmc } | null> {
+  const now = await membershipStanding(tx, input.community.uuid, input.member.uuid);
+  if (!now) throw new Error('no membership credential in force to replace');
+  if (now.admin === (input.role === 'admin')) return null;
+  const membership = (await membershipsRepo.findByPair(tx, input.member.uuid, input.community.uuid))!;
+  await revokeCredential(tx, now.credentialUuid, input.reason);
+  await tx.run('UPDATE memberships SET role = ? WHERE uuid = ?', input.role, membership.uuid);
+  return { ended: now.credentialUuid, issued: await issue(tx, input, membership.uuid, now.since) };
+}
+
+export interface Standing { credentialUuid: string; admin: boolean; since?: string }
+
+/** Credentials whose signature has been checked, and the text it was checked on. */
+const checked = new Map<string, string>();
+
+/**
+ * What a person's membership credential says they are, or null without one in force: signed by the
+ * community's own key, about them, and not revoked on its status list. This is what lets people in
+ * and makes them admins; the app's own tables only repeat it.
+ */
+export async function membershipStanding(db: DataSource, communityUuid: string, memberUuid: string): Promise<Standing | null> {
+  const row = await db.get<{ uuid: string; w3c_vc_json: string; member_did: string; issuer_did: string }>(
+    `SELECT c.uuid, c.w3c_vc_json, d.did AS member_did,
+            (SELECT i.did FROM did_documents i WHERE i.identity_uuid = m.community_identity_uuid AND i.context_type = 'community' ORDER BY i.created_at LIMIT 1) AS issuer_did
+       FROM memberships m JOIN credentials c ON c.uuid = m.membership_credential_uuid
+       JOIN did_documents d ON d.identity_uuid = m.member_identity_uuid AND d.is_primary = 1
+      WHERE m.community_identity_uuid = ? AND m.member_identity_uuid = ? AND m.status = 'active' AND c.status = 'issued'`, communityUuid, memberUuid,
+  );
+  if (!row?.w3c_vc_json || await isRevoked(db, row.uuid)) return null;
+  const vc = JSON.parse(row.w3c_vc_json) as DtgCredentialVc;
+  const s = vc.credentialSubject as { id?: string; membershipRole?: string; membershipSince?: string };
+  if (vc.issuer !== row.issuer_did || s.id !== row.member_did) return null;
+  if (checked.get(row.uuid) !== row.w3c_vc_json) {
+    if (!verifyDtgProof(vc, extractEd25519PublicKey(resolveDidPeer4(vc.issuer)))) return null;
+    checked.set(row.uuid, row.w3c_vc_json);
+  }
+  return { credentialUuid: row.uuid, admin: s.membershipRole === 'admin' || s.membershipRole === 'founding_admin', since: s.membershipSince };
 }
 
 /** Is this credential revoked according to its community's status list? */

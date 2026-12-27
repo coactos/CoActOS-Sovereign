@@ -102,7 +102,7 @@ export class AgentHostingService {
   /** With `role`, the agent is hired: it joins the role's group and is offered the role as soon as it is here. */
   async order(m: AuthedMember, body: { name?: unknown; about?: unknown; settings?: unknown; role?: unknown }): Promise<{ id: string }> {
     const h = await this.#host();
-    await this.#agents.requireMaySponsor(m);
+    await this.#agents.requireMayHire(m);
     const name = cleanName(body.name);
     const about = typeof body.about === 'string' ? body.about.trim().slice(0, 500) : '';
     const settings = checked(body.settings, limitsOf(h));

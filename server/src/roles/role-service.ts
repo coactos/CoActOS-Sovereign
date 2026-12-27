@@ -431,6 +431,17 @@ export class RoleService {
     return this.#endAll('true', [identityUuid], endedBy, why);
   }
 
+  /** Someone left the organization: their roles end, and what they asked for or had only begun to offer lapses. */
+  async memberLeft(identityUuid: string, by: string, why: string) {
+    await this.endAll(identityUuid, by, why);
+    await this.#db.query("UPDATE app.role_interests SET status = 'withdrawn', responded_at = now() WHERE identity_uuid = $1 AND status = 'open'", [identityUuid]);
+    await this.#db.query("UPDATE app.role_requests SET status = 'withdrawn', decided_at = now(), answer = $2 WHERE requested_by = $1 AND status = 'open'", [identityUuid, why]);
+    for (const a of (await this.#db.query("SELECT id, ceremony_id FROM app.role_assignments WHERE offered_by = $1 AND status = 'draft'", [identityUuid])).rows) {
+      await this.#db.query("UPDATE app.role_assignments SET status = 'withdrawn', ended_at = now(), ended_by = $2 WHERE id = $1", [a.id, by]);
+      if (a.ceremony_id) await this.#sig.revoke(a.ceremony_id, why);
+    }
+  }
+
   async #endAll(where: string, params: [identityUuid: string, ...unknown[]], endedBy: string, why: string) {
     const open = (await this.#db.query(
       `SELECT a.id, a.role_id, a.status, a.ceremony_id FROM app.role_assignments a JOIN app.roles r ON r.id = a.role_id
@@ -526,7 +537,7 @@ export class RoleService {
 
   async #member(did: unknown) {
     if (typeof did !== 'string') throw new IdentityError('did is required');
-    const r = await this.#db.query('SELECT identity_uuid, did, display_name FROM app.members WHERE did = $1', [did]);
+    const r = await this.#db.query("SELECT identity_uuid, did, display_name FROM app.members WHERE did = $1 AND kind <> 'former'", [did]);
     if (!r.rowCount) throw new IdentityError('That person is not a member of this organization.', 404);
     return r.rows[0] as { identity_uuid: string; did: string; display_name: string };
   }

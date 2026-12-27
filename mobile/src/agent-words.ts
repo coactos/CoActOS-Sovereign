@@ -1,5 +1,5 @@
 /** How the app says where an AI agent stands. */
-import { checkHosting, type AgentAction, type AgentState, type AgentUse, type HostingLimits, type HostingSettings } from '@coactos/client-core';
+import { checkHosting, type AgentAction, type AgentState, type AgentUse, type AgentView, type HostingLimits, type HostingSettings } from '@coactos/client-core';
 
 export const AGENT_STATE: Record<AgentState, { label: string; tone: 'muted' | 'ok' | 'danger' | 'warm' }> = {
   waiting: { label: 'Waiting for its sponsor', tone: 'warm' },
@@ -17,6 +17,14 @@ export const longDate = (d: string): string => new Date(d).toLocaleDateString(un
 
 /** A person's or agent's name, saying so when it is an AI agent. */
 export const nameOf = (p: { displayName: string; agent?: boolean }): string => (p.agent ? `${p.displayName} (AI agent)` : p.displayName);
+
+/** What to know before giving an agent a task by name. Null: it starts by itself. */
+export function taskNote(a: Pick<AgentView, 'name' | 'state' | 'outside' | 'roles'>): string | null {
+  if (a.state === 'ended') return `${a.name} is no longer a member, so it will not do this.`;
+  if (a.state !== 'active') return `${a.name} cannot work now (${AGENT_STATE[a.state].label.toLowerCase()}).`;
+  if (!a.roles.length) return `${a.name} may hold no role yet. An agent needs one before it can work on tasks.`;
+  return a.outside ? `${a.name} runs outside the organization. It usually starts on this only when the person who runs it asks it to.` : null;
+}
 
 export const dollars = (cents: number): string => `$${(cents / 100).toFixed(2)}`;
 /** "$1.20 of $10.00 in December, over 9 runs", and what to know when it has stopped. */

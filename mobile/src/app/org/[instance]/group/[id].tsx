@@ -240,6 +240,7 @@ export default function Group() {
             <Button label={copied ? 'Copied' : 'Copy the ID'} icon={<LinkIcon color={t.accent} size={16} />} kind="link"
               onPress={() => { void Clipboard.setStringAsync(circle.vtcDid!); setCopied(true); }} />
           ) : null}
+          {circle.youAreMember && me?.adminRule ? <Button label="Membership record" kind="link" onPress={() => router.push(`${base}/membership-record?group=${id}` as never)} /> : null}
         </Card>
       ) : null}
       <SectionTitle>History</SectionTitle>

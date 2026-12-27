@@ -8,7 +8,7 @@
  * The SQL is stored inline (not read from disk) because the agent bundles it and
  * the device has no filesystem access to migration files at runtime.
  */
-export const APP_SCHEMA_VERSION = 9;
+export const APP_SCHEMA_VERSION = 10;
 
 export const APP_MIGRATIONS: ReadonlyArray<{ filename: string; sql: string }> = [
   {
@@ -348,6 +348,21 @@ CREATE TABLE restore_org (
   org         TEXT PRIMARY KEY,
   settled_at  INTEGER NOT NULL,
   had_skills  INTEGER NOT NULL
+);
+`,
+  },
+  {
+    filename: '0010_own_agents.sql',
+    sql: `
+-- The person's own AI agents. No keys: those come from the person's own identity and the
+-- label. log is the public history that goes with the DID, a JSON list.
+CREATE TABLE own_agent (
+  did         TEXT PRIMARY KEY,
+  label       TEXT NOT NULL UNIQUE,
+  log         TEXT NOT NULL,
+  name        TEXT NOT NULL,
+  about       TEXT NOT NULL DEFAULT '',
+  created_at  INTEGER NOT NULL
 );
 `,
   },

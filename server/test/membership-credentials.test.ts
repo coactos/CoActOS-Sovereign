@@ -63,7 +63,7 @@ test('removing a member revokes their VMC through the status list', async () => 
 
   await ds.transaction((tx) => removeWithRevocation(tx, { community: vtn!, member: member!, reason: 'left the organization' }));
   assert.equal(await isRevoked(ds, credUuid), true);
-  assert.equal((await myVmcs(eve))[0].revoked, true);
+  await assert.rejects(eve.client.client(inst.url).me(await eve.client.accessToken(inst.url)), /no longer a member/, 'the credential decides, though the app still lists her');
 });
 
 test('members without a VMC (from before VMCs existed) get one at startup', async () => {
@@ -88,12 +88,11 @@ test('members keep their VMCs on their own device, and revocations reach that co
   assert.equal((await rita.client.syncCredentials(inst.url)).held, 1, 'sync is idempotent');
   assert.equal((await rita.vta.listCredentials()).length, 1);
 
-  const { ds } = inst.env.trust;
-  const vtn = await identitiesRepo.findByRealDid(ds, vtnDid);
-  const member = await identitiesRepo.findByRealDid(ds, rita.did);
-  await ds.transaction((tx) => removeWithRevocation(tx, { community: vtn!, member: member!, reason: 'test' }));
+  const { registry } = inst.app as unknown as { registry: { setAdmin(i: object): Promise<void> } };
+  const who = { did: rita.did, name: 'Rita' };
+  await registry.setAdmin({ circleId: null, identityUuid: (await api.me(await rita.client.accessToken(inst.url))).identityUuid, member: who, admin: true, by: null });
   await rita.client.syncCredentials(inst.url);
-  assert.equal((await rita.vta.listCredentials())[0].status, 'revoked');
+  assert.deepEqual((await rita.vta.listCredentials()).map((c) => [c.role, c.status]).sort(), [['admin', 'issued'], ['member', 'revoked']]);
 });
 
 test('a device refuses credentials that are forged or issued to someone else', async () => {

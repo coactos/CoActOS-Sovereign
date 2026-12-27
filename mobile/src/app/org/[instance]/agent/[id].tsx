@@ -50,6 +50,7 @@ export default function Agent() {
     <Screen title={a.name} onBack={() => router.back()}>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginBottom: 12 }}>
         <Badge label="AI agent" tone="accent" />
+        {a.outside ? <Badge label={mine || a.toSign ? 'Your own' : 'A member’s own'} /> : null}
         <Badge {...AGENT_STATE[a.state]} />
       </View>
       {a.about ? <Body>{a.about}</Body> : null}
@@ -81,6 +82,7 @@ export default function Agent() {
 
       <Card>
         {line('Who answers for it', a.sponsor ? `${a.sponsor.displayName}${mine ? ' (you)' : ''}` : 'Nobody')}
+        {a.outside === undefined || a.state === 'ended' ? null : line('Where it runs', a.outside ? `Outside the organization, with ${mine || a.toSign ? 'you' : a.sponsor?.displayName ?? 'its owner'}. It usually works only when started there, and may work for others too.` : 'On the organization’s agent service. It starts by itself.')}
         {a.sponsor && a.validUntil ? line(a.state === 'unsponsored' ? 'Ended' : 'Until', longDate(a.validUntil)) : null}
         {a.endedAt ? line('Ended', longDate(a.endedAt)) : null}
         {line('Its code', a.code)}

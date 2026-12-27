@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { TOOL_STEPS, actionWords, fromForm, nameOf, scheduleWords, toForm, useWords, webWords } from '../src/agent-words.js';
+import { TOOL_STEPS, actionWords, fromForm, nameOf, scheduleWords, toForm, useWords, webWords, taskNote } from '../src/agent-words.js';
 
 test('what an agent did reads as a sentence, and a refusal says so', () => {
   assert.equal(actionWords({ tool: 'update_task', outcome: 'done' }), 'Updated a task');
@@ -56,4 +56,12 @@ test('each AI tool is told the organization’s address, and where to type the c
     assert.match(s.signIn, /Type this code there:$/);
   }
   assert.equal(TOOL_STEPS.code.paste(at), 'claude mcp add --transport http coactos https://org.example/mcp');
+});
+
+test('before giving an agent a task, the app says what to expect', () => {
+  const a = { name: 'Gina', state: 'active' as const, outside: false, roles: [{ id: 'r', name: 'Writer', circleId: null, circleName: null }] };
+  assert.equal(taskNote(a), null);
+  assert.match(taskNote({ ...a, outside: true })!, /runs outside the organization/);
+  assert.match(taskNote({ ...a, roles: [] })!, /no role yet/);
+  assert.match(taskNote({ ...a, state: 'paused' })!, /cannot work now \(paused\)/);
 });

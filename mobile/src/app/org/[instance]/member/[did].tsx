@@ -3,6 +3,8 @@ import { useState } from 'react';
 import { Text } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useOrg } from '../../../../org-context';
+import { AdminActions } from '../../../../admin-change';
+import { LeaveOrRemove } from '../../../../leaving';
 import { MemberCard } from '../../../../member-card';
 import { orgParam } from '../../../../session';
 import { useLoad } from '../../../../use-load';
@@ -43,6 +45,8 @@ export default function MemberProfile() {
           )}
           <Button label={showId ? 'Hide identity' : 'Show identity'} kind="link" onPress={() => setShowId(!showId)} />
           {showId ? <Card><Note>The identity {you ? 'you use' : `${member.displayName} uses`} here. It proves that messages and signatures are really {you ? 'yours' : member.agent ? 'its own' : 'theirs'}.</Note><Text style={{ color: t.fg, fontSize: 14, marginTop: 6 }} selectable>{member.did}</Text></Card> : null}
+          <AdminActions member={member} you={you} />
+          <LeaveOrRemove member={member} you={you} />
         </>
       ) : null}
     </Screen>

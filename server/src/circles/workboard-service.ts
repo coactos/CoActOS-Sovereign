@@ -695,13 +695,19 @@ export class WorkboardService {
     };
   }
 
+  /** Someone left the organization: what they have not finished is free for others. */
+  async memberLeft(identityUuid: string) {
+    await this.#db.query(
+      "UPDATE app.task_assignees SET status = 'inactive', unassigned_at = now() WHERE identity_uuid = $1 AND status = 'active' AND task_id IN (SELECT id FROM app.tasks WHERE NOT is_completed)", [identityUuid]);
+  }
+
   /** Resolve assignee DIDs to member UUIDs, verifying each is in the circle. */
   async #assigneeUuids(circleId: Scope, raw: unknown): Promise<string[]> {
     if (!Array.isArray(raw)) throw new IdentityError('assignees must be an array of member DIDs.', 400);
     const out: string[] = [];
     for (const did of raw) {
       if (typeof did !== 'string') throw new IdentityError('assignees must be an array of member DIDs.', 400);
-      const m = (await this.#db.query('SELECT identity_uuid FROM app.members WHERE did = $1', [did])).rows[0];
+      const m = (await this.#db.query("SELECT identity_uuid FROM app.members WHERE did = $1 AND kind <> 'former'", [did])).rows[0];
       if (!m) throw new IdentityError('That person is not a member of this organization.', 404);
       const inScope = circleId === null
         || (await this.#db.query('SELECT 1 FROM app.circle_members WHERE circle_id = $1 AND identity_uuid = $2', [circleId, m.identity_uuid])).rowCount;

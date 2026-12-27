@@ -14,7 +14,7 @@ const ICONS: Record<OrgFunctionKey, (props: { color: string; size?: number }) =>
   members: MembersIcon, agents: SparkIcon, profile: ProfileIcon, skills: SkillsIcon, chats: ChatIcon, meetings: MeetingsIcon,
   membership: CheckIcon, devices: LinkIcon, payments: PaymentsIcon, paymentSettings: PaymentsIcon,
   purpose: PurposeIcon, roles: RolesIcon, decisions: DecisionsIcon, decisionLog: BoardIcon, votes: VotesIcon, tensions: TensionsIcon,
-  agreements: AgreementsIcon, rules: RulesIcon, metrics: MetricsIcon, finances: FinancesIcon,
+  agreements: AgreementsIcon, rules: RulesIcon, admins: LockIcon, metrics: MetricsIcon, finances: FinancesIcon,
   applications: PlusIcon, landing: InfoIcon, ai: SparkIcon, audit: LockIcon,
 };
 

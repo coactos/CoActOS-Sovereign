@@ -87,6 +87,11 @@ export function registerAppOps(channel, run, send, getStore, getLayer) {
   aon('app.document.imported', (s, p) => s.importedDocuments(String(p.org ?? '')));
   aon('app.document.import', (s, p) => s.importDocument(String(p.org ?? ''), p.document));
 
+  // The person's own AI agents.
+  aon('app.ownAgent.list', (s) => s.listOwnAgents());
+  aon('app.ownAgent.save', (s, p) => s.saveOwnAgent(p.agent));
+  aon('app.ownAgent.remove', (s, p) => s.removeOwnAgent(String(p.did ?? '')));
+
   // Which profile each organization gets, and whether it has it.
   aon('app.profile.choices', (s) => s.profileChoices());
   aon('app.profile.choose', (s, p) => s.chooseProfile(String(p.org ?? ''), p.profileUuid ? String(p.profileUuid) : null));

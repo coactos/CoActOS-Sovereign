@@ -21,7 +21,7 @@ import { AGENTS_PER_SPONSOR, type AgentConnectCode, type AgentSelf, type AgentUs
 import { buildCoactosLink, signedStatement } from '@coactos/client-core/protocol';
 import type { Db } from '../db/sqlite.js';
 import type { TrustDb } from '../trust/trust-db.js';
-import { admitWithCredential, identityByUuid, removeWithRevocation } from '../trust/membership-credentials.js';
+import type { MembershipRegistry } from '../trust/membership-registry.js';
 import {
   IdentityError, identityUuidOf, registerIdentity, signatureVerifies, storedLog, verifyContextSignature, verifyPresentation,
 } from '../identity/member-identity.js';
@@ -51,7 +51,6 @@ interface Deps {
   domain: string;
   publicUrl: string;
   sessionSecret: string;
-  communityKeySecret: string;
   members: MemberService;
   governance: GovernanceService;
   signatures: SignatureService;
@@ -59,7 +58,11 @@ interface Deps {
   circles: CircleService;
   notifications: NotificationService;
   connections: AgentConnections;
+  registry: MembershipRegistry;
 }
+
+/** The rule on who may answer for this agent. */
+const ruleFor = (r: Row) => (r.hosted ? 'agent.hire' as const : 'agent.sponsor' as const);
 
 export class AgentService {
   readonly #d: Deps;
@@ -75,11 +78,11 @@ export class AgentService {
 
   // ── for members ─────────────────────────────────────────────────────────
 
-  async list(m: AuthedMember): Promise<{ agents: AgentView<Date>[]; canAdd: boolean; perSponsor: number }> {
+  async list(m: AuthedMember): Promise<{ agents: AgentView<Date>[]; canAdd: boolean; canHire: boolean; perSponsor: number }> {
     const rows = (await this.#db.query(`${AGENT_SQL} ORDER BY g.status = 'ended', lower(g.name)`)).rows;
     const agents = [];
     for (const r of rows) if (r.status !== 'waiting' || await this.#mayManage(m, r)) agents.push(await this.#view(m, r));
-    return { agents, canAdd: await this.#d.governance.can(m, 'agent.sponsor', null), perSponsor: AGENTS_PER_SPONSOR };
+    return { agents, canAdd: await this.#d.governance.can(m, 'agent.sponsor', null), canHire: await this.#d.governance.can(m, 'agent.hire', null), perSponsor: AGENTS_PER_SPONSOR };
   }
 
   async get(m: AuthedMember, id: string): Promise<{ agent: AgentView<Date> }> {
@@ -90,7 +93,7 @@ export class AgentService {
 
   /** A one-time link for the program that runs the agent. Whoever makes it is asked to be the sponsor. */
   async createLink(m: AuthedMember) {
-    await this.#maySponsor(m);
+    await this.#maySponsor(m, 'agent.sponsor');
     const token = randomBytes(24).toString('base64url');
     const expiresAt = new Date(Date.now() + LINK_MINUTES * 60_000);
     await this.#db.query('DELETE FROM app.agent_links WHERE expires_at < now()');
@@ -102,19 +105,22 @@ export class AgentService {
   async sponsor(m: AuthedMember, id: string): Promise<{ ceremonyId: string }> {
     const r = await this.#row(id);
     if (r.status !== 'admitted') throw new IdentityError('This agent is not a member.', 409);
+    const rule = ruleFor(r);
     if (r.sponsor !== m.identityUuid) {
+      if (r.key_label) throw new IdentityError('This agent is someone’s own, so only that person can answer for it.', 409);
       if (agentState(r) !== 'unsponsored') throw new IdentityError(`${r.sponsor_name} answers for this agent. They have to stop before someone else can.`, 409);
-      await this.#maySponsor(m);
+      await this.#maySponsor(m, rule);
     } else {
-      await this.#d.governance.require(m, 'agent.sponsor', null);
+      await this.#d.governance.require(m, rule, null);
     }
     return { ceremonyId: await this.#ask(m, r) };
   }
 
-  /** The sponsor stops answering for the agent. It can do nothing until someone else does. */
+  /** The sponsor stops answering for the agent. It can do nothing until someone else does. Someone's own agent goes with them. */
   async stepBack(m: AuthedMember, id: string) {
     const r = await this.#row(id);
     if (r.sponsor !== m.identityUuid) throw new IdentityError('You do not answer for this agent.', 403);
+    if (r.key_label) return this.end(m, id);
     await this.#close('identity_uuid = $1', [id], 'the sponsor stopped');
     await this.#d.connections.disconnectAll(id, 'the sponsor stopped');
     await this.#tellAdmins(`${r.name} needs a new sponsor`, `${m.displayName} no longer answers for it. It is paused until someone does.`, id, m.identityUuid);
@@ -148,20 +154,43 @@ export class AgentService {
     const r = await this.#row(id);
     if (!(await this.#mayManage(m, r))) throw new IdentityError('Only its sponsor or an organization admin can do that.', 403);
     if (r.status === 'ended') throw new IdentityError('This agent has already ended.', 409);
-    // First, so that it can do nothing while the rest is undone.
-    await this.#db.query("UPDATE app.agents SET status = 'ended', ended_at = now(), ended_by = $2 WHERE identity_uuid = $1", [id, m.identityUuid]);
-    await this.#close('identity_uuid = $1', [id], 'the agent was ended');
-    await this.#d.connections.disconnectAll(id, 'the agent was ended');
-    if (r.status === 'admitted') {
-      await this.#d.roles.endAll(id, m.identityUuid, 'the agent was ended');
-      await this.#d.circles.removeEverywhere(id, m.identityUuid, 'the agent was ended');
-      const org = await this.#org();
-      await this.#d.trust.ds.transaction(async (tx) => {
-        await removeWithRevocation(tx, { community: await identityByUuid(tx, org.vtn_identity_uuid), member: await identityByUuid(tx, id), reason: 'the agent was ended' });
-      });
-      await this.#tellSponsor(r, `${m.displayName} ended ${r.name}`, 'It is no longer a member, and its roles have ended.', m.identityUuid);
-    }
+    await this.#end(r, m.identityUuid, 'the agent was ended');
+    if (r.status === 'admitted') await this.#tellSponsor(r, `${m.displayName} ended ${r.name}`, 'It is no longer a member, and its roles have ended.', m.identityUuid);
     return this.get(m, id);
+  }
+
+  async #end(r: Row, by: string, why: string) {
+    const id = r.identity_uuid as string;
+    if (r.status === 'admitted') {
+      // First, so that it can do nothing while the rest is undone. It counts as ended once all of it is.
+      await this.#db.query('UPDATE app.agents SET paused_at = coalesce(paused_at, now()), paused_by = coalesce(paused_by, $2), paused_as = coalesce(paused_as, \'admin\') WHERE identity_uuid = $1', [id, by]);
+      await this.#d.connections.disconnectAll(id, why);
+      await this.#d.roles.endAll(id, by, why);
+      await this.#d.circles.removeEverywhere(id, by, why);
+      await this.#d.registry.end({ circleId: null, identityUuid: id, member: { did: r.did, name: r.name }, agent: true, by: await this.#d.registry.who(by), reason: why });
+    }
+    await this.#db.query("UPDATE app.agents SET status = 'ended', ended_at = now(), ended_by = $2 WHERE identity_uuid = $1", [id, by]);
+    await this.#close('identity_uuid = $1', [id], why);
+    await this.#d.connections.disconnectAll(id, why);
+  }
+
+  /** Someone left the organization. Agents they run themself end here; hired ones wait for someone else to answer for them. */
+  async memberLeft(who: { identityUuid: string; displayName: string; by: string; reason: string }) {
+    await this.#db.query('UPDATE app.agent_hosting SET role = NULL WHERE asked_by = $1', [who.identityUuid]);
+    const rows = (await this.#db.query(
+      `${AGENT_SQL} WHERE g.status <> 'ended' AND EXISTS (SELECT 1 FROM app.agent_sponsorships w WHERE w.identity_uuid = g.identity_uuid AND w.sponsor = $1 AND w.status <> 'closed')`, [who.identityUuid],
+    )).rows;
+    for (const r of rows) {
+      if (r.status === 'waiting') await this.turnAway(r.identity_uuid);
+      else if (!r.hosted) await this.#end(r, who.by, 'its owner left the organization');
+      else if (r.sponsor === who.identityUuid) {
+        await this.#close('identity_uuid = $1', [r.identity_uuid], 'the sponsor left the organization');
+        await this.#d.connections.disconnectAll(r.identity_uuid, 'the sponsor left the organization');
+        await this.#tellAdmins(`${r.name} needs a new sponsor`, `${who.displayName} is no longer a member. It is paused until someone else answers for it.`, r.identity_uuid, who.identityUuid);
+      } else await this.#close("identity_uuid = $1 AND sponsor = $2 AND status = 'waiting'", [r.identity_uuid, who.identityUuid], 'the person asked left the organization');
+    }
+    // Hiring that had not produced a member yet.
+    await this.#db.query("DELETE FROM app.agent_hosting WHERE asked_by = $1 AND status IN ('wanted', 'failed') AND NOT EXISTS (SELECT 1 FROM app.agents g WHERE g.identity_uuid = agent_hosting.identity_uuid AND g.status = 'admitted')", [who.identityUuid]);
   }
 
   /** Every hour: say when a sponsorship ends soon or has ended, and finish an admission that was interrupted. */
@@ -207,8 +236,8 @@ export class AgentService {
     verifyContextSignature(p.delegation.signingPublicKey, signedStatement('agent-connect', this.#d.domain, body.nonce, did), body.signature);
 
     const sponsor: AuthedMember = { identityUuid: l.sponsor, did: l.did, displayName: l.display_name, isOrgAdmin: Boolean(l.is_org_admin) };
-    await this.#maySponsor(sponsor);
-    if ((await this.#db.query("SELECT 1 FROM app.members WHERE identity_uuid = $1 AND kind = 'human'", [id])).rowCount) throw new IdentityError('This identity belongs to a person here.', 409);
+    await this.#maySponsor(sponsor, l.hosting_id ? 'agent.hire' : 'agent.sponsor');
+    if ((await this.#db.query("SELECT 1 FROM app.members WHERE identity_uuid = $1 AND kind <> 'ai_agent'", [id])).rowCount) throw new IdentityError('This identity belongs to a person here.', 409);
     const before = (await this.#db.query('SELECT status FROM app.agents WHERE identity_uuid = $1', [id])).rows[0];
     if (before?.status === 'admitted') throw new IdentityError('This agent is already a member here.', 409);
     const used = await this.#db.query('UPDATE app.agent_links SET used_at = now() WHERE token_hash = $1 AND used_at IS NULL', [l.token_hash]);
@@ -253,6 +282,7 @@ export class AgentService {
     const r = claims && (await this.#db.query(`${AGENT_SQL} WHERE g.identity_uuid = $1`, [claims.sub])).rows[0];
     if (!r) throw new IdentityError('Sign in required.', 401);
     this.#mayAct(r);
+    if (!await this.#d.registry.standing(r.identity_uuid)) throw new IdentityError('This agent is not a member any more.', 403);
     return { identityUuid: r.identity_uuid, did: r.did, displayName: r.name, isOrgAdmin: false, agent: true };
   }
 
@@ -262,6 +292,7 @@ export class AgentService {
     const r = c && (await this.#db.query(`${AGENT_SQL} WHERE g.identity_uuid = $1`, [c.agentId])).rows[0];
     if (!c || !r || (r.sponsor && r.sponsor !== c.sponsor)) throw new IdentityError('Sign in required.', 401);
     this.#mayAct(r);
+    if (!await this.#d.registry.standing(r.identity_uuid)) throw new IdentityError('This agent is not a member any more.', 403);
     return { agent: { identityUuid: r.identity_uuid, did: r.did, displayName: r.name, isOrgAdmin: false, agent: true }, redirectUri: c.redirectUri };
   }
 
@@ -366,7 +397,7 @@ export class AgentService {
     const c = await this.#d.signatures.view(s.ceremony_id);
     const statement = c.artifact as SponsorStatement;
     verifySponsorCredential(c.signers[0].vc, { statement, sponsorLog: await storedLog(this.#d.trust.ds, c.signers[0].did) });
-    if (r.status === 'waiting') await this.#admit(r);
+    if (r.status === 'waiting') await this.#admit(r, { did: statement.sponsor.did, name: statement.sponsor.name });
     await this.#close("identity_uuid = $1 AND id <> $2", [s.identity_uuid, s.id], 'signed again');
     await this.#db.query("UPDATE app.agent_sponsorships SET status = 'active', signed_at = now() WHERE id = $1 AND status = 'waiting'", [s.id]);
     if (r.status === 'waiting') {
@@ -377,12 +408,11 @@ export class AgentService {
   }
 
   /** Register its identity and issue its membership credential, which says it is an AI agent. Safe to repeat. */
-  async #admit(r: Row) {
-    const org = await this.#org();
+  async #admit(r: Row, sponsor: { did: string; name: string }) {
     const ds = this.#d.trust.ds;
     const p = verifyPresentation({ did: r.did, rotationLog: r.rotation_log, delegation: r.delegation });
     const identity = await registerIdentity(ds, p, r.name, this.#d.members.routingHandle(r.identity_uuid), 'ai_agent');
-    await admitWithCredential(ds, { community: await identityByUuid(ds, org.vtn_identity_uuid), member: identity, memberDid: r.did, role: 'member', passphrase: this.#d.communityKeySecret });
+    await this.#d.registry.admit({ circleId: null, identityUuid: identity.uuid, member: { did: r.did, name: r.name }, agent: true, by: sponsor, note: `${sponsor.name} answers for this AI agent.` });
     await this.#db.query(
       `INSERT INTO app.members (identity_uuid, did, display_name, kind) VALUES ($1, $2, $3, 'ai_agent')
        ON CONFLICT (identity_uuid) DO UPDATE SET display_name = EXCLUDED.display_name, joined_at = now()`, [r.identity_uuid, r.did, r.name]);
@@ -399,8 +429,8 @@ export class AgentService {
 
   // ── helpers ─────────────────────────────────────────────────────────────
 
-  async requireMaySponsor(m: AuthedMember): Promise<void> {
-    await this.#maySponsor(m);
+  async requireMayHire(m: AuthedMember): Promise<void> {
+    await this.#maySponsor(m, 'agent.hire');
   }
 
   /** One that asked to join and never can, because its keys are gone. */
@@ -410,8 +440,8 @@ export class AgentService {
   }
 
   /** The rule allows it, and they do not already answer for as many as one person may. */
-  async #maySponsor(m: AuthedMember) {
-    await this.#d.governance.require(m, 'agent.sponsor', null);
+  async #maySponsor(m: AuthedMember, rule: 'agent.hire' | 'agent.sponsor') {
+    await this.#d.governance.require(m, rule, null);
     const n = (await this.#db.query(
       `SELECT count(DISTINCT s.identity_uuid)::int AS n FROM app.agent_sponsorships s JOIN app.agents g ON g.identity_uuid = s.identity_uuid
         WHERE s.sponsor = $1 AND s.status = 'active' AND g.status = 'admitted'`, [m.identityUuid],
@@ -468,7 +498,7 @@ export class AgentService {
     const mine = r.sponsor === m.identityUuid;
     const hosting = r.status === 'ended' ? null : await hostingOf(this.#db, r.identity_uuid);
     return {
-      id: r.identity_uuid, did: r.did, name: r.name, about: r.about, state, code: agentCode(r.did), createdAt: r.created_at, endedAt: r.ended_at ?? null,
+      id: r.identity_uuid, did: r.did, name: r.name, about: r.about, state, outside: !r.hosted, code: agentCode(r.did), createdAt: r.created_at, endedAt: r.ended_at ?? null,
       sponsor: r.sponsor_did ? { did: r.sponsor_did, displayName: r.sponsor_name } : null, validUntil: r.valid_until ?? null,
       paused: live && r.paused_at ? { by: pausedBy, as: r.paused_as, at: r.paused_at, reason: r.pause_reason } : null,
       roles: roles.map((x) => ({ id: x.id, name: x.name, circleId: x.circle_id ?? null, circleName: x.circle_name })),
@@ -480,8 +510,8 @@ export class AgentService {
         pause: live && manage && (!r.paused_at || (!mine && r.paused_as === 'sponsor')),
         resume: live && manage && Boolean(r.paused_at) && this.#mayResume(m, r),
         end: manage && r.status !== 'ended',
-        sponsor: live && (mine || state === 'unsponsored') && await this.#d.governance.can(m, 'agent.sponsor', null),
-        stepBack: live && mine,
+        sponsor: live && (mine || (state === 'unsponsored' && !r.key_label)) && await this.#d.governance.can(m, ruleFor(r), null),
+        stepBack: live && mine && !r.key_label,
         connect: live && mine && !hosting,
       },
     };

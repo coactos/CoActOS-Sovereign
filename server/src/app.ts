@@ -9,6 +9,9 @@ import type { TrustDb } from './trust/trust-db.js';
 import { SetupError, SetupService } from './setup/setup-service.js';
 import { setupPage, SETUP_SCRIPT_HASH } from './setup/setup-page.js';
 import { MemberService, type AuthedMember } from './identity/member-service.js';
+import { AdminService } from './identity/admin-service.js';
+import { MembershipRegistry } from './trust/membership-registry.js';
+import { DepartureService } from './identity/departure-service.js';
 import { MemberIconService } from './identity/member-icon-service.js';
 import { renderCardPage } from './identity/card-page.js';
 import { DeviceService } from './identity/device-service.js';
@@ -121,9 +124,11 @@ export interface AppDeps {
 export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   // The instance sits behind the stack's Caddy; only it (a private address) may set the client IP.
   const app = Fastify({ logger: deps.logger ?? false, trustProxy: deps.trustProxy ?? 'loopback, linklocal, uniquelocal', bodyLimit: 256 * 1024, maxParamLength: 4096 });
-  const setup = new SetupService(deps);
+  const registry = new MembershipRegistry({ db: deps.db, trust: deps.trust, communityKeySecret: () => readSecret(deps.secretsDir, 'community_key_secret') });
+  await registry.start();
+  const setup = new SetupService({ ...deps, registry });
   const devices = new DeviceService({ db: deps.db, publicUrl: deps.publicUrl, trust: deps.trust });
-  const governance = new GovernanceService({ db: deps.db });
+  const governance = new GovernanceService({ db: deps.db, registry });
   const bus = new EventBus();
   const push = deps.push ?? new ApnsFcmPushSender(deps.pushConfig ?? {});
   const notifications = new NotificationService({ db: deps.db, bus, push, box: new NotificationContentBox(readSecret(deps.secretsDir, 'notification_secret')), domain: deps.domain });
@@ -135,13 +140,13 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     domain: deps.domain,
     publicUrl: deps.publicUrl,
     sessionSecret: readSecret(deps.secretsDir, 'session_secret'),
-    communityKeySecret: readSecret(deps.secretsDir, 'community_key_secret'),
+    registry,
   });
   const icons = new MemberIconService({ db: deps.db, publicUrl: deps.publicUrl });
   const circles = new CircleService({
     db: deps.db, trust: deps.trust, domain: deps.domain,
     communityKeySecret: readSecret(deps.secretsDir, 'community_key_secret'),
-    governance,
+    governance, registry,
   });
   const spaceModules = new SpaceModuleService({ db: deps.db, governance });
   const skills = new SkillService({ db: deps.db, governance });
@@ -168,8 +173,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const connections = new AgentConnections({ db: deps.db, publicUrl: deps.publicUrl, sessionSecret: readSecret(deps.secretsDir, 'session_secret') });
   const agents = new AgentService({
     db: deps.db, trust: deps.trust, domain: deps.domain, publicUrl: deps.publicUrl,
-    sessionSecret: readSecret(deps.secretsDir, 'session_secret'), communityKeySecret: readSecret(deps.secretsDir, 'community_key_secret'),
-    members, governance, signatures, roles, circles, notifications, connections,
+    sessionSecret: readSecret(deps.secretsDir, 'session_secret'),
+    members, governance, signatures, roles, circles, notifications, connections, registry,
   });
   const hosting = new AgentHostingService({ db: deps.db, agents, governance, roles, circles, notifications, publicUrl: deps.publicUrl, sessionSecret: readSecret(deps.secretsDir, 'session_secret'), token: deps.agentsToken });
   const agentTimer = setInterval(() => { void agents.tick().catch((err) => app.log.error(err)); }, 3_600_000);
@@ -178,6 +183,10 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   members.onJoined = (who) => {
     agreements.notifyNewSigner(who, null);
     return circles.autoAdmitMembers(who, who);
+  };
+  circles.onAdminInherited = async (circleId, who, by) => {
+    const name = (await deps.db.query('SELECT name FROM app.circles WHERE id = $1', [circleId])).rows[0]?.name ?? 'a group';
+    await notifications.notify([who], { kind: 'group.added', title: `You are now the admin of ${name}`, body: 'Its only admin left the organization.', link: `group/${circleId}`, actor: by });
   };
   members.onApplied = async (who, name) => {
     const admins = (await deps.db.query('SELECT identity_uuid FROM app.members WHERE is_org_admin')).rows.map((r) => r.identity_uuid as string);
@@ -204,6 +213,30 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   // As in CoActOS, finalizing runs the AI check (when set up) and keeps its summary with the record.
   decisions.setFinalizeGuard((m, id) => assistant.finalizeGuard(m, id));
   const conversations = new ConversationService({ db: deps.db, ai, governance, purpose });
+  const admins = new AdminService({ db: deps.db, trust: deps.trust, registry, signatures, notifications });
+  // Leaving, or being removed: what ends, in this order. A group's new admin is found before the rest looks for one.
+  const departures = new DepartureService({
+    db: deps.db, registry, governance, notifications,
+    parts: [
+      ['changes of admins', (w) => admins.memberLeft(w.identityUuid)],
+      ['conversations', (w) => chat.memberLeft(w.identityUuid)],
+      ['AI agents', (w) => agents.memberLeft(w)],
+      ['payments', (w) => payments.memberLeft(w.identityUuid, w.displayName)],
+      ['group admin duties', (w) => circles.handOver(w.identityUuid, w.by)],
+      ['decisions', (w) => decisions.memberLeft(w.identityUuid)],
+      ['votes', (w) => votes.memberLeft(w.identityUuid)],
+      ['meetings', (w) => meetings.memberLeft(w.identityUuid)],
+      ['tasks', (w) => workboards.memberLeft(w.identityUuid)],
+      ['roles', (w) => roles.memberLeft(w.identityUuid, w.by, w.reason)],
+      ['groups', (w) => circles.removeEverywhere(w.identityUuid, w.by, w.reason)],
+      ['agreements', () => agreements.recheckAll()],
+    ],
+  });
+  members.beforeReturn = (who) => departures.tick(who);
+  const departureTimer = setInterval(() => { void Promise.all([departures.tick(), admins.tick()]).catch((err) => app.log.error(err)); }, 3_600_000);
+  departureTimer.unref();
+  app.decorate('registry', registry); // tests look at the record itself
+  app.decorate('departures', departures); // tests finish an interrupted departure with departures.tick()
   const relationships = new RelationshipService({ db: deps.db, trust: deps.trust.ds, notifications, domain: deps.domain, publicUrl: deps.publicUrl });
   const personalAssets = new PersonalSpaceService({ db: deps.db });
   const memberSkills = new MemberSkillService({ db: deps.db });
@@ -216,7 +249,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   // A community's rules live on the stack (catalog + bindings); this reads and sets them.
   const policy = new PolicyService({ db: deps.db, trust: deps.trust, governance });
   const spaceDirectory = new SpaceDirectoryService({
-    db: deps.db, trust: deps.trust, policy, gov: governance,
+    db: deps.db, trust: deps.trust, policy, gov: governance, registry,
     domain: deps.domain, instanceUrl: deps.publicUrl,
     keySecret: readSecret(deps.secretsDir, 'community_key_secret'),
   });
@@ -230,7 +263,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   spaceDirectory.onMemberAdded = circles.onMemberAdded;
   const pruneTimer = setInterval(() => { void Promise.all([audit.prune(), agentTools.prune()]).catch((err) => app.log.error(err)); }, 6 * 3_600_000);
   pruneTimer.unref();
-  app.addHook('onClose', async () => { clearInterval(reminderTimer); clearInterval(pruneTimer); clearInterval(agentTimer); });
+  app.addHook('onClose', async () => { clearInterval(reminderTimer); clearInterval(pruneTimer); clearInterval(agentTimer); clearInterval(departureTimer); });
   // Audit: changes and sign-in attempts, after the response (bodies are never stored).
   app.addHook('onResponse', async (req, reply) => {
     const member = (req as { member?: AuthedMember }).member;
@@ -506,6 +539,21 @@ document.addEventListener('click', function (e) {
   app.get(`${API}/me/credentials`, { preHandler: requireMember }, async (req) => members.myCredentials(req.member!));
   app.get<{ Params: { did: string } }>(`${API}/org/members/:did`, { preHandler: requireMember }, async (req) =>
     members.member(req.params.did));
+  // Leaving: what would happen, removing someone, and leaving yourself.
+  app.get<{ Params: { did: string } }>(`${API}/org/members/:did/departure`, { preHandler: requireMember }, async (req) =>
+    departures.preview(req.member!, req.params.did));
+  app.post<{ Params: { did: string } }>(`${API}/org/members/:did/remove`, { preHandler: requireMember }, async (req) =>
+    departures.remove(req.member!, req.params.did));
+  app.post(`${API}/me/leave`, { preHandler: requireMember }, async (req) => departures.leave(req.member!));
+  // Who the admins are, proposed changes to that, and the record of memberships.
+  app.get(`${API}/org/admins`, { preHandler: requireMember }, async (req) => admins.list(req.member!));
+  app.post<{ Body: Record<string, unknown> }>(`${API}/org/admins/changes`, { preHandler: requireMember }, async (req) => admins.start(req.member!, req.body ?? {}));
+  app.get<{ Params: { id: string } }>(`${API}/org/admins/changes/:id`, { preHandler: requireMember }, async (req) => admins.get(req.member!, req.params.id));
+  app.post<{ Params: { id: string } }>(`${API}/org/admins/changes/:id/approve`, { preHandler: requireMember }, async (req) => admins.approve(req.member!, req.params.id));
+  app.post<{ Params: { id: string }; Body: { vrc?: unknown } }>(`${API}/org/admins/changes/:id/accept`, { preHandler: requireMember }, async (req) => admins.accept(req.member!, req.params.id, req.body ?? {}));
+  app.post<{ Params: { id: string } }>(`${API}/org/admins/changes/:id/decline`, { preHandler: requireMember }, async (req) => admins.decline(req.member!, req.params.id));
+  app.post<{ Params: { id: string } }>(`${API}/org/admins/changes/:id/withdraw`, { preHandler: requireMember }, async (req) => admins.withdraw(req.member!, req.params.id));
+  app.get<{ Querystring: { circleId?: string; before?: string } }>(`${API}/org/membership-log`, { preHandler: requireMember }, async (req) => admins.record(req.member!, req.query));
   app.get(`${API}/org/landing`, { preHandler: requireMember }, async () => orgLanding.get());
   app.put<{ Body: Record<string, unknown> }>(`${API}/org/landing`, { preHandler: requireMember }, async (req) =>
     orgLanding.update(req.member!, req.body ?? {}));
@@ -915,7 +963,7 @@ document.addEventListener('click', function (e) {
   // ── AI agents ───────────────────────────────────────────────────────────
   app.get(`${API}/org/agents`, { preHandler: requireMember }, async (req) => {
     const all = await agents.list(req.member!);
-    return { ...all, hosting: all.canAdd ? await hosting.info(req.member!) : null };
+    return { ...all, hosting: all.canHire ? await hosting.info(req.member!) : null };
   });
   app.post<{ Body: Record<string, unknown> }>(`${API}/org/agents/hosting`, { preHandler: requireMember }, async (req) => hosting.order(req.member!, req.body ?? {}));
   app.post<Id>(`${API}/org/agents/hosting/:id/retry`, { preHandler: requireMember }, async (req) => hosting.retry(req.member!, req.params.id));

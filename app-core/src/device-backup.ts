@@ -370,10 +370,10 @@ async function holdsIdentity(home: string): Promise<boolean> {
 
 /** Whether a phone without an identity still has something of someone's on it. It is moved aside, never deleted. */
 async function hasContent(deps: RestoreDeps): Promise<boolean> {
-  const [documents, skills, , assets] = await (await deps.store()).contentMark() as unknown[][];
+  const [documents, skills, , assets, , , agents] = await (await deps.store()).contentMark() as unknown[][];
   let seed = false;
   try { seed = Boolean((JSON.parse(readFileSync(join(deps.home, SECRETS), 'utf8')) as Record<string, string>)[ROOT_SEED_KEY]); } catch { /* none */ }
-  return Boolean(documents.length || skills.length || assets.length || seed);
+  return Boolean(documents.length || skills.length || assets.length || agents?.length || seed);
 }
 
 function finish(home: string, keepPrevious: boolean): void {

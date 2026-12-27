@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import type { Task, TaskInput, TaskPriority } from '@coactos/client-core';
 import { ORG_SCOPE, PRIORITIES } from '@coactos/client-core';
+import { taskNote } from '../../../../agent-words';
 import { BoardIcon, DecisionsIcon } from '../../../../icons';
 import { orgParam } from '../../../../session';
 import { TaskComments } from '../../../../task-comments';
@@ -17,13 +18,14 @@ export default function TaskScreen() {
   const isNew = id === 'new';
 
   const { data, error, act, session } = useLoad(async (s, tok) => {
-    const [members, me, existing, roles] = await Promise.all([
+    const [members, me, existing, roles, agents] = await Promise.all([
       circleId === ORG_SCOPE ? s.api.members(tok).then((m) => m.members) : s.api.circle(tok, circleId).then((c) => c.members),
       s.api.me(tok),
       isNew ? null : s.api.task(tok, circleId, id).then((r) => r.task),
       s.api.roles(tok, { circleId }).then((r) => r.roles),
+      s.api.agents(tok).then((r) => r.agents, () => []), // only to say what to expect of them
     ]);
-    return { members, meDid: me.did, existing, roles };
+    return { members, meDid: me.did, existing, roles, agents };
   }, [id, circleId]);
   const base = session ? `/org/${orgParam(session.instance)}` : '';
 
@@ -88,6 +90,7 @@ export default function TaskScreen() {
           {data.members.map((m) => (
             <Checkbox key={m.did} label={`${m.displayName}${m.did === data.meDid ? ' (you)' : m.agent ? ' (AI agent)' : ''}`} checked={assignees.includes(m.did)} onChange={() => toggle(m.did)} />
           ))}
+          {data.agents.filter((a) => assignees.includes(a.did)).map((a) => taskNote(a)).filter(Boolean).map((note) => <Body key={note} muted style={{ marginTop: 8, marginBottom: 0 }}>{note}</Body>)}
         </Card>
       ) : <Body muted>No members to assign.</Body>}
       {data?.roles.length ? (

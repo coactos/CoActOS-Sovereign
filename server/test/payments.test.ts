@@ -193,6 +193,18 @@ test('a monthly fee renews, shows who is behind, and can be stopped by its payer
   assert.ok((await api().circles(await tok(grace))).circles, 'being behind blocks nothing');
 });
 
+test('someone who leaves pays nothing more', async () => {
+  const lin = await deviceWithVta('Lin');
+  await lin.client.useLink((await api().createInvite(await tok(ada), {})).joinUrl, 'Lin');
+  const fee = await item({ kind: 'fee', name: 'Desk', amountMinor: 900, period: 'monthly' });
+  const { payment, sid } = await begin(lin, fee.id);
+  await stripe.emit('checkout.session.completed', stripe.finish(sid));
+  assert.equal((await api().departure(await tok(lin), lin.did)).renewals, 1);
+  assert.deepEqual(await api().leaveOrganization(await tok(lin)), { left: true, complete: true });
+  assert.equal(stripe.calls.at(-1)!.body.get('cancel_at_period_end'), 'true');
+  assert.equal((await inst.env.db.query('SELECT renewal FROM app.payments WHERE id = $1', [payment.id])).rows[0].renewal, 'ending');
+});
+
 test('a test key takes no real money, so it adds nothing to Finances', async () => {
   const before = await revenue();
   await api().setStripe(await tok(ada), { apiKey: 'rk_test_abcdefgh12345' });

@@ -428,7 +428,9 @@ export class MeetingService {
     const mt = await this.#runner(m, s.meeting_id);
     if (s.status !== 'completed' || !s.minutes) throw new IdentityError('Close the meeting first; then the minutes can be signed.', 409);
     if (s.ceremony_id) return { ceremonyId: s.ceremony_id as string };
-    const signer = mt.facilitator ?? mt.created_by;
+    const here = (await this.#db.query("SELECT identity_uuid FROM app.members WHERE identity_uuid = ANY($1) AND kind = 'human'", [[mt.facilitator, mt.created_by].filter(Boolean)])).rows.map((r) => r.identity_uuid as string);
+    // If neither the facilitator nor the organizer is still a member, whoever asks signs.
+    const signer = [mt.facilitator, mt.created_by].find((u) => u && here.includes(u)) ?? m.identityUuid;
     const org = (await this.#db.query('SELECT vtn_identity_uuid FROM app.instance WHERE id = 1')).rows[0];
     let ceremonyId = '';
     await this.#tx(async (c) => {
@@ -443,6 +445,19 @@ export class MeetingService {
       await this.#notify([signer], { kind: 'meeting.minutes', title: `Sign the minutes of “${mt.title}”`, link: `meeting-session/${sessionId}`, actor: m.identityUuid });
     }
     return { ceremonyId };
+  }
+
+  /** Someone left the organization: they are invited no more, and minutes waiting for their signature can go to someone else. */
+  async memberLeft(identityUuid: string) {
+    await this.#db.query("DELETE FROM app.meeting_participants WHERE identity_uuid = $1 AND meeting_id IN (SELECT id FROM app.meetings WHERE status = 'scheduled')", [identityUuid]);
+    const waiting = (await this.#db.query(
+      `SELECT s.id, s.ceremony_id FROM app.meeting_sessions s JOIN app.signature_ceremonies c ON c.id = s.ceremony_id AND c.status = 'open'
+         JOIN app.ceremony_signers x ON x.ceremony_id = c.id AND x.identity_uuid = $1 AND x.signed_at IS NULL`, [identityUuid],
+    )).rows;
+    for (const s of waiting) {
+      await this.#sig.revoke(s.ceremony_id, 'the person who was to sign left');
+      await this.#db.query('UPDATE app.meeting_sessions SET ceremony_id = NULL WHERE id = $1', [s.id]);
+    }
   }
 
   // ── reminders ───────────────────────────────────────────────────────────

@@ -9,7 +9,7 @@
  */
 import type { Db } from '../db/sqlite.js';
 import { IdentityError } from '../identity/member-identity.js';
-import { isPerson } from '../agents/agent-standing.js';
+import { byPerson, isPerson } from '../agents/agent-standing.js';
 import type { AuthedMember } from '../identity/member-service.js';
 import { requireCircleAccess } from '../circles/circle-access.js';
 
@@ -121,7 +121,7 @@ export class MetricsService {
              WHERE r.submitted_at >= $1 AND r.submitted_at < $2 AND ${inScope('v')}
             UNION SELECT je.value FROM app.meeting_sessions s JOIN app.meetings m ON m.id = s.meeting_id, json_each(s.attendance) je
              WHERE s.status = 'completed' AND s.ended_at >= $1 AND s.ended_at < $2 AND ${inScope('m')}
-          ) x WHERE ${isPerson('x.who')}`),
+          ) x WHERE ${byPerson('x.who')}`),
     ]);
     return {
       decisionsStarted: d.started, decisionsCompleted: d.completed, avgDecisionHours: round(d.hours, 1),

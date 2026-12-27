@@ -316,6 +316,12 @@ export class AgreementService {
     for (const p of pending) await this.#maybeRatify(p.agreement_id, p.version);
   }
 
+  /** Someone left the organization: agreements it was waiting for them to sign may now be in force. */
+  async recheckAll() {
+    const pending = (await this.#db.query("SELECT agreement_id, version FROM app.agreement_versions WHERE status = 'pending'")).rows;
+    for (const p of pending) await this.#maybeRatify(p.agreement_id, p.version);
+  }
+
   // ── helpers ─────────────────────────────────────────────────────────────
 
   /** Ratify a pending version once enough of its (remaining) ratifiers have signed. */
@@ -375,7 +381,7 @@ export class AgreementService {
     const q = a.signer_scope === 'group'
       ? this.#db.query(`SELECT cm.identity_uuid FROM app.circle_members cm WHERE cm.circle_id = $1 AND ${isPerson('cm.identity_uuid')}`, [a.circle_id])
       : a.signer_scope === 'people'
-        ? this.#db.query('SELECT n.identity_uuid FROM app.agreement_named_signers n JOIN app.members m USING (identity_uuid) WHERE n.agreement_id = $1', [a.id])
+        ? this.#db.query('SELECT n.identity_uuid FROM app.agreement_named_signers n JOIN app.members m USING (identity_uuid) WHERE n.agreement_id = $1 AND m.kind = \'human\'', [a.id])
         : this.#db.query("SELECT identity_uuid FROM app.members WHERE kind = 'human'");
     return (await q).rows.map((r) => r.identity_uuid as string);
   }

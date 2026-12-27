@@ -14,6 +14,7 @@ import { TabScreen } from '../tabs';
 import { currentOrg } from '../shell-client';
 import { BackupSection } from '../backup-section';
 import { DocumentsSection } from '../documents-section';
+import { OwnAgentsSection } from '../own-agents-section';
 import { ProfileChoice } from '../profile-choice';
 import { SkillsSection } from '../skills-section';
 
@@ -134,6 +135,8 @@ export default function Personal() {
       <DocumentsSection orgs={orgs} />
 
       <SkillsSection />
+
+      <OwnAgentsSection orgs={orgs} />
 
       <SectionTitle>Your profile in each organization</SectionTitle>
       <Body muted>Each organization gets one of your profiles, with only the details you share. A new one starts with your default.</Body>

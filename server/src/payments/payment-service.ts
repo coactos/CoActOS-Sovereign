@@ -146,6 +146,25 @@ export class PaymentService {
     return { payment: await this.#view(id) };
   }
 
+  /** Someone left the organization: nothing more is taken from them. Fails, to be tried again, while Stripe cannot be reached. */
+  async memberLeft(identityUuid: string, name: string): Promise<void> {
+    await this.#db.query("UPDATE app.payments SET state = 'cancelled', updated_at = now() WHERE state = 'requested' AND (payer = $1 OR payee = $1)", [identityUuid]);
+    const rows = (await this.#db.query("SELECT DISTINCT subscription FROM app.payments WHERE payer = $1 AND renewal = 'on' AND subscription IS NOT NULL", [identityUuid])).rows;
+    if (!rows.length) return;
+    const p = (await this.#providers()).stripe;
+    if (!p?.api_key_enc) {
+      // Nothing here can stop it any more, so a person has to.
+      const admins = (await this.#db.query('SELECT identity_uuid FROM app.members WHERE is_org_admin')).rows.map((r) => r.identity_uuid as string);
+      await this.#notify.notify(admins, { kind: 'payment.renewal', title: `Stop the repeating fee of ${name} in Stripe`, body: 'They are no longer a member, and the organization is not connected to Stripe here any more.', link: 'payments' });
+      await this.#db.query("UPDATE app.payments SET renewal = 'ending', updated_at = now() WHERE payer = $1 AND renewal = 'on'", [identityUuid]);
+      return;
+    }
+    for (const { subscription } of rows) {
+      await this.#stripe(p).call('POST', `subscriptions/${encodeURIComponent(subscription)}`, { cancel_at_period_end: true });
+      await this.#db.query(`UPDATE app.payments SET renewal = 'ending', updated_at = now() WHERE subscription = $1 AND renewal = 'on'`, [subscription]);
+    }
+  }
+
   /** The payer stops a fee that repeats: what is paid stays paid, nothing more is taken. */
   async stopRenewal(m: AuthedMember, id: string): Promise<{ payment: Payment }> {
     const row = await this.#row(id);

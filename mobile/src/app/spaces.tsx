@@ -11,7 +11,9 @@ import { DEFAULT_SPACE_MODULES, SPACE_MODULES, type CircleSummary, type Instance
 import { Actions, Body, Button, Card, CardTitle, EmptyState, ErrorText, Field, IconButton, ModuleRow, Row, SectionTitle, shortDid, useTheme } from '../ui';
 import { TabScreen } from '../tabs';
 import { OrgTiles } from '../org-tiles';
-import { homeOf, placeFor } from '../place';
+import { homeOf, PERSONAL_PLACE, placeFor } from '../place';
+import { FormerOrg } from '../leaving';
+import { isFormer } from '../leaving-words';
 import { spaces, petitions, type Invitation, type JoinRequest, type Space } from '../spaces';
 import { GroupsIcon, InfoIcon, PlusIcon, ScanIcon, SparkIcon } from '../icons';
 import { connections, type Relationship } from '../connections';
@@ -51,6 +53,8 @@ export default function Lobby() {
   const place = placeFor(currentOrg.get(), orgs);
   const activeUrl = place.kind === 'org' ? place.org.url : null;
   const [activeMeta, setActiveMeta] = useState<{ url: string; me: Me; ai: boolean } | null>(null);
+  /** Goes up when an organization is taken off this phone, so that the pull-down reads the list again. */
+  const [forgotten, setForgotten] = useState(0);
   const [unreachable, setUnreachable] = useState<string | null>(null);
 
   /**
@@ -371,7 +375,7 @@ export default function Lobby() {
   };
 
   return (
-    <TabScreen active="lobby" title="Lobby">
+    <TabScreen key={forgotten} active="lobby" title="Lobby">
       <ErrorText error={error} />
       {message ? <Body>{message}</Body> : null}
 
@@ -538,7 +542,10 @@ export default function Lobby() {
       ) : null}
 
       {activeUrl && activeMeta ? <OrgTiles me={activeMeta.me} instance={activeUrl} groups={['Organization']} /> : null}
-      {activeUrl && unreachable ? (
+      {activeUrl && isFormer(unreachable) ? (
+        <FormerOrg url={activeUrl} name={orgs.find((o) => o.url === activeUrl)?.orgName ?? 'this organization'}
+          onForgotten={() => { setForgotten((n) => n + 1); setUnreachable(null); setActiveMeta(null); if (currentOrg.get() === PERSONAL_PLACE) router.replace('/personal' as never); else void loadOrgs(); }} />
+      ) : activeUrl && unreachable ? (
         <Body muted>Could not reach {orgs.find((o) => o.url === activeUrl)?.orgName ?? 'this organization'}, so what it offers is not shown: {unreachable}</Body>
       ) : null}
 

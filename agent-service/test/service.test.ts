@@ -138,6 +138,25 @@ test('a new task wakes it once; it works through the door, and its sponsor sees 
   assert.equal(ai.made.agents.length, 1); // made once, used again
 });
 
+test('a task given to it by name wakes it, in the group of its role and wherever else it is a member', async () => {
+  const did = (await api().agents(await tok())).agents[0].did;
+  const lines = () => log.filter((l) => /starts, for 1 task/.test(l)).length;
+  const before = lines();
+  const give = async (circleId: string, name: string) => (await api().createTask(await tok(), circleId, { name, assignees: [did] } as never) as any).task.id as string;
+  await give(group, 'By name');
+  await pass(3);
+  assert.equal(lines(), before + 1, 'in its role\u2019s group');
+  await give('org', 'For the organization');
+  await pass(3);
+  assert.equal(lines(), before + 2, 'in the organization');
+  const other = (await api().createCircle(await tok(), { name: 'Garden', kind: 'team' })).circle.id;
+  await api().createWorkboard(await tok(), other, { name: 'Beds', columns: [{ id: 'todo', name: 'To Do', order: 0 }, { id: 'done', name: 'Done', order: 1 }] } as never);
+  await api().addCircleMember(await tok(), other, did);
+  await give(other, 'In another group');
+  await pass(3);
+  assert.equal(lines(), before + 3, 'in a group where it holds no role');
+});
+
 test('it stops at its monthly limit, tells its sponsor once, and goes on when the limit is raised', async () => {
   const used = service.spent(scribe().id).cents;
   store.set(scribe().id, { month_cents: used + 20 });

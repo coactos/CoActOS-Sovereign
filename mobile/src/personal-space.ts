@@ -92,6 +92,14 @@ export const skillStore = {
   decide: (offers: SkillOffer[], take: string[]) => request<{ added: number; raised: number }>('app.skill.decide', { offers, take }),
 };
 
+/** An AI agent the person runs with their own AI tool: one identity, wherever it works. */
+export interface OwnAgent { did: string; label: string; log: string[]; name: string; about: string; createdAt: number }
+export const ownAgentStore = {
+  list: () => request<OwnAgent[]>('app.ownAgent.list', {}),
+  save: (agent: Omit<OwnAgent, 'createdAt'>) => request<OwnAgent>('app.ownAgent.save', { agent }),
+  remove: (did: string) => request<void>('app.ownAgent.remove', { did }),
+};
+
 /** Where one organization stands with the profile chosen for it. It is up to date once `accepted` reaches `revision`. */
 export interface ProfileSyncState { org: string; revision: number; accepted: number; syncedAt: number | null; error: string | null }
 

@@ -31,7 +31,7 @@ import type { NotificationService } from '../notifications/notification-service.
 import type { PurposeService } from '../purpose/purpose-service.js';
 import type { RoleApprovalService } from '../roles/role-approval-service.js';
 import type { RoleService } from '../roles/role-service.js';
-import { isPerson } from './agent-standing.js';
+import { byPerson } from './agent-standing.js';
 import type { McpTools, ToolInfo } from './mcp.js';
 
 const DAY = 86_400_000;
@@ -43,7 +43,8 @@ interface HeldRole { id: string; name: string; circleId: string | null; circleNa
 /** The agent, acting in one role. */
 interface Acting { m: AuthedMember; role: HeldRole }
 /** What a tool that changes something did. `waiting`: a person has to approve it first. */
-interface Act { result: Record<string, unknown>; about: string; link: string | null; waiting?: boolean }
+/** `scope`: where it was, when that is not the role’s own group. Null: the whole organization. */
+interface Act { result: Record<string, unknown>; about: string; link: string | null; waiting?: boolean; scope?: string | null }
 interface Tool {
   info: ToolInfo;
   props: Record<string, Prop>;
@@ -111,8 +112,9 @@ export class AgentTools {
   async activity(viewer: AuthedMember, agentId: string, before?: number): Promise<{ actions: Array<AgentAction<Date>> }> {
     const rows = (await this.#d.db.query(
       `SELECT a.id, a.tool, a.outcome, a.about, a.link, a.at, r.name AS role_name, c.name AS circle_name, p.display_name AS sponsor_name,
-              (a.role_id IS NOT NULL AND ${openCircleSql('r.circle_id', '$2', '$3')}) AS open
-         FROM app.agent_actions a LEFT JOIN app.roles r ON r.id = a.role_id LEFT JOIN app.circles c ON c.id = r.circle_id
+              (a.role_id IS NOT NULL AND ${openCircleSql('r.circle_id', '$2', '$3')} AND (a.scope IS NULL OR a.scope = 'org' OR ${openCircleSql('a.scope', '$2', '$3')})) AS open
+         FROM app.agent_actions a LEFT JOIN app.roles r ON r.id = a.role_id
+         LEFT JOIN app.circles c ON c.id = CASE WHEN a.scope IS NULL THEN r.circle_id WHEN a.scope = 'org' THEN NULL ELSE a.scope END
          LEFT JOIN app.members p ON p.identity_uuid = a.sponsor
         WHERE a.identity_uuid = $1 AND ($4 IS NULL OR a.id < $4) ORDER BY a.id DESC LIMIT 50`,
       [agentId, viewer.identityUuid, viewer.isOrgAdmin, before ?? null],
@@ -159,8 +161,8 @@ export class AgentTools {
     try {
       const act = await tool.run({ m, role }, args) as Act;
       const result = act.waiting ? { status: 'waiting for approval', ...act.result } : { status: 'done', ...act.result };
-      await db.query('UPDATE app.agent_actions SET outcome = $2, about = $3, link = $4, result = $5 WHERE id = $1',
-        [row.id, act.waiting ? 'waiting' : 'done', act.about.slice(0, 300), act.link, JSON.stringify(result)]);
+      await db.query('UPDATE app.agent_actions SET outcome = $2, about = $3, link = $4, result = $5, scope = $6 WHERE id = $1',
+        [row.id, act.waiting ? 'waiting' : 'done', act.about.slice(0, 300), act.link, JSON.stringify(result), act.scope === undefined ? null : org(act.scope)]);
       return result;
     } catch (err) {
       // What was not allowed stays on record. Anything else (a typo, a missing task) did nothing and is forgotten.
@@ -218,7 +220,7 @@ export class AgentTools {
 
   #define() {
     const d = this.#d;
-    const org = (circleId: string | null) => circleId ?? 'org';
+    const placed = (t: TaskShape) => (t.elsewhere ? { scope: t.circleId } : {});
 
     this.#add('my_roles', 'My roles', 'Who you are here, who answers for you, what the organization is for, and each role you hold: its purpose, responsibilities, decision rights, spending limit and what needs approval.', {}, [], 'read', async ({ m }) => {
       const [held, purpose] = await Promise.all([this.#held(m), d.purpose.current()]);
@@ -257,22 +259,23 @@ export class AgentTools {
       return { id: a.agreement.id, title: v.title, group: a.agreement.circleName ?? 'the whole organization', content: v.content };
     });
 
-    this.#add('list_tasks', 'Tasks', 'Tasks in your role’s group. By default only the unfinished ones given to you or your role.', { which: str('mine (default) or all.', ['mine', 'all']) }, [], 'read', async ({ m, role }, args) => {
+    this.#add('list_tasks', 'Tasks', 'Tasks in your role’s group. By default only the unfinished ones given to you or your role, and with them those given to you by name in a place where you hold no role (“group” says where).', { which: str('mine (default) or all.', ['mine', 'all']) }, [], 'read', async ({ m, role }, args) => {
       const { tasks } = await d.workboards.listTasks(m, role.circleId) as { tasks: TaskShape[] };
-      const shown = args.which === 'all' ? tasks : tasks.filter((t) => !t.isCompleted && isMine(t, m, role));
+      const shown = args.which === 'all' ? tasks : [...tasks.filter((t) => !t.isCompleted && isMine(t, m, role)), ...await this.#tasksElsewhere(m)];
       const some = shown.slice(0, 200);
       const said = new Map((await d.db.query(
-        `SELECT c.task_id, count(*)::int AS n FROM app.task_comments c WHERE c.task_id = ANY($1) AND ${isPerson('c.author')} GROUP BY c.task_id`, [some.map((t) => t.id)],
+        `SELECT c.task_id, count(*)::int AS n FROM app.task_comments c WHERE c.task_id = ANY($1) AND ${byPerson('c.author')} GROUP BY c.task_id`, [some.map((t) => t.id)],
       )).rows.map((r) => [r.task_id as string, r.n as number]));
-      return { tasks: some.map((t) => ({ id: t.id, name: t.name, status: t.status, priority: t.priority, ...due(t), yours: isMine(t, m, role), finished: t.isCompleted, commentsFromPeople: said.get(t.id) ?? 0 })) };
+      return { tasks: some.map((t) => ({ id: t.id, name: t.name, status: t.status, priority: t.priority, ...due(t), yours: isMine(t, m, role), finished: t.isCompleted, ...(t.elsewhere ? { group: t.elsewhere } : {}), commentsFromPeople: said.get(t.id) ?? 0 })) };
     });
 
-    this.#add('read_task', 'Read a task', 'One task in your role’s group: details, comments and the statuses it can have.', { task_id: str('Its id from list_tasks.') }, ['task_id'], 'read', async ({ m, role }, args) => {
-      const [t, place, c] = [await this.#task(m, role, args.task_id), await d.workboards.placeOf(m, role.circleId, args.task_id), await d.workboards.comments(m, role.circleId, args.task_id)];
+    this.#add('read_task', 'Read a task', 'One task in your role’s group, or given to you by name elsewhere: details, comments and the statuses it can have.', { task_id: str('Its id from list_tasks.') }, ['task_id'], 'read', async ({ m, role }, args) => {
+      const t = await this.#task(m, role, args.task_id);
+      const [place, c] = [await d.workboards.placeOf(m, t.circleId, t.id), await d.workboards.comments(m, t.circleId, t.id)];
       return {
         id: t.id, name: t.name, description: t.description, goals: t.goals, definitionOfDone: t.definitionOfDone, status: t.status, statuses: place.columns.map((x) => x.name),
         priority: t.priority, ...due(t), estimatedHours: t.estimatedHours, actualHours: t.actualHours, tags: t.tags, givenTo: [...(t.roleName ? [`the role ${t.roleName}`] : []), ...t.assignees.map((a) => a.displayName)],
-        yours: isMine(t, m, role), finished: t.isCompleted, comments: c.comments.map((x) => ({ by: x.mine ? 'you' : x.author.displayName, at: x.createdAt, text: x.content })),
+        yours: isMine(t, m, role), finished: t.isCompleted, ...(t.elsewhere ? { group: t.elsewhere, note: 'You hold no role there: answer on the task itself, and put what you learn from it nowhere else.' } : {}), comments: c.comments.map((x) => ({ by: x.mine ? 'you' : x.author.displayName, at: x.createdAt, text: x.content })),
       };
     });
 
@@ -327,21 +330,21 @@ export class AgentTools {
       if ((status !== undefined || actual_hours !== undefined) && !isMine(t, m, role)) throw new IdentityError('That task is not given to you or your role. You can comment on it.', 403);
       if (actual_hours < 0) throw new IdentityError('actual_hours cannot be negative.');
       if (status !== undefined) await this.#roomToAsk(m);
-      const edited = edits ? { ...await taskBody(m, role, changes), name: changes.name } : {};
-      const moved = status === undefined ? null : await d.workboards.setStatus(m, role.circleId, t.id, status) as { task: unknown; request?: { id: string } };
-      if (edits || actual_hours !== undefined) await d.workboards.updateTask(m, role.circleId, t.id, { ...edited, actualHours: actual_hours });
-      const now = (await d.workboards.task(m, role.circleId, t.id)).task as TaskShape;
+      const edited = edits ? { ...await taskBody(m, { ...role, circleId: t.circleId }, changes), name: changes.name } : {};
+      const moved = status === undefined ? null : await d.workboards.setStatus(m, t.circleId, t.id, status) as { task: unknown; request?: { id: string } };
+      if (edits || actual_hours !== undefined) await d.workboards.updateTask(m, t.circleId, t.id, { ...edited, actualHours: actual_hours });
+      const now = (await d.workboards.task(m, t.circleId, t.id)).task as TaskShape;
       if (moved?.request) await this.#tellSponsor(m, role, `${m.displayName} asks to finish “${now.name}”`);
       return {
         result: { task: t.id, taskStatus: now.status, ...(moved?.request ? { request: moved.request.id, note: 'A person has to agree that it is finished. The task stays where it is until then.' } : {}) },
-        about: now.name, link: `task/${t.id}?circleId=${org(role.circleId)}`, waiting: Boolean(moved?.request),
+        about: now.name, link: `task/${t.id}?circleId=${org(t.circleId)}`, ...placed(t), waiting: Boolean(moved?.request),
       };
     });
 
-    this.#add('comment_on_task', 'Comment on a task', 'Write a comment on a task in your role’s group, for example with progress, a question or a result.', { task_id: str('Its id.'), text: str('The comment, up to 8000 characters.') }, ['task_id', 'text'], 'write', async ({ m, role }, args) => {
+    this.#add('comment_on_task', 'Comment on a task', 'Write a comment on a task in your role’s group or given to you, for example with progress, a question or a result.', { task_id: str('Its id.'), text: str('The comment, up to 8000 characters.') }, ['task_id', 'text'], 'write', async ({ m, role }, args) => {
       const t = await this.#task(m, role, args.task_id);
-      await d.workboards.comment(m, role.circleId, t.id, { content: args.text });
-      return { result: { task: t.id }, about: t.name, link: `task/${t.id}?circleId=${org(role.circleId)}` };
+      await d.workboards.comment(m, t.circleId, t.id, { content: args.text });
+      return { result: { task: t.id }, about: t.name, link: `task/${t.id}?circleId=${org(t.circleId)}`, ...placed(t) };
     });
 
     this.#add('list_documents', 'Documents', 'The documents of your role’s group.', {}, [], 'read', async ({ m, role }) => {
@@ -495,7 +498,23 @@ export class AgentTools {
   // ── staying inside the role ─────────────────────────────────────────────
 
   async #task(m: AuthedMember, role: HeldRole, id: string): Promise<TaskShape> {
-    return (await this.#d.workboards.task(m, role.circleId, id)).task as TaskShape; // looks only in the role's own group
+    const away = (await this.#tasksElsewhere(m, id))[0];
+    return away ?? (await this.#d.workboards.task(m, role.circleId, id)).task as TaskShape; // looks only in the role's own group
+  }
+
+  /** Tasks someone gave to it by name where it is a member but holds no role: the unfinished ones, or the one asked for. */
+  async #tasksElsewhere(m: AuthedMember, id?: string): Promise<TaskShape[]> {
+    const rows = (await this.#d.db.query(
+      `SELECT t.id, t.circle_id, c.name AS circle_name FROM app.task_assignees a JOIN app.tasks t ON t.id = a.task_id LEFT JOIN app.circles c ON c.id = t.circle_id
+        WHERE a.identity_uuid = $1 AND a.status = 'active' AND t.is_archived = false AND ($2 IS NULL AND t.is_completed = false OR t.id = $2)
+          AND (t.circle_id IS NULL OR (c.archived_at IS NULL AND EXISTS (SELECT 1 FROM app.circle_members cm WHERE cm.circle_id = t.circle_id AND cm.identity_uuid = $1)))
+        ORDER BY t.created_at DESC LIMIT 100`, [m.identityUuid, id ?? null],
+    )).rows;
+    if (!rows.length) return [];
+    const mine = new Set((await this.#held(m)).map((r) => r.circleId));
+    return Promise.all(rows.filter((r) => !mine.has(r.circle_id ?? null)).map(async (r) => ({
+      ...(await this.#d.workboards.task(m, r.circle_id ?? null, r.id)).task as TaskShape, elsewhere: (r.circle_name as string | null) ?? 'the whole organization',
+    })));
   }
 
   async #whoIsHere(circleId: string | null) {
@@ -592,7 +611,9 @@ export class AgentTools {
 
 /** Workboards and documents describe their answers loosely; these are the parts used here. */
 interface TaskShape {
-  id: string; name: string; description: string; goals: string; definitionOfDone: string; status: string; priority: string; dueDate: string | null; tags: string[];
+  /** Where it is, when that is not a place where the agent holds a role. */
+  elsewhere?: string;
+  id: string; circleId: string | null; name: string; description: string; goals: string; definitionOfDone: string; status: string; priority: string; dueDate: string | null; tags: string[];
   estimatedHours: number | null; actualHours: number | null; roleId: string | null; roleName: string | null; isCompleted: boolean; assignees: Array<{ identityUuid: string; displayName: string }>; createdBy: string;
 }
 interface BoardShape { id: string; name: string; description: string; isDefault: boolean; columns: Array<{ name: string; order: number }>; taskPositions: unknown[] }
@@ -615,6 +636,7 @@ function pick<T extends { id: string; name: string }>(all: T[], wanted: string, 
   return named[0];
 }
 
+const org = (circleId: string | null) => circleId ?? 'org';
 const isDay = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s)) && new Date(s).toISOString().startsWith(s);
 const major = (minor: number | null) => (minor === null ? null : minor / 100);
 

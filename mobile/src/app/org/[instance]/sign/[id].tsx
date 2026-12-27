@@ -6,7 +6,8 @@
 import { useState, type ReactNode } from 'react';
 import { Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { ROLE_ACTIONS, SKILL_LEVEL_LABELS, type FinancePeriod, type RequiredSkill } from '@coactos/client-core';
+import { ADMIN_CHANGE, ROLE_ACTIONS, SKILL_LEVEL_LABELS, type AdminChangeStatement, type FinancePeriod, type RequiredSkill } from '@coactos/client-core';
+import { AdminChangeText } from '../../../../admin-change';
 import { AGENT_SPONSORSHIP, agentCode, artifactDigest } from '@coactos/vta-core';
 import { longDate } from '../../../../agent-words';
 import { useOrg } from '../../../../org-context';
@@ -131,6 +132,7 @@ export default function Sign() {
       {data.artifactType === 'role-assignment' ? <RoleAssignment a={a} intent={mySlot?.intent} />
         : data.artifactType === 'decision-record' ? <DecisionRecord a={a} />
         : data.artifactType === 'agreement' ? <AgreementText a={a} />
+        : data.artifactType === ADMIN_CHANGE ? <AdminChangeText s={a as AdminChangeStatement} />
         : data.artifactType === AGENT_SPONSORSHIP ? <AgentSponsorship a={a} origin={origin} />
         : data.artifactType === 'meeting-minutes' ? <MeetingMinutes a={a} /> : (
         <Card><Text style={{ color: t.fg }} selectable>{JSON.stringify(a, null, 2)}</Text></Card>
@@ -139,7 +141,7 @@ export default function Sign() {
       <SectionTitle>Signatures</SectionTitle>
       {data.signers.map((s) => (
         <View key={s.position} style={{ flexDirection: 'row', alignItems: 'center', paddingVertical: 6 }}>
-          <Text style={{ color: t.fg, flex: 1 }}>{s.displayName}{s.did === me?.did ? ' (you)' : ''} {data.artifactType === 'meeting-minutes' && s.intent === 'attest-outcome' ? 'attests these are the minutes' : data.artifactType === AGENT_SPONSORSHIP ? 'answers for this agent' : INTENT_WORDS[s.intent] ?? s.intent}</Text>
+          <Text style={{ color: t.fg, flex: 1 }}>{s.displayName}{s.did === me?.did ? ' (you)' : ''} {data.artifactType === 'meeting-minutes' && s.intent === 'attest-outcome' ? 'attests these are the minutes' : data.artifactType === AGENT_SPONSORSHIP ? 'answers for this agent' : data.artifactType === ADMIN_CHANGE && s.intent === 'accept' ? 'accepts being an admin' : INTENT_WORDS[s.intent] ?? s.intent}</Text>
           {s.revokedAt ? <Badge label="Revoked" tone="danger" />
             : s.signedAt ? <Badge label={`Signed ${new Date(s.signedAt).toLocaleDateString()}`} tone="ok" />
             : <Badge label={data.status === 'open' ? 'Waiting' : 'Not signed'} />}

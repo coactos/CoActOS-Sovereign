@@ -5,7 +5,8 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import * as Clipboard from 'expo-clipboard';
 import { SvgXml } from 'react-native-svg';
 import QRCode from 'qrcode';
-import type { InviteCreated } from '@coactos/client-core';
+import { ADMIN_CHANGE, type InviteCreated } from '@coactos/client-core';
+import { changeTitle } from '../../../admin-words';
 import { useOrg } from '../../../org-context';
 import { IS_WEB, browserClient, orgParam } from '../../../session';
 import { getDevice } from '../../../device';
@@ -29,7 +30,9 @@ export default function OrgHome() {
   const myRoles = useLoad((s, tok) => s.api.myRoles(tok), []);
   // An organization on an older version has no such requests.
   const roleRequests = useLoad((s, tok) => s.api.roleRequests(tok).catch(() => ({ requests: [] })), []);
-  const toSign = useLoad((s, tok) => s.api.signatureRequests(tok), []);
+  // Changes of admins have a page of their own, below.
+  const toSign = useLoad(async (s, tok) => ({ requests: (await s.api.signatureRequests(tok)).requests.filter((r) => r.artifactType !== ADMIN_CHANGE) }), []);
+  const adminChanges = useLoad(async (s, tok) => (await s.api.orgAdmins(tok).catch(() => ({ changes: [] }))).changes.filter((c) => c.you.canApprove || c.you.canAccept), []);
   const agreementsToSign = useLoad((s, tok) => s.api.agreementsToSign(tok), []);
   const toAnswer = useLoad(async (s, tok) => {
     const [d, v] = await Promise.all([s.api.decisions(tok).catch(() => ({ decisions: [] })), s.api.votes(tok).catch(() => ({ votes: [] }))]);
@@ -67,7 +70,7 @@ export default function OrgHome() {
     }
   };
 
-  const nothing = !toAnswer.data?.length && !toSign.data?.requests.length && !agreementsToSign.data?.agreements.length && !applications.data?.requests.length && !roleRequests.data?.requests.length;
+  const nothing = !adminChanges.data?.length && !toAnswer.data?.length && !toSign.data?.requests.length && !agreementsToSign.data?.agreements.length && !applications.data?.requests.length && !roleRequests.data?.requests.length;
   return (
     <Screen title={me?.org.name ?? 'Organization'} onBack={() => router.replace('/spaces')}>
       <ErrorText error={error} />
@@ -87,6 +90,9 @@ export default function OrgHome() {
       {roleRequests.data?.requests.map((r) => (
         <Row key={r.id} icon={<RolesIcon color={t.accent} size={20} />} title={requestWords(r)}
           subtitle={r.canDecide ? `${r.requestedBy.displayName} asks for approval as ${r.roleName}` : `Waiting for approval · ${r.roleName}`} onPress={() => router.push(`${base}/role/${r.roleId}` as never)} />
+      ))}
+      {adminChanges.data?.map((c) => (
+        <Row key={c.id} icon={<PencilIcon color={t.accent} size={20} />} title={changeTitle(c.statement)} subtitle={c.you.canAccept ? 'Do you accept?' : 'Do you agree?'} onPress={() => router.push(`${base}/admin-change/${c.id}` as never)} />
       ))}
       {IS_WEB && toSign.data?.requests.length ? <Body muted>Sign these in the CoActOS app on your phone.</Body> : null}
       {toSign.data?.requests.map((r) => (

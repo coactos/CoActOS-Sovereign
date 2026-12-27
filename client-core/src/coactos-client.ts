@@ -270,6 +270,22 @@ export class CoactosClient {
     return ceremony;
   }
 
+  /**
+   * Accept becoming an admin. If the organization asks for a connection with a current admin, the credential
+   * that admin gave this person is shown to it. It is looked up on this phone, and only then.
+   */
+  async acceptAdminChange(instance: string, id: string) {
+    const api = this.client(instance);
+    const token = await this.accessToken(instance);
+    let vrc: unknown;
+    if ((await api.adminChange(token, id)).change.statement.rule.connection) {
+      const admins = new Set((await api.orgAdmins(token)).admins.map((a) => a.did));
+      vrc = (await this.#agent.listRelationships()).find((r) => r.received && admins.has(r.peerDid))?.received;
+      if (!vrc) throw new Error('This organization asks a new admin to be connected with a current admin. Connect with one first, then accept.');
+    }
+    return this.signRequest(instance, (await api.acceptAdminChange(token, id, vrc)).ceremonyId);
+  }
+
   /** This phone's chat engine for an organization: its chat key is the CoActOS context agreement key. */
   async chatEngine(instance: string, store: ChatStore): Promise<ChatEngine> {
     const api = this.client(instance);

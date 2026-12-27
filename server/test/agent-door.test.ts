@@ -166,6 +166,30 @@ test('its tasks: reading, commenting, moving, and asking to finish', async () =>
   assert.equal((await use('my_requests')).requests[0].status, 'approved');
 });
 
+test('a task given to it by name where it holds no role: it can work on that one, and on nothing else there', async () => {
+  const cellar = (await api().createCircle(await tok(ada), { name: 'Cellar', kind: 'team' })).circle.id;
+  await api().createWorkboard(await tok(ada), cellar, { name: 'Shelves', columns: [{ id: 'todo', name: 'To Do', order: 0 }, { id: 'done', name: 'Done', order: 1 }] } as never);
+  await api().addCircleMember(await tok(ada), cellar, bot.did);
+  const given = (await api().createTask(await tok(ada), cellar, { name: 'Count the jars', assignees: [bot.did] } as never)).task;
+  const other = (await api().createTask(await tok(ada), cellar, { name: 'Lock the door' } as never)).task;
+  const wide = (await api().createTask(await tok(ada), 'org', { name: 'Greet everyone', assignees: [bot.did] } as never)).task;
+  const mine = (await use('list_tasks')).tasks;
+  assert.deepEqual(mine.filter((t: any) => t.group).map((t: any) => [t.name, t.group, t.yours]).sort(), [['Count the jars', 'Cellar', true], ['Greet everyone', 'the whole organization', true]]);
+  assert.equal((await use('read_task', { task_id: given.id })).group, 'Cellar');
+  await refused('read_task', { task_id: other.id }, /No such task/);
+  await use('comment_on_task', { task_id: given.id, text: 'Twelve.' });
+  assert.equal((await use('update_task', { task_id: given.id, status: 'Done' })).taskStatus, 'Done');
+  await use('comment_on_task', { task_id: wide.id, text: 'Hello.' });
+  const seen = async (d: Dev) => (await activity(d)).filter((x) => /jars|everyone/.test(x.about)).map((x) => [x.about, x.circleName]);
+  assert.deepEqual(await seen(ada), [['Greet everyone', null], ['Count the jars', 'Cellar'], ['Count the jars', 'Cellar']]);
+  assert.deepEqual(await seen(grace), [['Greet everyone', null]], 'its sponsor is not in the Cellar');
+  await api().updateTask(await tok(ada), 'org', wide.id, { assignees: [] } as never);
+  await refused('comment_on_task', { task_id: wide.id, text: 'Again.' }, /No such task/);
+  await api().deleteTask(await tok(ada), 'org', wide.id);
+  await api().removeCircleMember(await tok(ada), cellar, bot.did);
+  await refused('read_task', { task_id: given.id }, /No such task/);
+});
+
 test('it creates tasks for itself, a person or a role, and changes only the ones it created', async () => {
   const here = await use('list_people');
   assert.deepEqual(here.people.map((p: any) => [p.name, Boolean(p.aiAgent), Boolean(p.you)]), [['Ada', false, false], ['Grace', false, false], ['Scribe', true, true]]);

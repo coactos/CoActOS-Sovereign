@@ -15,6 +15,8 @@ export interface AgentCard {
   id: string;
   about: string;
   state: AgentState;
+  /** It runs outside the organization, with its sponsor: not one the organization hired. Absent on servers from before this. */
+  outside?: boolean;
   sponsor: { did: string; displayName: string } | null;
 }
 

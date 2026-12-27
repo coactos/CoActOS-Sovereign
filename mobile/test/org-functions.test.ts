@@ -34,9 +34,14 @@ test('payments stay out of sight until they are switched on; their settings are 
 });
 
 test('every entry leads to a screen', () => {
-  for (const { path } of orgFunctions({ ...viewer(true), payments: { members: true, org: true, mine: false } }).flatMap((g) => g.items)) {
+  for (const { path } of orgFunctions({ ...viewer(true), adminRule: { admins: 1, members: 0, connection: false }, payments: { members: true, org: true, mine: false } }).flatMap((g) => g.items)) {
     assert.ok(existsSync(new URL(`../src/app/org/[instance]/${path || 'index'}.tsx`, import.meta.url)), path);
   }
+});
+
+test('admins are listed for everyone, but not on a server where they could not be changed', () => {
+  assert.ok(!keys(viewer(true)).includes('admins'));
+  assert.ok(keys({ ...viewer(false), adminRule: { admins: 1, members: 0, connection: false } }).includes('admins'));
 });
 
 test('AI agents are listed for everyone, but not on a server from before them', () => {

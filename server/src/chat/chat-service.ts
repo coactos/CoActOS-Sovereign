@@ -97,7 +97,7 @@ export class ChatService {
       `SELECT v.*, c.name AS circle_name, mem.joined_epoch,
               (SELECT group_concat(x.display_name, ', ' ORDER BY x.display_name) FROM (
                  SELECT om.conversation_id, o.display_name FROM app.conversation_members om JOIN app.members o USING (identity_uuid)
-                  WHERE om.left_epoch IS NULL AND om.identity_uuid <> $1) x
+                  WHERE (om.left_epoch IS NULL OR EXISTS (SELECT 1 FROM app.conversations d WHERE d.id = om.conversation_id AND d.kind = 'direct')) AND om.identity_uuid <> $1) x
                 WHERE x.conversation_id = v.id) AS others,
               (SELECT count(*)::int FROM app.chat_messages msg WHERE msg.conversation_id = v.id AND msg.epoch >= mem.joined_epoch
                   AND msg.seq > coalesce((SELECT read_seq FROM app.chat_cursors cu WHERE cu.device_id = $2 AND cu.conversation_id = v.id), 0)
@@ -172,6 +172,13 @@ export class ChatService {
     const add = members.filter((u) => !current.includes(u));
     const remove = current.filter((u) => !members.includes(u));
     if (add.length || remove.length) await this.#tx(async (q) => this.#setMembers(q, conv.id, { add, remove }));
+  }
+
+  /** Someone left the organization: they leave every conversation, new keys are made without them, and nothing is pushed to them. */
+  async memberLeft(identityUuid: string) {
+    await this.#db.query('UPDATE app.chat_devices SET push_token = NULL, push_platform = NULL WHERE identity_uuid = $1', [identityUuid]);
+    const convs = (await this.#db.query('SELECT conversation_id FROM app.conversation_members WHERE identity_uuid = $1 AND left_epoch IS NULL', [identityUuid])).rows;
+    for (const c of convs) await this.#tx(async (q) => this.#setMembers(q, c.conversation_id, { remove: [identityUuid] }));
   }
 
   /** A member's devices changed (a browser linked or unlinked): new epochs everywhere they are. */

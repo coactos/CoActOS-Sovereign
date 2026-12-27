@@ -3,13 +3,13 @@ import type { Me } from '@coactos/client-core';
 
 export type OrgFunctionKey =
   | 'members' | 'agents' | 'profile' | 'skills' | 'chats' | 'meetings' | 'membership' | 'devices' | 'payments'
-  | 'purpose' | 'roles' | 'decisions' | 'decisionLog' | 'votes' | 'tensions' | 'agreements' | 'rules' | 'metrics' | 'finances'
+  | 'purpose' | 'roles' | 'decisions' | 'decisionLog' | 'votes' | 'tensions' | 'agreements' | 'rules' | 'admins' | 'metrics' | 'finances'
   | 'applications' | 'landing' | 'paymentSettings' | 'ai' | 'audit';
 
 export interface OrgFunction { key: OrgFunctionKey; label: string; /** Under `/org/<instance>`. */ path: string }
 export type OrgFunctionGroup = 'Organization' | 'Governance' | 'Admin';
 
-type Viewer = Pick<Me, 'isOrgAdmin' | 'can' | 'payments'>;
+type Viewer = Pick<Me, 'isOrgAdmin' | 'can' | 'payments' | 'adminRule'>;
 type Entry = OrgFunction & { shown?: (me: Viewer) => boolean };
 
 const admin = (me: Viewer) => me.isOrgAdmin;
@@ -36,6 +36,8 @@ const ENTRIES: Record<OrgFunctionGroup, Entry[]> = {
     { key: 'tensions', label: 'Tensions', path: 'tensions' },
     { key: 'agreements', label: 'Agreements', path: 'agreements' },
     { key: 'rules', label: 'Rules', path: 'rules' },
+    // Absent on servers where admins could not be changed.
+    { key: 'admins', label: 'Admins', path: 'admins', shown: (me) => me.adminRule !== undefined },
     { key: 'metrics', label: 'Metrics', path: 'metrics' },
     { key: 'finances', label: 'Finances', path: 'finances', shown: (me) => me.can['finance.view'] },
   ],

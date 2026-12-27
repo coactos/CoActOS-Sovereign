@@ -1,4 +1,5 @@
 /** Typed HTTP client for one CoActOS instance. Pure fetch; runs on devices and in Node. */
+import type { AdminChangeView, AdminRule, AdminsView, MembershipLogPage } from './admins.js';
 import type { GovernedAction, GroupNoun, RuleCondition, RuleSource } from './governance.js';
 import type { AgreementKind, RatifyThreshold, SignerScope } from './agreements.js';
 import type { AgendaItemKind, MeetingKind, Recurrence, Rsvp } from './meetings.js';
@@ -93,6 +94,8 @@ export interface Me {
   can: Permissions;
   /** Which payments are switched on. Absent on servers from before payments. */
   payments?: { members: boolean; org: boolean; /** You have payments of your own here, whatever is on now. */ mine: boolean };
+  /** What it takes to change the organization's admins. Absent on servers from before that was possible. */
+  adminRule?: AdminRule;
 }
 
 export interface CircleSummary {
@@ -631,6 +634,25 @@ export interface MemberSummary {
   agent?: AgentCard | null;
 }
 
+/** What ends when someone leaves the organization. */
+export interface DeparturePreview {
+  did: string;
+  displayName: string;
+  /** Their own AI agents, which leave with them. */
+  endsAgents: string[];
+  /** Hired agents they answer for, which are paused until someone else does. */
+  orphansAgents: string[];
+  /** Groups nobody else is in, which are archived. */
+  closes: string[];
+  /** How many more of those there are that the viewer may not see. */
+  closesHidden: number;
+  roles: number;
+  /** Repeating fees that stop. */
+  renewals: number;
+  /** For oneself: own documents still on the server, to copy first. */
+  kept: number;
+}
+
 export interface InviteCreated {
   token: string;
   joinUrl: string;
@@ -743,6 +765,41 @@ export class InstanceClient {
   /** Everyone's name and icon. */
   people(token: string) {
     return this.#call<{ people: Array<{ did: string; displayName: string; icon: MemberIcon; agent?: boolean }> }>('GET', '/api/v1/org/people', { token });
+  }
+  /** What happens if this person leaves or is removed. For yourself, or with the rule for removing members. */
+  departure(token: string, did: string) {
+    return this.#call<DeparturePreview>('GET', `/api/v1/org/members/${encodeURIComponent(did)}/departure`, { token });
+  }
+  removeMember(token: string, did: string) {
+    return this.#call<{ left: true; complete: boolean }>('POST', `/api/v1/org/members/${encodeURIComponent(did)}/remove`, { token, body: {} });
+  }
+  // ── admins and the membership record ────────────────────────────────────
+  orgAdmins(token: string) {
+    return this.#call<AdminsView>('GET', '/api/v1/org/admins', { token });
+  }
+  adminChange(token: string, id: string) {
+    return this.#call<{ change: AdminChangeView }>('GET', `/api/v1/org/admins/changes/${encodeURIComponent(id)}`, { token });
+  }
+  /** Propose a change; the ceremony returned is the proposer's own agreement, to sign on the phone. */
+  startAdminChange(token: string, body: { change: 'add' | 'remove'; did: string } | { change: 'step_down' } | { change: 'rule'; rule: AdminRule }) {
+    return this.#call<{ id: string; ceremonyId: string }>('POST', '/api/v1/org/admins/changes', { token, body });
+  }
+  approveAdminChange(token: string, id: string) {
+    return this.#call<{ ceremonyId: string }>('POST', `/api/v1/org/admins/changes/${encodeURIComponent(id)}/approve`, { token, body: {} });
+  }
+  /** `vrc`: what a current admin signed about knowing this person, when the rule asks for it. */
+  acceptAdminChange(token: string, id: string, vrc?: unknown) {
+    return this.#call<{ ceremonyId: string }>('POST', `/api/v1/org/admins/changes/${encodeURIComponent(id)}/accept`, { token, body: vrc ? { vrc } : {} });
+  }
+  closeAdminChange(token: string, id: string, how: 'decline' | 'withdraw') {
+    return this.#call<{ change: AdminChangeView }>('POST', `/api/v1/org/admins/changes/${encodeURIComponent(id)}/${how}`, { token, body: {} });
+  }
+  membershipLog(token: string, opts: { circleId?: string; before?: number } = {}) {
+    const q = new URLSearchParams({ ...(opts.circleId ? { circleId: opts.circleId } : {}), ...(opts.before ? { before: String(opts.before) } : {}) }).toString();
+    return this.#call<MembershipLogPage>('GET', `/api/v1/org/membership-log${q ? `?${q}` : ''}`, { token });
+  }
+  leaveOrganization(token: string) {
+    return this.#call<{ left: true; complete: boolean }>('POST', '/api/v1/me/leave', { token, body: {} });
   }
   /** Your icon here: `data` is a base64 PNG or JPEG, `url` a link to a picture. */
   setIcon(token: string, body: { color?: string; data?: string; url?: string; removePicture?: boolean }) {
@@ -1058,7 +1115,7 @@ export class InstanceClient {
   // ── AI agents ───────────────────────────────────────────────────────────
 
   agents(token: string) {
-    return this.#call<{ agents: AgentView[]; canAdd: boolean; perSponsor: number; hosting?: HostingInfo | null }>('GET', '/api/v1/org/agents', { token });
+    return this.#call<{ agents: AgentView[]; canAdd: boolean; /** Absent on servers where `canAdd` covers both. */ canHire?: boolean; perSponsor: number; hosting?: HostingInfo | null }>('GET', '/api/v1/org/agents', { token });
   }
 
   agent(token: string, id: string) {

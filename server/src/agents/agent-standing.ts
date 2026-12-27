@@ -6,8 +6,11 @@ import { IdentityError } from '../identity/member-identity.js';
 /** SQL: `column` (an identity_uuid, named with its table) belongs to a person, not an AI agent. */
 export const isPerson = (column: string) => `EXISTS (SELECT 1 FROM app.members person WHERE person.identity_uuid = ${column} AND person.kind = 'human')`;
 
+/** SQL: the same for what was done: someone who has since left counts too. */
+export const byPerson = (column: string) => `EXISTS (SELECT 1 FROM app.members person WHERE person.identity_uuid = ${column} AND person.kind <> 'ai_agent')`;
+
 /** SQL: agents `g` with the sponsorship in force, if any, `s`, and its sponsor `p`. */
-export const AGENT_SQL = `SELECT g.*, s.id AS sponsorship_id, s.sponsor, s.valid_until, s.ceremony_id, p.did AS sponsor_did, p.display_name AS sponsor_name
+export const AGENT_SQL = `SELECT g.*, EXISTS (SELECT 1 FROM app.agent_hosting h WHERE h.identity_uuid = g.identity_uuid) AS hosted, s.id AS sponsorship_id, s.sponsor, s.valid_until, s.ceremony_id, p.did AS sponsor_did, p.display_name AS sponsor_name
     FROM app.agents g LEFT JOIN app.agent_sponsorships s ON s.identity_uuid = g.identity_uuid AND s.status = 'active'
     LEFT JOIN app.members p ON p.identity_uuid = s.sponsor`;
 
@@ -27,7 +30,7 @@ export function agentState(r: Record<string, any>, now = Date.now()): AgentState
 export async function agentCards(db: Db): Promise<Map<string, AgentCard>> {
   const rows = (await db.query(`${AGENT_SQL} WHERE g.admitted_at IS NOT NULL`)).rows;
   return new Map(rows.map((r) => [r.identity_uuid as string, {
-    id: r.identity_uuid as string, about: r.about as string, state: agentState(r),
+    id: r.identity_uuid as string, about: r.about as string, state: agentState(r), outside: !r.hosted,
     sponsor: r.sponsor_did ? { did: r.sponsor_did as string, displayName: r.sponsor_name as string } : null,
   }]));
 }

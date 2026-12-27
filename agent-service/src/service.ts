@@ -178,6 +178,7 @@ export class Service {
     };
     const out = { keys: [] as string[], why: [] as string[], lines: [] as string[] };
     const isNew = (key: string) => {
+      if (out.keys.includes(key)) return false; // given to it by name, it is listed with each of its roles
       if (this.#db.prepare('SELECT 1 FROM seen WHERE agent_id = ? AND key = ?').get(a.id, key)) return false;
       out.keys.push(key);
       return true;

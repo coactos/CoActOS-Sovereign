@@ -27,7 +27,7 @@ export function MemberCard({ member: m, orgName, you, onPress }: { member: CardM
       {m.agent ? (
         <View style={{ marginTop: 12 }}>
           {m.agent.about ? <Text style={{ color: t.fg, fontSize: 16, lineHeight: 22, marginBottom: 6 }}>{m.agent.about}</Text> : null}
-          <Text style={{ color: t.muted, fontSize: 15, lineHeight: 22 }}>{m.agent.sponsor ? `${m.agent.sponsor.displayName} answers for it` : 'Nobody answers for it now'}</Text>
+          <Text style={{ color: t.muted, fontSize: 15, lineHeight: 22 }}>{m.agent.sponsor ? `${m.agent.sponsor.displayName} answers for it${m.agent.outside ? ' and runs it outside the organization' : ''}` : 'Nobody answers for it now'}</Text>
           {m.agent.state === 'active' ? null : <View style={{ flexDirection: 'row', marginTop: 6 }}><Badge {...AGENT_STATE[m.agent.state]} /></View>}
         </View>
       ) : m.profile ? (

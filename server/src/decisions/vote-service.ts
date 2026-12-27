@@ -183,7 +183,10 @@ export class VoteService {
 
   async close(m: AuthedMember, id: string, cancel = false) {
     const v = await this.#visible(m, id);
-    if (v.created_by !== m.identityUuid) throw new IdentityError('Only the person who opened the vote can close it.', 403);
+    // Once whoever opened it has left the organization, any of its voters can.
+    const orphaned = v.created_by !== m.identityUuid && (await this.#db.query(
+      `SELECT 1 FROM app.vote_voters x WHERE x.vote_id = $1 AND x.identity_uuid = $2 AND EXISTS (SELECT 1 FROM app.members p WHERE p.identity_uuid = $3 AND p.kind = 'former')`, [id, m.identityUuid, v.created_by])).rowCount;
+    if (v.created_by !== m.identityUuid && !orphaned) throw new IdentityError('Only the person who opened the vote can close it.', 403);
     if (v.status !== 'open') throw new IdentityError('This vote is already closed.', 409);
     if (cancel) await this.#db.query("UPDATE app.votes SET status = 'cancelled', closed_at = now() WHERE id = $1", [id]);
     else await this.#finish(id);
@@ -191,6 +194,19 @@ export class VoteService {
   }
 
   // ── helpers ─────────────────────────────────────────────────────────────
+
+  /** Someone left the organization: open votes no longer wait for them. What they already voted counts. */
+  async memberLeft(identityUuid: string) {
+    const open = (await this.#db.query(
+      `SELECT x.vote_id FROM app.vote_voters x JOIN app.votes v ON v.id = x.vote_id WHERE x.identity_uuid = $1 AND v.status = 'open'
+         AND NOT EXISTS (SELECT 1 FROM app.vote_responses r WHERE r.vote_id = x.vote_id AND r.identity_uuid = $1)`, [identityUuid],
+    )).rows;
+    for (const { vote_id } of open) {
+      await this.#db.query('DELETE FROM app.vote_voters WHERE vote_id = $1 AND identity_uuid = $2', [vote_id, identityUuid]);
+      if ((await this.#db.query('SELECT 1 FROM app.vote_voters WHERE vote_id = $1 LIMIT 1', [vote_id])).rowCount) await this.#closeIfComplete(vote_id);
+      else await this.#db.query("UPDATE app.votes SET status = 'cancelled', closed_at = now() WHERE id = $1", [vote_id]);
+    }
+  }
 
   async #finish(id: string) {
     const v = await this.#row(id);

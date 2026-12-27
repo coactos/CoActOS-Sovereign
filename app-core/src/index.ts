@@ -11,7 +11,7 @@ export type {
   Asset, AssetBinding, AssetKind, AssetPermission, AssetStatus, AssetVersion, NewAsset, PermissionSubject, Space, SpaceKind,
   JoinRequest, JoinRequestStatus,
   SpaceMirror, SpaceMirrorInput, SpaceMirrorResult,
-  DocumentToImport, DocumentType, NewDocument, OwnDocument, OwnDocumentEvent, ProfileSyncState,
+  DocumentToImport, DocumentType, NewDocument, OwnAgent, OwnDocument, OwnDocumentEvent, ProfileSyncState,
   HeldByOrg, RestoreChoice, RestoreState,
   NewSkill, Skill, SkillLevel, SkillOffer, SkillSuggestion, SkillSyncState,
 } from './store.js';

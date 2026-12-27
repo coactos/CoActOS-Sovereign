@@ -16,9 +16,9 @@ import type { SharedSkill } from '@coactos/client-core/skills';
 import { verifyPeerVrc } from '@coactos/vta-core';
 import type { Db, DbClient } from '../db/sqlite.js';
 import type { TrustDb } from '../trust/trust-db.js';
-import * as identitiesRepo from '@p2p-trust-stack/core/db/repositories/identities-repo.js';
 import * as didDocumentsRepo from '@p2p-trust-stack/core/db/repositories/did-documents-repo.js';
-import { admitWithCredential, isRevoked } from '../trust/membership-credentials.js';
+import { isRevoked } from '../trust/membership-credentials.js';
+import { adminRule, type MembershipRegistry, type Who } from '../trust/membership-registry.js';
 import {
   IdentityError,
   identityUuidOf,
@@ -46,6 +46,8 @@ const MAX_RESTORE_KEYS = 8;
 /** A key nobody holds, to check a signature against when there is no other. */
 const NOBODYS_KEY = primitives.generateEd25519KeyPair().publicKey;
 const signInFailed = () => new IdentityError('Sign-in did not work. Check that you are a member of this organization and that this device still has access, then try again.', 401);
+const noLonger = () => new IdentityError('You are no longer a member of this organization.', 403);
+const notYet = () => new IdentityError('Your earlier membership has not been closed completely yet. Try again in a while.', 409);
 const sha256hex = (s: string) => createHash('sha256').update(s).digest('hex');
 
 export interface MemberServiceDeps {
@@ -54,7 +56,7 @@ export interface MemberServiceDeps {
   domain: string;
   publicUrl: string;
   sessionSecret: string;
-  communityKeySecret: string;
+  registry: MembershipRegistry;
   devices: DeviceService;
   governance: GovernanceService;
 }
@@ -77,6 +79,8 @@ export interface AuthedMember {
 export class MemberService {
   /** Set by the app: a new member joined (e.g. to ask them to sign org-wide agreements). */
   onJoined: (identityUuid: string) => Promise<void> = async () => {};
+  /** Set by the app: finish what ended when this person left, before they come back. False: it could not be. */
+  beforeReturn: (identityUuid: string) => Promise<boolean> = async () => true;
   /** Set by the app: an application to join was filed (e.g. to tell organization admins). */
   onApplied: (identityUuid: string, displayName: string) => Promise<void> = async () => {};
 
@@ -179,6 +183,7 @@ export class MemberService {
 
     const client = await this.deps.db.connect();
     try {
+      await this.beforeReturn(identityUuid);
       await client.query('BEGIN');
       // Fast-track: if a current member vouches for this person via a peer VRC
       // ("I personally know them"), that takes the place of an invite token.
@@ -210,20 +215,21 @@ export class MemberService {
       await this.#consumeChallenge(client, vta.did, body.nonce);
       const signingPublicKey = vtaKey ? vta.signingPublicKey : verified!.delegation.signingPublicKey;
       verifyContextSignature(signingPublicKey, signedStatement('join', this.deps.domain, body.nonce as string, vta.did), body.signature);
-      if ((await client.query('SELECT 1 FROM app.members WHERE identity_uuid = $1', [identityUuid])).rowCount) {
-        throw new IdentityError('You are already a member of this organization.', 409);
-      }
+      await this.#mayReturn(client, identityUuid, vouch ? null : inviteTokenHash);
 
       // The stack's services self-transact, so no outer trust-DB transaction here.
       const tds = this.deps.trust.ds;
       const identity = vtaKey
         ? await registerVta(tds, vta, displayName, this.routingHandle(identityUuid))
         : await registerIdentity(tds, verified!, displayName, this.routingHandle(identityUuid));
-      const vtn = await identitiesRepo.findByUuid(tds, org.vtn_identity_uuid);
-      if (!vtn) throw new Error('org VTN missing from trust DB');
-      await admitWithCredential(tds, { community: vtn, member: identity, memberDid: vta.did, role: 'member', passphrase: this.deps.communityKeySecret });
+      const self: Who = { did: vta.did, name: displayName };
+      const inviter = vouch ?? (inviteTokenHash && (await client.query('SELECT created_by FROM app.invites WHERE token_hash = $1', [inviteTokenHash])).rows[0]?.created_by as string | null);
+      await this.deps.registry.admit({
+        circleId: null, identityUuid: identity.uuid, member: self, by: inviter ? await this.deps.registry.who(inviter) : self,
+        note: vouch ? 'A member showed that they know this person.' : inviteTokenHash ? 'Came with an invitation.' : 'Came through the open door.',
+      });
 
-      await client.query('INSERT INTO app.members (identity_uuid, did, display_name) VALUES ($1, $2, $3)', [identityUuid, vta.did, displayName]);
+      await seat(client, identityUuid, vta.did, displayName);
       if (!vtaKey) await upsertContext(client, identityUuid, verified!);
       if (inviteTokenHash) await client.query('UPDATE app.invites SET uses = uses + 1 WHERE token_hash = $1', [inviteTokenHash]);
       if (joinTicketId) await client.query('UPDATE app.join_tickets SET used_at = now(), used_by = $2 WHERE id = $1', [joinTicketId, identityUuid]);
@@ -236,6 +242,17 @@ export class MemberService {
     } finally {
       client.release();
     }
+  }
+
+  /** Not while they are a member. Someone who was removed needs an invitation made since, not an open door or an old link. */
+  async #mayReturn(q: { query: Db['query'] }, identityUuid: string, inviteTokenHash: string | null) {
+    const was = (await q.query('SELECT kind, left_at, left_by, left_done_at FROM app.members WHERE identity_uuid = $1', [identityUuid])).rows[0];
+    if (!was) return;
+    if (was.kind !== 'former') throw new IdentityError('You are already a member of this organization.', 409);
+    if (!was.left_done_at) throw notYet();
+    if (was.left_by === identityUuid) return;
+    const fresh = inviteTokenHash && (await q.query('SELECT 1 FROM app.invites WHERE token_hash = $1 AND created_at >= $2', [inviteTokenHash, was.left_at])).rowCount;
+    if (!fresh) throw new IdentityError('You were removed from this organization. To come back, ask an admin for a new invitation.', 403);
   }
 
   // ── open joining and applications ─────────────────────────────────────────
@@ -287,7 +304,7 @@ export class MemberService {
       await this.#consumeChallenge(client, vta.did, body.nonce);
       const signingPublicKey = vtaKey ? vta.signingPublicKey : verified!.delegation.signingPublicKey;
       verifyContextSignature(signingPublicKey, signedStatement('apply', this.deps.domain, body.nonce as string, vta.did), body.signature);
-      if ((await client.query('SELECT 1 FROM app.members WHERE identity_uuid = $1', [identityUuid])).rowCount) {
+      if ((await client.query("SELECT 1 FROM app.members WHERE identity_uuid = $1 AND kind <> 'former'", [identityUuid])).rowCount) {
         throw new IdentityError('You are already a member of this organization.', 409);
       }
 
@@ -327,7 +344,7 @@ export class MemberService {
     await this.deps.governance.require(m, 'org.invite', null);
     const r = (await this.deps.db.query("SELECT * FROM app.org_join_requests WHERE id = $1 AND status = 'pending'", [id])).rows[0];
     if (!r) throw new IdentityError('No such pending application.', 404);
-    const org = await this.#org();
+    if (!await this.beforeReturn(r.requester_uuid)) throw notYet();
     const tds = this.deps.trust.ds;
     const vtaKey = r.vta_key === true;
     const verified = vtaKey ? null : verifyPresentation({ did: r.requester_did, rotationLog: r.rotation_log, delegation: r.delegation });
@@ -335,10 +352,10 @@ export class MemberService {
     const identity = vtaKey
       ? await registerVta(tds, vta, r.requester_name, this.routingHandle(r.requester_uuid))
       : await registerIdentity(tds, verified!, r.requester_name, this.routingHandle(r.requester_uuid));
-    const vtn = await identitiesRepo.findByUuid(tds, org.vtn_identity_uuid);
-    if (!vtn) throw new Error('org VTN missing from trust DB');
-    await admitWithCredential(tds, { community: vtn, member: identity, memberDid: r.requester_did, role: 'member', passphrase: this.deps.communityKeySecret });
-    await this.deps.db.query('INSERT INTO app.members (identity_uuid, did, display_name) VALUES ($1, $2, $3) ON CONFLICT (identity_uuid) DO NOTHING', [r.requester_uuid, r.requester_did, r.requester_name]);
+    await this.deps.registry.admit({
+      circleId: null, identityUuid: identity.uuid, member: { did: r.requester_did, name: r.requester_name }, by: { did: m.did, name: m.displayName }, note: 'Applied and was accepted.',
+    });
+    await seat(this.deps.db, r.requester_uuid, r.requester_did, r.requester_name);
     if (!vtaKey) await upsertContext(this.deps.db, r.requester_uuid, verified!);
     await this.deps.db.query("UPDATE app.org_join_requests SET status = 'accepted', decided_at = now(), decided_by = $2 WHERE id = $1", [id, m.identityUuid]);
     await this.onJoined(r.requester_uuid).catch(() => {});
@@ -411,12 +428,14 @@ export class MemberService {
 
     if (!await this.#takeChallenge(this.deps.db, did, nonce)) throw signInFailed();
     const identityUuid = identityUuidOf(did);
-    const isMember = (await this.deps.db.query("SELECT 1 FROM app.members WHERE identity_uuid = $1 AND kind = 'human'", [identityUuid])).rowCount === 1;
+    const kind = (await this.deps.db.query('SELECT kind FROM app.members WHERE identity_uuid = $1', [identityUuid])).rows[0]?.kind;
+    const isMember = kind === 'human' || kind === 'former';
     const statement = signedStatement('login', this.deps.domain, nonce, did);
     /** Without a key to check against, the same work is done and the answer is no. */
     const prove = (key: Uint8Array | null | undefined) => {
       const good = signatureVerifies(key ?? NOBODYS_KEY, statement, signature);
       if (!key || !good) throw signInFailed();
+      if (kind === 'former') throw noLonger();
     };
     const signedIn = (dev?: string) => {
       const { token, expiresAt } = issueAccessToken(this.deps.sessionSecret, { sub: identityUuid, did, aud: this.deps.domain, ...(dev ? { dev } : {}) });
@@ -503,23 +522,29 @@ export class MemberService {
     return (await storedLog(this.deps.trust.ds, did)).map((e) => Buffer.from(encodeRotationLogEntry(e)).toString('base64'));
   }
 
-  /** Resolve a bearer token to a current member (membership and context re-checked every time). */
+  /**
+   * Resolve a bearer token to a current member. Their membership credential decides, every time: without one
+   * in force they are not let in, and only one that says so makes them an admin.
+   */
   async authenticate(authorization: string | undefined): Promise<AuthedMember> {
     const token = authorization?.startsWith('Bearer ') ? authorization.slice(7) : null;
     const claims: AccessClaims | null = token ? verifyAccessToken(this.deps.sessionSecret, token, this.deps.domain) : null;
     if (!claims) throw new IdentityError('Sign in required.', 401);
     const r = await this.deps.db.query(
-      `SELECT m.identity_uuid, m.did, m.display_name, m.is_org_admin,
+      `SELECT m.identity_uuid, m.did, m.display_name,
               c.identity_uuid IS NOT NULL AS has_context
          FROM app.members m LEFT JOIN app.member_contexts c USING (identity_uuid)
         WHERE m.identity_uuid = $1 AND m.kind = 'human' AND (c.identity_uuid IS NULL OR c.revoked_at IS NULL)`, [claims.sub],
     );
+    if (!r.rowCount && (await this.deps.db.query("SELECT 1 FROM app.members WHERE identity_uuid = $1 AND kind = 'former'", [claims.sub])).rowCount) throw noLonger();
     if (!r.rowCount) throw new IdentityError('Sign in required.', 401);
     if (claims.dev && !(await this.deps.devices.isActive(claims.dev))) {
       throw new IdentityError('This browser is no longer linked. Link it again with your phone.', 401);
     }
     const m = r.rows[0];
-    return { identityUuid: m.identity_uuid, did: m.did, displayName: m.display_name, isOrgAdmin: m.is_org_admin, deviceId: claims.dev, hasContext: m.has_context };
+    const standing = await this.deps.registry.standing(m.identity_uuid);
+    if (!standing) throw noLonger();
+    return { identityUuid: m.identity_uuid, did: m.did, displayName: m.display_name, isOrgAdmin: standing.admin, deviceId: claims.dev, hasContext: m.has_context };
   }
 
   async me(m: AuthedMember) {
@@ -532,6 +557,7 @@ export class MemberService {
       /** What the governance rules let this member do at organization level. */
       can: await this.deps.governance.permissions(m, null),
       payments: await this.#payments(m),
+      adminRule: await adminRule(this.deps.db),
     };
   }
 
@@ -565,16 +591,16 @@ export class MemberService {
 
   /** One member as every other member sees them: with the profile they chose and the skills they do not hide from this organization. */
   async member(did: string) {
-    const [m] = await this.#directory('WHERE m.did = $1', [did]);
+    const [m] = await this.#directory("WHERE m.did = $1 AND m.kind <> 'former'", [did]);
     if (!m) throw new IdentityError('No such member.', 404);
     return m;
   }
 
   async members() {
-    return { members: (await this.#directory('', [])).filter((m) => m.agent?.state !== 'ended' && m.agent?.state !== 'waiting') };
+    return { members: (await this.#directory("WHERE m.kind <> 'former'", [])).filter((m) => m.agent?.state !== 'ended' && m.agent?.state !== 'waiting') };
   }
 
-  /** Everyone's name and icon, without their profiles: what the app needs to draw a person anywhere. */
+  /** Everyone's name and icon, without their profiles: what the app needs to draw a person anywhere. Those who have left too: their name stays on what they did. */
   async people() {
     const { rows } = await this.deps.db.query('SELECT did, display_name, kind, icon_color, picture_id, picture_url FROM app.members ORDER BY joined_at, rowid');
     return { people: rows.map((m) => ({ did: m.did as string, displayName: m.display_name as string, icon: iconOf(m), agent: m.kind === 'ai_agent' })) };
@@ -599,6 +625,16 @@ export class MemberService {
       skills: skills.get(m.identity_uuid) ?? [],
     }));
   }
+}
+
+/** Make someone a member, or a member again. */
+async function seat(q: { query: Db['query'] }, identityUuid: string, did: string, displayName: string) {
+  // The access that ended when they left does not stand in the way of the new one.
+  await q.query("DELETE FROM app.member_contexts WHERE identity_uuid = $1 AND EXISTS (SELECT 1 FROM app.members m WHERE m.identity_uuid = $1 AND m.kind = 'former')", [identityUuid]);
+  await q.query(
+    `INSERT INTO app.members (identity_uuid, did, display_name) VALUES ($1, $2, $3)
+     ON CONFLICT (identity_uuid) DO UPDATE SET kind = 'human', display_name = EXCLUDED.display_name, joined_at = now(), left_at = NULL, left_by = NULL, left_done_at = NULL
+       WHERE kind = 'former'`, [identityUuid, did, displayName]);
 }
 
 export function cleanName(name: unknown): string {

@@ -17,7 +17,7 @@
  * `request_membership` binding, whose `min_approvals` fact is the bar. That bar is
  * captured on the petition when it is filed, so a rule change mid-petition cannot move
  * it underneath the petitioner. Reaching the bar admits the requester through the same
- * credentialled path as any other member (the VMC in `admitWithCredential`) — a petition
+ * credentialled path as any other member (its VMC, issued by the membership registry) — a petition
  * never admits anyone by itself, and nothing here is self-service.
  *
  * A note on the threshold: `min_approvals` is the platform's shared slot for
@@ -31,7 +31,8 @@ import {
 } from '@coactos/client-core/protocol';
 import type { Db } from '../db/sqlite.js';
 import type { TrustDb } from '../trust/trust-db.js';
-import { admitWithCredential, communitySigner, identityByUuid } from '../trust/membership-credentials.js';
+import { communitySigner } from '../trust/membership-credentials.js';
+import type { MembershipRegistry } from '../trust/membership-registry.js';
 import { IdentityError, verifyContextSignature } from '../identity/member-identity.js';
 import { isPerson } from '../agents/agent-standing.js';
 import type { AuthedMember } from '../identity/member-service.js';
@@ -103,6 +104,7 @@ export class SpaceDirectoryService {
   readonly #trust: TrustDb;
   readonly #policy: PolicyService;
   readonly #gov: GovernanceService;
+  readonly #registry: MembershipRegistry;
   readonly #domain: string;
   readonly #instanceUrl: string;
   readonly #keySecret: string;
@@ -110,13 +112,14 @@ export class SpaceDirectoryService {
   onMemberAdded: (circleId: string, identityUuid: string, by: string) => Promise<void> = async () => {};
 
   constructor(deps: {
-    db: Db; trust: TrustDb; policy: PolicyService; gov: GovernanceService;
+    db: Db; trust: TrustDb; policy: PolicyService; gov: GovernanceService; registry: MembershipRegistry;
     domain: string; instanceUrl: string; keySecret: string;
   }) {
     this.#db = deps.db;
     this.#trust = deps.trust;
     this.#policy = deps.policy;
     this.#gov = deps.gov;
+    this.#registry = deps.registry;
     this.#domain = deps.domain;
     this.#instanceUrl = deps.instanceUrl.replace(/\/+$/, '');
     this.#keySecret = deps.keySecret;
@@ -321,15 +324,9 @@ export class SpaceDirectoryService {
       [p.id, by.identityUuid],
     );
     if (!won.rowCount) return false;
-    const c = await this.#space(p.circle_id);
-    await this.#trust.ds.transaction(async (tx) => {
-      await admitWithCredential(tx, {
-        community: await identityByUuid(tx, String(c.vtc_identity_uuid)),
-        member: await identityByUuid(tx, p.requester_uuid),
-        memberDid: p.requester_did,
-        role: 'member',
-        passphrase: this.#keySecret,
-      });
+    await this.#registry.admit({
+      circleId: p.circle_id, identityUuid: p.requester_uuid, member: { did: p.requester_did, name: p.requester_name },
+      by: { did: by.did, name: by.displayName }, note: 'Asked to join and was endorsed.',
     });
     await this.#db.query(
       'INSERT INTO app.circle_members (circle_id, identity_uuid, is_admin) VALUES ($1, $2, false) ON CONFLICT DO NOTHING',

@@ -44,7 +44,7 @@ export class TensionService {
     const visibility = body.visibility === 'private' ? 'private' : 'group';
     let about: string | null = null;
     if (typeof body.aboutDid === 'string' && body.aboutDid) {
-      const r = await this.#db.query('SELECT identity_uuid FROM app.members WHERE did = $1', [body.aboutDid]);
+      const r = await this.#db.query("SELECT identity_uuid FROM app.members WHERE did = $1 AND kind <> 'former'", [body.aboutDid]);
       if (!r.rowCount) throw new IdentityError('That person is not a member of this organization.', 404);
       about = r.rows[0].identity_uuid;
     }

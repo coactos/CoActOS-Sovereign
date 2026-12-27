@@ -137,6 +137,7 @@ export class DecisionService {
     ]);
     const names = await this.#db.query('SELECT identity_uuid, did, display_name, kind FROM app.members WHERE identity_uuid = ANY($1)',
       [[d.proposed_by, d.facilitator].filter(Boolean)]);
+    const proposerAway = names.rows.find((n) => n.identity_uuid === d.proposed_by)?.kind !== 'human';
     const person = (uuid: string | null) => {
       const x = names.rows.find((n) => n.identity_uuid === uuid);
       return x ? { did: x.did as string, displayName: x.display_name as string, ...agentMark(x.kind) } : null;
@@ -185,8 +186,8 @@ export class DecisionService {
       tasks: await this.#boards?.tasksOf(m, id) ?? [],
       you: {
         isRunner,
-        // Whoever took on an AI agent's proposal stands in for the proposer.
-        isProposer: byAgent ? d.facilitator === m.identityUuid : d.proposed_by === m.identityUuid,
+        // Whoever took on the proposal of an AI agent, or of someone who has left, stands in for the proposer.
+        isProposer: proposerAway ? d.facilitator === m.identityUuid : d.proposed_by === m.identityUuid,
         canTakeOn: byAgent && d.status === 'draft' && !d.facilitator && await this.#gov.can(m, 'decision.start', d.circle_id),
         isParticipant: Boolean(me),
         position: (me?.position ?? null) as Position | null,
@@ -521,7 +522,7 @@ export class DecisionService {
     const tasks = await this.#boards?.checkDecisionTasks(d.circle_id, body.tasks) ?? [];
     const aiSummary = this.#finalizeGuard ? await this.#finalizeGuard(m, id) : null;
     const template = TEMPLATE_BY_TYPE[d.decision_type as DecisionType];
-    const attester: string = template.attester === 'facilitator' ? (d.facilitator ?? d.proposed_by) : d.proposed_by;
+    const attester: string = template.attester === 'facilitator' || await this.#proposerAway(d) ? (d.facilitator ?? d.proposed_by) : d.proposed_by;
 
     const [org, circle, participants, records, people] = await Promise.all([
       this.#db.query('SELECT org_name, vtn_did, vtn_identity_uuid FROM app.instance WHERE id = 1'),
@@ -640,6 +641,47 @@ export class DecisionService {
     return out;
   }
 
+  /**
+   * Someone left the organization. Decisions still running no longer wait for them; a position they
+   * stated is kept. One that nobody is left to run goes to an admin of its group, or of the organization.
+   */
+  async memberLeft(identityUuid: string) {
+    const rows = (await this.#db.query(
+      `SELECT d.* FROM app.decisions d WHERE d.status IN ('draft', 'active', 'paused', 'finalizing')
+         AND (d.proposed_by = $1 OR d.facilitator = $1 OR EXISTS (SELECT 1 FROM app.decision_participants x WHERE x.decision_id = d.id AND x.identity_uuid = $1))`, [identityUuid],
+    )).rows;
+    for (const d of rows) {
+      // A record waiting for their signature is taken back, for someone else to finalize.
+      const rec = d.status !== 'finalizing' ? null : (await this.#db.query(
+        `SELECT r.ceremony_id FROM app.decision_records r JOIN app.ceremony_signers s ON s.ceremony_id = r.ceremony_id WHERE r.decision_id = $1 AND s.identity_uuid = $2 AND s.signed_at IS NULL`, [d.id, identityUuid])).rows[0];
+      if (rec) await this.#sig.revoke(rec.ceremony_id, 'the person who was to sign it left');
+      let next: string | null = null;
+      if (d.proposed_by === identityUuid || d.facilitator === identityUuid) {
+        const others = [d.proposed_by, d.facilitator].filter((u) => u && u !== identityUuid);
+        next = (await this.#db.query("SELECT identity_uuid FROM app.members WHERE identity_uuid = ANY($1) AND kind = 'human' LIMIT 1", [others])).rows[0]?.identity_uuid
+          ?? (await this.#db.query(d.circle_id
+            ? "SELECT m.identity_uuid FROM app.circle_members cm JOIN app.members m USING (identity_uuid) WHERE cm.circle_id = $1 AND cm.is_admin AND m.kind = 'human' AND m.identity_uuid <> $2 ORDER BY cm.joined_at LIMIT 1"
+            : "SELECT identity_uuid FROM app.members WHERE is_org_admin AND $1 IS NULL AND kind = 'human' AND identity_uuid <> $2 ORDER BY joined_at LIMIT 1", [d.circle_id, identityUuid])).rows[0]?.identity_uuid ?? null;
+      }
+      await this.#tx(async (c) => {
+        if (rec) {
+          await c.query('DELETE FROM app.decision_records WHERE decision_id = $1', [d.id]);
+          await c.query("UPDATE app.decisions SET status = 'active', updated_at = now() WHERE id = $1", [d.id]);
+        }
+        await c.query('DELETE FROM app.decision_participants WHERE decision_id = $1 AND identity_uuid = $2 AND position IS NULL', [d.id, identityUuid]);
+        await c.query("UPDATE app.decision_objections SET status = 'withdrawn', resolved_at = now(), resolved_by = $2 WHERE decision_id = $1 AND raised_by = $2 AND status IN ('raised', 'resolving')", [d.id, identityUuid]);
+        // A block stops everyone until it is talked through, which can no longer happen.
+        await c.query("DELETE FROM app.decision_participants WHERE decision_id = $1 AND identity_uuid = $2 AND position = 'block'", [d.id, identityUuid]);
+        if (next && next !== (d.facilitator ?? d.proposed_by)) {
+          await c.query('UPDATE app.decisions SET facilitator = $2, updated_at = now() WHERE id = $1', [d.id, next]);
+          await c.query(`INSERT INTO app.decision_participants (decision_id, identity_uuid, role) VALUES ($1, $2, 'facilitator')
+            ON CONFLICT (decision_id, identity_uuid) DO UPDATE SET role = 'facilitator'`, [d.id, next]);
+        }
+      });
+      if (next) await this.#notify([next], { kind: 'decision.step', title: `You now run “${d.title}”`, body: 'Whoever ran it left the organization.', link: `decision/${d.id}` });
+    }
+  }
+
   async #participantUuids(id: string): Promise<string[]> {
     return (await this.#db.query('SELECT identity_uuid FROM app.decision_participants WHERE decision_id = $1', [id])).rows.map((r) => r.identity_uuid as string);
   }
@@ -682,10 +724,15 @@ export class DecisionService {
     return (await this.#db.query("SELECT 1 FROM app.members WHERE identity_uuid = $1 AND kind = 'ai_agent'", [d.proposed_by])).rowCount > 0;
   }
 
-  /** The proposer, or for an AI agent's proposal the member who took it on. */
+  /** Whoever made the proposal cannot speak for it: an AI agent, or someone who has left. */
+  async #proposerAway(d: Record<string, any>): Promise<boolean> {
+    return (await this.#db.query("SELECT 1 FROM app.members WHERE identity_uuid = $1 AND kind <> 'human'", [d.proposed_by])).rowCount > 0;
+  }
+
+  /** The proposer, or for the proposal of an AI agent or of someone who has left, the member who took it on. */
   async #speaksForProposal(m: AuthedMember, d: Record<string, any>): Promise<boolean> {
     if (m.agent) return false;
-    return d.proposed_by === m.identityUuid || (d.facilitator === m.identityUuid && await this.#byAgent(d));
+    return d.proposed_by === m.identityUuid || (d.facilitator === m.identityUuid && await this.#proposerAway(d));
   }
 
   async #runner(m: AuthedMember, id: string) {

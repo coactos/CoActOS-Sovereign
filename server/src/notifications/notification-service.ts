@@ -25,7 +25,7 @@ export type NotificationKind =
   | 'tension.about_you'
   | 'group.added'
   | 'task.assigned' | 'task.comment'
-  | 'org.applied' | 'org.accepted'
+  | 'org.applied' | 'org.accepted' | 'org.left' | 'org.admins'
   | 'agent.to_sponsor' | 'agent.changed'
   | 'purpose.changed'
   | 'payment.requested' | 'payment.answered' | 'payment.paid' | 'payment.failed' | 'payment.refunded' | 'payment.renewal' | 'payment.settings' | 'payment.link_changed'
@@ -60,7 +60,11 @@ export class NotificationService {
 
   /** Notify these people (never the actor). Failures never break the action that caused them. */
   async notify(identityUuids: Iterable<string>, n: NewNotification): Promise<void> {
-    const to = [...new Set(identityUuids)].filter((u) => u && u !== n.actor);
+    const asked = [...new Set(identityUuids)].filter((u) => u && u !== n.actor);
+    if (!asked.length) return;
+    // Someone who has left is told nothing more, wherever their name still stands.
+    const gone = new Set((await this.#db.query("SELECT identity_uuid FROM app.members WHERE identity_uuid = ANY($1) AND kind = 'former'", [asked])).rows.map((r) => r.identity_uuid as string));
+    const to = asked.filter((u) => !gone.has(u));
     if (!to.length) return;
     const title = n.title.slice(0, 300);
     const body = (n.body ?? '').slice(0, 1000);

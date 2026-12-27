@@ -19,6 +19,7 @@ import { signedStatement } from '@coactos/client-core/protocol';
 import { didToUuid } from '@p2p-trust-stack/core/db/uuid-helpers.js';
 import { createCommunity } from '../trust/create-community.js';
 import { admitWithCredential } from '../trust/membership-credentials.js';
+import type { MembershipRegistry } from '../trust/membership-registry.js';
 import { destroySetupCode, readOptionalSecret, readSecret } from '../secrets.js';
 import { IdentityError, registerIdentity, registerVta, verifyContextSignature, verifyPresentation, verifyVta } from '../identity/member-identity.js';
 import { cleanName, upsertContext } from '../identity/member-service.js';
@@ -54,6 +55,7 @@ export interface SetupDeps {
   publicUrl: string;
   /** Notified once the founding admin claims the instance (post-commit). */
   onClaimed?: (info: { domain: string; vtnDid: string }) => void | Promise<void>;
+  registry: MembershipRegistry;
 }
 
 export class SetupService {
@@ -216,6 +218,7 @@ export class SetupService {
         [sha256hex(String(body.token)), vtaDoc.did],
       );
       await client.query('COMMIT');
+      await this.deps.registry.founded(identityUuid, { did: vtaDoc.did, name: displayName }).catch((err) => console.error('[members] could not write down the founding:', (err as Error).message));
       destroySetupCode(this.deps.secretsDir);
       if (this.deps.onClaimed) {
         void Promise.resolve(this.deps.onClaimed({ domain: this.deps.domain, vtnDid: community.did })).catch(() => {});

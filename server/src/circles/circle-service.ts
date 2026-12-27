@@ -15,7 +15,8 @@ import { signedStatement } from '@coactos/client-core/protocol';
 import type { Db, DbClient } from '../db/sqlite.js';
 import type { TrustDb } from '../trust/trust-db.js';
 import { createCommunity } from '../trust/create-community.js';
-import { admitWithCredential, identityByUuid, removeWithRevocation } from '../trust/membership-credentials.js';
+import { admitWithCredential, identityByUuid } from '../trust/membership-credentials.js';
+import type { MembershipRegistry, Who } from '../trust/membership-registry.js';
 import { IdentityError, verifyContextSignature } from '../identity/member-identity.js';
 import type { AuthedMember } from '../identity/member-service.js';
 import { canAccessCircle } from './circle-access.js';
@@ -70,14 +71,18 @@ export class CircleService {
   readonly #domain: string;
   readonly #keySecret: string;
   readonly #gov: GovernanceService;
+  readonly #registry: MembershipRegistry;
   /** Set by the app: what else ends when someone leaves a group (their roles in it). */
   onMemberRemoved: (circleId: string, identityUuid: string, by: string) => Promise<void> = async () => {};
   /** Set by the app: someone joined a group (its conversation follows). */
   onMemberAdded: (circleId: string, identityUuid: string, by: string) => Promise<void> = async () => {};
+  /** Set by the app: this person became a group's admin because its only one left the organization. */
+  onAdminInherited: (circleId: string, identityUuid: string, by: string) => Promise<void> = async () => {};
 
-  constructor(deps: { db: Db; trust: TrustDb; domain: string; communityKeySecret: string; governance: GovernanceService }) {
+  constructor(deps: { db: Db; trust: TrustDb; domain: string; communityKeySecret: string; governance: GovernanceService; registry: MembershipRegistry }) {
     this.#db = deps.db;
     this.#gov = deps.governance;
+    this.#registry = deps.registry;
     this.#trust = deps.trust;
     this.#domain = deps.domain;
     this.#keySecret = deps.communityKeySecret;
@@ -234,15 +239,7 @@ export class CircleService {
     const exists = await this.#db.query('SELECT 1 FROM app.circle_members WHERE circle_id = $1 AND identity_uuid = $2', [id, target.identity_uuid]);
     if (exists.rowCount) throw new IdentityError(`${target.display_name} is already in this group.`, 409);
     if (c.formality === 'formal') {
-      await this.#trust.ds.transaction(async (tx) => {
-        await admitWithCredential(tx, {
-          community: await identityByUuid(tx, c.vtc_identity_uuid),
-          member: await identityByUuid(tx, target.identity_uuid),
-          memberDid: target.did,
-          role: isAdmin ? 'admin' : 'member',
-          passphrase: this.#keySecret,
-        });
-      });
+      await this.#registry.admit({ circleId: id, identityUuid: target.identity_uuid, member: { did: target.did, name: target.display_name }, admin: isAdmin, agent: target.kind === 'ai_agent', by: { did: m.did, name: m.displayName } });
     }
     await this.#db.query('INSERT INTO app.circle_members (circle_id, identity_uuid, is_admin) VALUES ($1, $2, $3)', [id, target.identity_uuid, isAdmin]);
     await this.onMemberAdded(id, target.identity_uuid, m.identityUuid);
@@ -274,19 +271,51 @@ export class CircleService {
     for (const c of rows) await this.#remove(c, { identity_uuid: identityUuid, did: c.did, display_name: c.display_name }, by, reason);
   }
 
+  /**
+   * A person is about to leave every group. Where they are the only admin, whoever has been there longest
+   * takes over; where nobody else is, the group is archived, for only people in it can open it.
+   */
+  async handOver(identityUuid: string, by: string) {
+    const rows = (await this.#db.query(
+      `SELECT c.id, c.formality FROM app.circle_members cm JOIN app.circles c ON c.id = cm.circle_id WHERE cm.identity_uuid = $1 AND c.archived_at IS NULL`, [identityUuid],
+    )).rows;
+    for (const c of rows) {
+      const { id } = c;
+      const others = (await this.#db.query(
+        `SELECT cm.identity_uuid, cm.is_admin, p.did, p.display_name FROM app.circle_members cm JOIN app.members p USING (identity_uuid)
+          WHERE cm.circle_id = $1 AND cm.identity_uuid <> $2 AND p.kind = 'human' ORDER BY cm.joined_at, cm.rowid`, [id, identityUuid],
+      )).rows;
+      if (!others.length) {
+        await this.#db.query('UPDATE app.circles SET archived_at = now(), updated_at = now() WHERE id = $1 AND archived_at IS NULL', [id]);
+        await event(this.#db, id, by, 'archived', {});
+      } else if (!others.some((o) => o.is_admin)) {
+        const [next] = others;
+        await this.#mark(c, next, true, null, 'The only admin left the organization, so whoever had been there longest took over.');
+        await event(this.#db, id, by, 'admin_granted', { did: next.did, name: next.display_name });
+        await this.onAdminInherited(id, next.identity_uuid, by);
+      }
+    }
+  }
+
   async #remove(c: Record<string, any>, target: { identity_uuid: string; did: string; display_name: string }, by: string, reason: string) {
     if (c.formality === 'formal') {
-      await this.#trust.ds.transaction(async (tx) => {
-        await removeWithRevocation(tx, { community: await identityByUuid(tx, c.vtc_identity_uuid), member: await identityByUuid(tx, target.identity_uuid), reason });
-      });
+      await this.#registry.end({ circleId: c.id, identityUuid: target.identity_uuid, member: { did: target.did, name: target.display_name }, by: await this.#registry.who(by), reason });
     }
     await this.#db.query('DELETE FROM app.circle_members WHERE circle_id = $1 AND identity_uuid = $2', [c.id, target.identity_uuid]);
     await this.onMemberRemoved(c.id, target.identity_uuid, by);
     await event(this.#db, c.id, by, 'member_removed', { did: target.did, name: target.display_name });
   }
 
+  /** In a formal group the credential says who is an admin; the group's list repeats it. */
+  async #mark(c: Record<string, any>, target: { identity_uuid: string; did: string; display_name: string }, isAdmin: boolean, by: Who | null, note?: string) {
+    if (c.formality === 'formal') {
+      await this.#registry.setAdmin({ circleId: c.id, identityUuid: target.identity_uuid, member: { did: target.did, name: target.display_name }, admin: isAdmin, by, note });
+    }
+    await this.#db.query('UPDATE app.circle_members SET is_admin = $3 WHERE circle_id = $1 AND identity_uuid = $2', [c.id, target.identity_uuid, isAdmin]);
+  }
+
   async setAdmin(m: AuthedMember, id: string, did: string, isAdmin: boolean) {
-    await this.#row(id);
+    const c = await this.#row(id);
     await this.#gov.require(m, 'group.admins', id);
     const target = await this.#orgMember(did);
     if (isAdmin && target.kind !== 'human') throw new IdentityError('An AI agent cannot be an admin.', 409);
@@ -294,8 +323,10 @@ export class CircleService {
       const admins = (await this.#db.query('SELECT count(*)::int AS n FROM app.circle_members WHERE circle_id = $1 AND is_admin', [id])).rows[0].n;
       if (admins <= 1) throw new IdentityError('A group needs at least one admin.', 409);
     }
-    const r = await this.#db.query('UPDATE app.circle_members SET is_admin = $3 WHERE circle_id = $1 AND identity_uuid = $2', [id, target.identity_uuid, isAdmin]);
-    if (!r.rowCount) throw new IdentityError(`${target.display_name} is not in this group.`, 404);
+    const was = (await this.#db.query('SELECT is_admin FROM app.circle_members WHERE circle_id = $1 AND identity_uuid = $2', [id, target.identity_uuid])).rows[0];
+    if (!was) throw new IdentityError(`${target.display_name} is not in this group.`, 404);
+    if (Boolean(was.is_admin) === isAdmin) return this.get(m, id);
+    await this.#mark(c, target, isAdmin, { did: m.did, name: m.displayName });
     await event(this.#db, id, m.identityUuid, isAdmin ? 'admin_granted' : 'admin_revoked', { did: target.did, name: target.display_name });
     return this.get(m, id);
   }
@@ -311,15 +342,7 @@ export class CircleService {
       const exists = await this.#db.query('SELECT 1 FROM app.circle_members WHERE circle_id = $1 AND identity_uuid = $2', [c.id, identityUuid]);
       if (exists.rowCount) continue;
       if (c.formality === 'formal' && c.vtc_identity_uuid) {
-        await this.#trust.ds.transaction(async (tx) => {
-          await admitWithCredential(tx, {
-            community: await identityByUuid(tx, c.vtc_identity_uuid as string),
-            member: await identityByUuid(tx, identityUuid),
-            memberDid: member.did,
-            role: 'member',
-            passphrase: this.#keySecret,
-          });
-        });
+        await this.#registry.admit({ circleId: c.id, identityUuid, member: { did: member.did, name: member.display_name }, by: await this.#registry.who(by), note: 'This group takes in every member of the organization.' });
       }
       await this.#db.query('INSERT INTO app.circle_members (circle_id, identity_uuid, is_admin) VALUES ($1, $2, false)', [c.id, identityUuid]);
       await this.onMemberAdded(c.id, identityUuid, by);
@@ -361,8 +384,8 @@ export class CircleService {
 
     const org = (await this.#db.query('SELECT vtn_identity_uuid FROM app.instance WHERE id = 1')).rows[0];
     const members = (await this.#db.query(
-      'SELECT cm.identity_uuid, cm.is_admin, m.did FROM app.circle_members cm JOIN app.members m USING (identity_uuid) WHERE cm.circle_id = $1', [id],
-    )).rows as Array<{ identity_uuid: string; is_admin: boolean; did: string }>;
+      'SELECT cm.identity_uuid, cm.is_admin, m.did, m.display_name, m.kind FROM app.circle_members cm JOIN app.members m USING (identity_uuid) WHERE cm.circle_id = $1', [id],
+    )).rows as Array<{ identity_uuid: string; is_admin: boolean; did: string; display_name: string; kind: string }>;
 
     // The stack's services (createCommunity) self-transact, so no outer transaction.
     const tds = this.#trust.ds;
@@ -390,6 +413,13 @@ export class CircleService {
       `UPDATE app.circles SET formality = 'formal', vtc_identity_uuid = $2, vtc_did = $3, formalized_at = now(), updated_at = now() WHERE id = $1`,
       [id, vtc.identity.uuid, vtc.did],
     );
+    // They hold their credentials; this writes them down.
+    const by = { did: m.did, name: m.displayName };
+    await this.#registry.founded(m.identityUuid, by, id);
+    for (const x of members) {
+      if (x.identity_uuid === m.identityUuid) continue;
+      await this.#registry.admit({ circleId: id, identityUuid: x.identity_uuid, member: { did: x.did, name: x.display_name }, admin: Boolean(x.is_admin), agent: x.kind === 'ai_agent', by, note: 'Was in the group when it became formal.' });
+    }
     await event(this.#db, id, m.identityUuid, 'formalized', {
       vtcDid: vtc.did, statement, signature: body.signature, membersCredentialed: members.length,
     });
@@ -406,7 +436,7 @@ export class CircleService {
 
   async #orgMember(did: unknown) {
     if (typeof did !== 'string') throw new IdentityError('did is required');
-    const r = await this.#db.query('SELECT identity_uuid, did, display_name, kind FROM app.members WHERE did = $1', [did]);
+    const r = await this.#db.query('SELECT identity_uuid, did, display_name, kind FROM app.members WHERE did = $1 AND kind <> \'former\'', [did]);
     if (!r.rowCount) throw new IdentityError('That person is not a member of this organization.', 404);
     return r.rows[0] as { identity_uuid: string; did: string; display_name: string; kind: string };
   }

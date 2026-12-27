@@ -12,6 +12,7 @@
     "./instance-listing": "./src/instance-listing.ts",
     "./protocol": "./src/protocol.ts",
     "./governance": "./src/governance.ts",
+    "./admins": "./src/admins.ts",
     "./decisions": "./src/decisions.ts",
     "./agreements": "./src/agreements.ts",
     "./meetings": "./src/meetings.ts",

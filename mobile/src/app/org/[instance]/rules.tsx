@@ -7,6 +7,7 @@ import { Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { fromSimpleRule, toSimpleRule, type GovernanceView, type SimpleRule } from '@coactos/client-core';
 import { useOrg } from '../../../org-context';
+import { orgParam } from '../../../session';
 import { useLoad } from '../../../use-load';
 import { Actions, Badge, Body, Button, Card, Checkbox, ErrorText, Screen, SectionTitle, Segmented, useTheme } from '../../../ui';
 
@@ -19,7 +20,7 @@ export default function Rules() {
   // `circleId` is the scope name the rest of the app uses; `group` is the older alias.
   const groupId = circleId || group || null;
   const { me } = useOrg();
-  const { data, error, act } = useLoad((s, tok) => s.api.governance(tok, groupId), [groupId]);
+  const { data, error, act, session } = useLoad((s, tok) => s.api.governance(tok, groupId), [groupId]);
   const [editing, setEditing] = useState<string | null>(null);
 
   if (!data) return <Screen title="Rules" onBack={() => router.back()}><ErrorText error={error} /></Screen>;
@@ -75,6 +76,8 @@ export default function Rules() {
         when an invitation or membership is issued, so a rule here can tighten the app without weakening the record it
         keeps.
       </Body>
+
+      {!data.group && me?.adminRule ? <Button label="How admins are added" kind="link" onPress={() => router.push(`/org/${orgParam(session!.instance)}/admins` as never)} /> : null}
 
       <SectionTitle>Changes</SectionTitle>
       {data.history.length === 0 ? <Body muted>No changes yet{data.group ? ` for this ${noun}` : ''}.</Body> : null}

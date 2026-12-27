@@ -181,6 +181,11 @@ export interface SkillOffer extends NewSkill { org: string }
 export const DOCUMENT_TYPES = ['note', 'meeting_notes', 'specification', 'report', 'guideline', 'reference', 'plan', 'other'] as const;
 export type DocumentType = (typeof DOCUMENT_TYPES)[number];
 export interface NewDocument { title: string; description?: string; content?: string; docType?: DocumentType; tags?: string[] }
+/** An AI agent the person runs with their own AI tool. It has one identity, wherever it works. */
+export interface OwnAgent { did: string; /** What its keys are made with, besides the person's own. No secret. */ label: string; log: string[]; name: string; about: string; createdAt: number }
+type OwnAgentRow = { did: string; label: string; log: string; name: string; about: string; created_at: number };
+const toOwnAgent = (r: OwnAgentRow): OwnAgent => ({ did: r.did, label: r.label, log: JSON.parse(r.log) as string[], name: r.name, about: r.about, createdAt: r.created_at });
+
 /** One of the person's own documents. Times are in milliseconds. */
 export interface OwnDocument extends Required<NewDocument> { uuid: string; version: number; createdAt: number; updatedAt: number }
 export interface OwnDocumentEvent { id: number; kind: 'created' | 'updated' | 'imported'; at: number; note: string }
@@ -834,6 +839,28 @@ export class AppStore {
     return r.revision;
   }
 
+  // ── The person's own AI agents ────────────────────────────────────────────
+
+  async listOwnAgents(): Promise<OwnAgent[]> {
+    return (await this.#tx((tx) => tx.all<OwnAgentRow>('SELECT * FROM own_agent ORDER BY lower(name), created_at'))).map(toOwnAgent);
+  }
+
+  /** Keep one, or change what it is called and does. Its identity never changes. */
+  async saveOwnAgent(input: Omit<OwnAgent, 'createdAt'>): Promise<OwnAgent> {
+    const name = String(input.name ?? '').trim().slice(0, 80);
+    if (!name) throw new Error('Give the agent a name.');
+    if (!/^did:/.test(input.did) || !/^[\w-]{16,64}$/.test(input.label) || !Array.isArray(input.log) || !input.log.length || !input.log.every((l) => typeof l === 'string')) throw new Error('This agent’s identity is not complete.');
+    return this.#tx(async (tx) => {
+      await tx.run(`INSERT INTO own_agent (did, label, log, name, about, created_at) VALUES (?, ?, ?, ?, ?, ?)
+        ON CONFLICT (did) DO UPDATE SET name = excluded.name, about = excluded.about`, input.did, input.label, JSON.stringify(input.log), name, String(input.about ?? '').trim().slice(0, 500), Date.now());
+      return toOwnAgent((await tx.get<OwnAgentRow>('SELECT * FROM own_agent WHERE did = ?', input.did))!);
+    });
+  }
+
+  async removeOwnAgent(did: string): Promise<void> {
+    await this.#tx((tx) => tx.run('DELETE FROM own_agent WHERE did = ?', did));
+  }
+
   // ── Backup and restore ────────────────────────────────────────────────────
 
   async backupState(): Promise<{ madeAt: number; mark: string } | null> {
@@ -848,14 +875,18 @@ export class AppStore {
 
   /** Changes whenever something of the person's own does; not when an organization is merely sent a copy. */
   async contentMark(): Promise<unknown[]> {
-    return this.#tx(async (tx) => [
-      await tx.all('SELECT uuid, version, updated_at FROM document ORDER BY uuid'),
-      await tx.all('SELECT uuid, name, description, category, mastery FROM skill ORDER BY uuid'),
-      await tx.all('SELECT skill_uuid, org FROM skill_hidden ORDER BY skill_uuid, org'),
-      await tx.all('SELECT uuid, version, status, attestation_uuid FROM asset ORDER BY uuid'),
-      await tx.all('SELECT uuid, revoked_at FROM asset_permission ORDER BY uuid'),
-      await tx.all('SELECT org, profile_uuid FROM profile_choice ORDER BY org'),
-    ]);
+    return this.#tx(async (tx) => {
+      const agents = await tx.all('SELECT did, name, about FROM own_agent ORDER BY did');
+      return [
+        await tx.all('SELECT uuid, version, updated_at FROM document ORDER BY uuid'),
+        await tx.all('SELECT uuid, name, description, category, mastery FROM skill ORDER BY uuid'),
+        await tx.all('SELECT skill_uuid, org FROM skill_hidden ORDER BY skill_uuid, org'),
+        await tx.all('SELECT uuid, version, status, attestation_uuid FROM asset ORDER BY uuid'),
+        await tx.all('SELECT uuid, revoked_at FROM asset_permission ORDER BY uuid'),
+        await tx.all('SELECT org, profile_uuid FROM profile_choice ORDER BY org'),
+        ...(agents.length ? [agents] : []), // left out when there are none, so that a backup from before them is not called old
+      ];
+    });
   }
 
   /** Every organization this phone has sent something to. */

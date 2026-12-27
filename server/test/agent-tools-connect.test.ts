@@ -264,7 +264,7 @@ test('at most five tools, and each can be disconnected by the sponsor or an admi
   await assert.rejects(api().disconnectAgentTool(await tok(grace), id, list[0].id), rejects(404));
 });
 
-test('pausing stops its tools at once and keeps them; a new sponsor has to connect their own', async () => {
+test('pausing stops its tools at once and keeps them; someone’s own agent leaves with them, and nobody else takes it over', async () => {
   const [c] = [await connect()];
   await api().changeAgent(await tok(grace), id, 'pause');
   const no = await call(c.tokens.access_token);
@@ -275,16 +275,43 @@ test('pausing stops its tools at once and keeps them; a new sponsor has to conne
   await api().changeAgent(await tok(grace), id, 'resume');
   assert.equal((await call(next.body.access_token)).status, 200);
 
+  assert.deepEqual([(await agent()).outside, (await agent()).can.stepBack], [true, false]);
+  await sql("UPDATE app.agent_sponsorships SET valid_until = $2 WHERE identity_uuid = $1 AND status = 'active'", [id, new Date(Date.now() - 1000)]);
+  assert.deepEqual([(await agent(ada)).state, (await agent(ada)).can.sponsor, (await agent()).can.sponsor], ['unsponsored', false, true]);
+  await assert.rejects(api().sponsorAgent(await tok(ada), id), rejects(409));
   await api().changeAgent(await tok(grace), id, 'step-back');
-  assert.equal((await call(next.body.access_token)).status, 401);
-  await ada.client.signRequest(inst.url, (await api().sponsorAgent(await tok(ada), id)).ceremonyId);
+  assert.equal((await agent(ada)).state, 'ended');
   assert.equal((await call(next.body.access_token)).status, 401);
   assert.equal((await refresh(c, next.body.refresh_token)).body.error, 'invalid_grant');
-  const a = await agent(ada);
-  assert.deepEqual([a.tools.length, a.can.connect], [0, true]);
-  assert.equal((await agent()).keys, null, 'the one before is no longer told');
-  await api().changeAgent(await tok(ada), id, 'end');
-  await assert.rejects(code(ada), rejects(403));
+});
+
+test('one agent of one’s own in two organizations: the same identity, and everything else apart', async () => {
+  const other = await startInstance('second.example.com');
+  try {
+    const there = new InstanceClient(other.url);
+    await grace.client.useLink(await other.setupLink('Second Co-op'), 'Grace');
+    const theirs = () => grace.client.accessToken(other.url);
+    const db = () => new SqliteDataSource(':memory:');
+    const pip = new AgentClient(await grace.vta.agentIdentity(db(), 'label-of-a-shared-agent'));
+    const known = { did: await pip.did(), log: decodeLog(await pip.log()) };
+    const join = async (a: InstanceClient, token: string, url: string) => {
+      const me = new AgentClient(await grace.vta.agentIdentity(db(), 'label-of-a-shared-agent', known)); // as the phone does it, each time anew
+      await me.connect((await a.createAgentLink(token)).link, 'Pip', 'Helps Grace', 'label-of-a-shared-agent');
+      const x = (await a.agents(token)).agents.find((y) => y.did === known.did)!;
+      await grace.client.signRequest(url, x.toSign!);
+      return x.id;
+    };
+    const here = await join(api(), await tok(grace), inst.url);
+    await join(there, await theirs(), other.url);
+    await assert.rejects(join(there, await theirs(), other.url), rejects(409));
+    const me = new AgentClient(await grace.vta.agentIdentity(db(), 'label-of-a-shared-agent', known));
+    assert.deepEqual([(await me.me(inst.url)).organization, (await me.me(other.url)).organization], ['Own Co-op', 'Second Co-op']);
+    assert.doesNotMatch(JSON.stringify((await there.agents(await theirs())).agents), /own\.example|Own Co-op/);
+    await api().changeAgent(await tok(grace), here, 'end');
+    await assert.rejects(me.me(inst.url));
+    assert.equal((await me.me(other.url)).name, 'Pip', 'leaving one changes nothing in the other');
+    await join(api(), await tok(grace), inst.url); // and it can come back
+  } finally { await other.close(); }
 });
 
 test('codes cannot be guessed by trying many', async () => {

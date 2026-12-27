@@ -64,6 +64,12 @@ test('nothing is offered until the service has been heard from, and only it may 
   assert.deepEqual(await info(), { slots: 2, mostRunCents: 100, mostMonthCents: 1000, answering: true, used: 0, orders: [] });
   assert.equal((await api().agents(await tok(ben))).hosting, null);
   await assert.rejects(api().orderAgent(await tok(ben), { name: 'Iris', about: '', settings }), says(/./, 403));
+  // Bringing one's own agent and hiring one are two rules.
+  await api().setRule(await tok(), null, 'agent.sponsor', { actor_is_verified_member: true });
+  const all = await api().agents(await tok(ben));
+  assert.deepEqual([all.canAdd, all.canHire, all.hosting], [true, false, null]);
+  await assert.rejects(api().orderAgent(await tok(ben), { name: 'Iris', about: '', settings }), says(/./, 403));
+  await api().setRule(await tok(), null, 'agent.sponsor', { actor_is_org_admin: true });
 });
 
 test('what is asked for has to be within the limits', async () => {

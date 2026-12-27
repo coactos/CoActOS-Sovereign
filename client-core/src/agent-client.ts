@@ -47,6 +47,12 @@ export class AgentClient {
     return (await this.#context()).vtaDid;
   }
 
+  /** Its identity's public history, which goes with the DID. */
+  async log(): Promise<string[]> {
+    await this.#context();
+    return encodeLog(await this.#host.rotationLog());
+  }
+
   /**
    * Ask to join with a member's link (coactos://agent?…). That member then has to sign on their phone.
    * `keyLabel`: for an agent whose keys come from its sponsor's own (see vta-core's `agentSeed`), what they were made with.
