@@ -32,12 +32,14 @@ export interface AgentView<T = string> extends AgentCard {
   use: AgentUse | null;
   /** When the organization's agent service runs it. Only for its sponsor and organization admins. */
   hosting: AgentHosting | null;
+  /** The role it is hired into, until it has accepted it. `ceremonyId`: what the viewer is still to sign to offer it. `error`: why it could not be offered. Only for whoever hired it. */
+  hire?: { role: string; ceremonyId: string | null; error: string } | null;
   /** For an agent whose keys come from its sponsor's own identity: what its sponsor's phone needs to use them. Only for that person. */
   keys: { label: string; log: string[] } | null;
   /** The AI tools connected to it, latest first. Only for its sponsor and organization admins. */
   tools: AgentToolConnection<T>[];
   /** The roles it holds that the viewer may see. */
-  roles: Array<{ id: string; name: string; circleName: string | null }>;
+  roles: Array<{ id: string; name: string; circleId: string | null; circleName: string | null }>;
   /** What the viewer is to sign to become (or stay) its sponsor. */
   toSign: string | null;
   can: { pause: boolean; resume: boolean; end: boolean; sponsor: boolean; stepBack: boolean; connect: boolean };
@@ -88,6 +90,8 @@ export function countMembers(members: ReadonlyArray<{ agent?: unknown }>): strin
 export const WAITING_PER_AGENT = 5;
 /** The most an agent may change in 24 hours, over all its roles. */
 export const WRITES_PER_DAY = 200;
+/** The most tasks an agent may create in 24 hours. */
+export const TASKS_PER_DAY = 50;
 /** What an agent may propose: only decisions the group makes together. */
 export const DECISION_TYPES_FOR_AGENTS = ['consent', 'consensus', 'integrative'] as const;
 

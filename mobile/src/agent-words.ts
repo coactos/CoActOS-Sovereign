@@ -29,12 +29,12 @@ export function useWords(u: AgentUse): { line: string; note: string | null } {
 }
 
 const DID: Record<string, string> = {
-  update_task: 'Updated a task', comment_on_task: 'Commented on a task', draft_document: 'Drafted a document', revise_document: 'Revised its document',
+  create_task: 'Created a task', add_to_agenda: 'Added to an agenda', update_task: 'Updated a task', comment_on_task: 'Commented on a task', draft_document: 'Drafted a document', revise_document: 'Revised its document',
   raise_tension: 'Raised a tension', propose_decision: 'Proposed a decision', comment_on_decision: 'Commented on a decision', object_to_decision: 'Objected to a decision',
   withdraw_objection: 'Withdrew an objection', request_spending: 'Asked to spend', withdraw_request: 'Withdrew a request',
 };
 const TRIED: Record<string, string> = {
-  update_task: 'update a task', comment_on_task: 'comment on a task', draft_document: 'draft a document', revise_document: 'revise a document',
+  create_task: 'create a task', add_to_agenda: 'add to an agenda', update_task: 'update a task', comment_on_task: 'comment on a task', draft_document: 'draft a document', revise_document: 'revise a document',
   raise_tension: 'raise a tension', propose_decision: 'propose a decision', comment_on_decision: 'comment on a decision', object_to_decision: 'object to a decision',
   withdraw_objection: 'withdraw an objection', request_spending: 'ask to spend', withdraw_request: 'withdraw a request',
 };

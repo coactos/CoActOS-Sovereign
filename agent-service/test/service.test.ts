@@ -80,7 +80,7 @@ test('an agent made here joins once its sponsor signs, and accepts the role it i
   role = (await api().createRole(await tok(), { circleId: group, name: 'Writer', purpose: 'Write' } as never)).role.id;
   const offer = await api().offerRole(await tok(), role, a.did) as any;
   await ada.client.signRequest(inst.url, offer.assignments.find((x: any) => x.did === a.did).ceremonyId);
-  await pass(11);
+  await pass(1);
   assert.deepEqual((await api().agent(await tok(), agentId)).agent.roles.map((r) => r.name), ['Writer']);
   assert.equal(started(), 0); // nothing to do, so no AI was used
 });

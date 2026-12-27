@@ -11,6 +11,11 @@ test('what an agent did reads as a sentence, and a refusal says so', () => {
   assert.equal(actionWords({ tool: 'something_new', outcome: 'done' }), 'something_new');
 });
 
+test('creating a task and adding to an agenda have words too', () => {
+  assert.equal(actionWords({ tool: 'create_task', outcome: 'done' }), 'Created a task');
+  assert.equal(actionWords({ tool: 'add_to_agenda', outcome: 'refused' }), 'Tried to add to an agenda and was refused');
+});
+
 test('an AI agent is always named as one', () => {
   assert.equal(nameOf({ displayName: 'Scribe', agent: true }), 'Scribe (AI agent)');
   assert.equal(nameOf({ displayName: 'Grace' }), 'Grace');

@@ -12,7 +12,7 @@ import { longDate } from '../../../../agent-words';
 import { useOrg } from '../../../../org-context';
 import { useLoad } from '../../../../use-load';
 import { PERIOD_LABEL, money } from '../../../../role-words';
-import { IS_WEB } from '../../../../session';
+import { IS_WEB, orgParam } from '../../../../session';
 import { getDevice } from '../../../../device';
 import { asAgent } from '../../../../own-agent';
 import { Badge, Body, Button, Card, ErrorText, Markdown, Screen, SectionTitle, useTheme } from '../../../../ui';
@@ -97,7 +97,7 @@ export default function Sign() {
     // The server says this phone made the agent; believe it only when the phone finds that it has the keys.
     const own = agent?.keys && !IS_WEB ? await asAgent(agent).then(() => true, () => false) : false;
     const origin: AgentOrigin = agent?.hosting ? 'service' : own ? 'phone' : 'program';
-    return { ceremony, origin };
+    return { ceremony, origin, agentId: agent?.id ?? null };
   }, [id]);
   const [busy, setBusy] = useState(false);
   const [signError, setSignError] = useState<string | null>(null);
@@ -114,7 +114,11 @@ export default function Sign() {
     setSignError(null);
     try {
       await (await getDevice()).client.signRequest(session!.instance, id);
-      router.back();
+      // An agent that was hired is offered its role next, by the same person.
+      const agent = loaded?.agentId && loaded.origin === 'service' ? await session!.token().then((tok) => session!.api.agent(tok, loaded.agentId!)).catch(() => null) : null;
+      const hire = agent?.agent.hire;
+      if (hire) router.replace(`/org/${orgParam(session!.instance)}/${hire.ceremonyId ? `sign/${hire.ceremonyId}` : `agent/${loaded!.agentId}`}` as never);
+      else router.back();
     } catch (e) {
       setSignError((e as Error).message);
     } finally {

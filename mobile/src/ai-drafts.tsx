@@ -46,7 +46,7 @@ const PITCH: Record<AiConversationKind, string> = {
   purpose: 'Not sure how to put it? The assistant can help you find the words, one question at a time.',
   role: 'The assistant can help you think the role through, one question at a time, and fill in this form.',
   agreement: 'The assistant can ask you a few questions and write a first draft of the agreement.',
-  project: 'The assistant can help you plan the project (goals, timeline, the roles it needs) and fill in this form.',
+  project: 'The assistant can help you plan the project (goals, timeline, the roles it needs and the first tasks) and fill in this form.',
   general: 'The assistant can answer questions about using CoActOS.',
 };
 

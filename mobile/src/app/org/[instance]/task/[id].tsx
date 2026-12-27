@@ -57,6 +57,7 @@ export default function TaskScreen() {
       priority, assignees, roleId, estimatedHours: estimatedHours.trim() ? Number(estimatedHours) : null, dueDate: dueDate.trim() || null,
       tags: tags.split(',').map((s) => s.trim()).filter(Boolean),
       ...(isNew && boardId ? { workboardId: boardId, columnId } : {}),
+      ...(isNew && roleParam ? { makeBoard: true } : {}),
       ...(isNew && decisionId ? { decisionId } : {}),
     };
     return act((s, tok) => (isNew ? s.api.createTask(tok, circleId, body) : s.api.updateTask(tok, circleId, id, body)))

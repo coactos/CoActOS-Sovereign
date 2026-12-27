@@ -171,7 +171,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     sessionSecret: readSecret(deps.secretsDir, 'session_secret'), communityKeySecret: readSecret(deps.secretsDir, 'community_key_secret'),
     members, governance, signatures, roles, circles, notifications, connections,
   });
-  const hosting = new AgentHostingService({ db: deps.db, agents, publicUrl: deps.publicUrl, sessionSecret: readSecret(deps.secretsDir, 'session_secret'), token: deps.agentsToken });
+  const hosting = new AgentHostingService({ db: deps.db, agents, governance, roles, circles, notifications, publicUrl: deps.publicUrl, sessionSecret: readSecret(deps.secretsDir, 'session_secret'), token: deps.agentsToken });
   const agentTimer = setInterval(() => { void agents.tick().catch((err) => app.log.error(err)); }, 3_600_000);
   agentTimer.unref();
   app.decorate('agents', agents); // tests drive reminders with agents.tick(now)
@@ -210,7 +210,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const memberProfiles = new MemberProfileService({ db: deps.db, notifications });
   const audit = new AuditLog({ db: deps.db });
   const agentTools = new AgentTools({
-    db: deps.db, governance, notifications, roles, approvals, workboards, documents, spaceModules, decisions, tensions, agreements, finances, purpose,
+    db: deps.db, governance, notifications, roles, approvals, workboards, documents, spaceModules, decisions, tensions, agreements, finances, purpose, meetings, metrics,
     onUnexpected: (err) => app.log.error(err),
   });
   // A community's rules live on the stack (catalog + bindings); this reads and sets them.
@@ -919,6 +919,10 @@ document.addEventListener('click', function (e) {
   });
   app.post<{ Body: Record<string, unknown> }>(`${API}/org/agents/hosting`, { preHandler: requireMember }, async (req) => hosting.order(req.member!, req.body ?? {}));
   app.post<Id>(`${API}/org/agents/hosting/:id/retry`, { preHandler: requireMember }, async (req) => hosting.retry(req.member!, req.params.id));
+  app.post<Id>(`${API}/org/agents/:id/hire`, { preHandler: requireMember }, async (req) => {
+    await hosting.retryRole(req.member!, req.params.id);
+    return agents.get(req.member!, req.params.id);
+  });
   app.delete<Id>(`${API}/org/agents/hosting/:id`, { preHandler: requireMember }, async (req) => hosting.cancel(req.member!, req.params.id));
   app.put<Id & { Body: Record<string, unknown> }>(`${API}/org/agents/:id/hosting`, { preHandler: requireMember }, async (req) => {
     await hosting.change(req.member!, req.params.id, req.body ?? {});

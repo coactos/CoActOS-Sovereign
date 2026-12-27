@@ -259,8 +259,10 @@ export class GovernanceService {
   async #facts(m: AuthedMember, groupId: string | null): Promise<RuleFacts> {
     // An AI agent counts as a member only inside the role it is acting in (see agentMay), and never as an admin.
     if (m.agent) {
+      // In a role for the whole organization it counts as inside there, or it could not even propose. Only an
+      // organization admin gives such a role, and AGENT_MAY keeps it to proposing, raising tensions and reading.
       const here = m.actingAs?.circleId === groupId;
-      return { verifiedMember: here, groupMember: here && groupId !== null, groupAdmin: false, orgAdmin: false, roleIds: new Set(here ? [m.actingAs!.roleId] : []) };
+      return { verifiedMember: here, groupMember: here, groupAdmin: false, orgAdmin: false, roleIds: new Set(here ? [m.actingAs!.roleId] : []) };
     }
     const [cm, roles] = await Promise.all([
       groupId === null ? null : this.#db.query('SELECT is_admin FROM app.circle_members WHERE circle_id = $1 AND identity_uuid = $2', [groupId, m.identityUuid]),
@@ -292,10 +294,10 @@ export class GovernanceService {
 }
 
 /**
- * The only governed acts open to an AI agent, and only in the group of the role it is acting in.
+ * The only governed acts open to an AI agent, and only in the group of the role it is acting in. Of finances it can only read.
  * The group's own rule for them still has to allow it. Everything else is refused whatever the rules say.
  */
-const AGENT_MAY: ReadonlySet<GovernedAction> = new Set(['decision.start', 'tension.raise']);
+const AGENT_MAY: ReadonlySet<GovernedAction> = new Set(['decision.start', 'tension.raise', 'finance.view']);
 const agentMay = (m: AuthedMember, action: GovernedAction, groupId: string | null) =>
   !m.agent || (AGENT_MAY.has(action) && m.actingAs !== undefined && m.actingAs.circleId === groupId);
 

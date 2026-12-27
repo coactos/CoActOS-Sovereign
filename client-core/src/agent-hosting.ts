@@ -3,6 +3,7 @@
  * organization's server and the agent service tell each other. The service asks, every few
  * seconds, and the server answers with every agent it wants run. Nothing calls the service.
  */
+import type { NewRole } from './instance-client.js';
 import { isTimeZone } from './meetings.js';
 
 export interface HostingSettings {
@@ -17,6 +18,9 @@ export interface HostingSettings {
   schedule: string | null;
 }
 
+/** The role an agent is hired into: one that exists, or a new one made for it. `circleId` null: the whole organization. */
+export type HireRole = { roleId: string } | (Omit<NewRole, 'circleId'> & { circleId: string | null });
+
 /** What whoever runs the agent service allows this organization. */
 export interface HostingLimits { slots: number; mostRunCents: number; mostMonthCents: number }
 
@@ -29,6 +33,8 @@ export interface HostingOrder {
   error: string;
   settings: HostingSettings;
   askedBy: string;
+  /** The role it will be offered. */
+  role: string | null;
 }
 
 /** For members who may add agents. Null when the organization has no agent service. */

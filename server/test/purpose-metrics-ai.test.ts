@@ -53,6 +53,10 @@ function answerFor(prompt: string): string {
   if (prompt.includes('answer with a JSON object only') && prompt.includes('"decisionRights"')) {
     return JSON.stringify({ name: 'Stock keeper', purpose: 'Keep the kitchen stocked.', responsibilities: ['Check stock on Mondays', 'Order supplies'], accountabilities: ['No running out of flour'], decisionRights: 'Orders under 100' });
   }
+  if (prompt.includes('answer with a JSON object only') && prompt.includes('"suggestedTasks"')) {
+    return JSON.stringify({ name: 'Open day', description: 'Show the kitchen.', goals: ['50 visitors'], suggestedRoles: [{ name: 'Host', purpose: 'Welcome people' }],
+      suggestedTasks: [{ name: 'Choose a day', description: 'Agree on it.', role: 'Host', priority: 'high' }, { name: '' }, { name: 'Print signs', priority: 'whenever' }] });
+  }
   if (prompt.includes('Introduce yourself')) return 'Hi! What will this role focus on?';
   if (prompt.includes('flour')) return 'Great. Should it also order supplies?';
   return '{}';
@@ -290,6 +294,18 @@ test('if the provider is down, finalizing goes ahead without a summary', async (
   assert.equal(d.record!.aiSummary, null);
   await api().updateAiProvider(await tok(ada), providers[0].id, { baseUrl: `${fakeUrl}/anthropic` });
   await api().updateAiProvider(await tok(ada), providers[1].id, { baseUrl: `${fakeUrl}/ollama/v1` });
+});
+
+test('guided drafting: a project comes with roles and first tasks', async () => {
+  const a = await tok(ada);
+  const { conversation } = await api().startAiConversation(a, 'project', {});
+  await api().sayInAiConversation(a, conversation.id, 'An open day for our neighbours.');
+  const { output } = (await api().finishAiConversation(a, conversation.id)).conversation;
+  assert.equal(output!.suggestedRoles[0].name, 'Host');
+  assert.deepEqual(output!.suggestedTasks, [
+    { name: 'Choose a day', description: 'Agree on it.', role: 'Host', priority: 'high' },
+    { name: 'Print signs', description: '', role: '', priority: 'medium' },
+  ]);
 });
 
 test('guided drafting: a role conversation fills the role form; private to the person', async () => {

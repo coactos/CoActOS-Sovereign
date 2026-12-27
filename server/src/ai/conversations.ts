@@ -14,6 +14,7 @@
  */
 import { randomBytes } from 'node:crypto';
 import { AGREEMENT_KINDS, isAgreementKind } from '@coactos/client-core/agreements';
+import { PRIORITIES } from '@coactos/client-core/workboards';
 import type { GovernedAction } from '@coactos/client-core/governance';
 import type { Db } from '../db/sqlite.js';
 import { IdentityError } from '../identity/member-identity.js';
@@ -74,6 +75,7 @@ Step by step (skip what you already know from the context):
 2. Goals: help define 2-4 clear goals
 3. Timeline: expected duration or key milestones
 4. Roles: suggest 2-4 roles the project needs, with what each does
+5. Tasks: suggest 4-10 first tasks that get the project going, and which role each belongs to
 When you have enough, summarize briefly and tell them to press "Use this" to fill in the project form. Do not ask "anything else?".
 ${STYLE}`,
 
@@ -104,7 +106,9 @@ const FINISH: Record<DraftKind, string> = {
   project: `Based on our conversation, answer with a JSON object only:
 { "name": "project name", "description": "what the project is for (1-2 sentences)",
   "goals": ["2-4 clear goals"], "timeline": "expected duration or end date, if discussed",
-  "suggestedRoles": [{ "name": "role name", "purpose": "what this role does", "responsibilities": ["2-4"], "accountabilities": ["1-2"] }] }`,
+  "suggestedRoles": [{ "name": "role name", "purpose": "what this role does", "responsibilities": ["2-4"], "accountabilities": ["1-2"] }],
+  "suggestedTasks": [{ "name": "what is to be done, in one line", "description": "1-2 sentences, with what the result is", "role": "the exact name of one of the suggested roles, or empty", "priority": "low, medium, high or urgent" }] }
+Give 4-10 tasks in the order they would be done, including those we discussed. Write a due date only in words in the description, and only if it was discussed.`,
 };
 
 export class ConversationService {
@@ -265,5 +269,8 @@ const OUTPUT: Record<DraftKind, (r: Record<string, any>) => Record<string, unkno
   project: (r) => ({
     name: str(r.name, 120), description: str(r.description, 2000), goals: strs(r.goals, 6), timeline: str(r.timeline, 300),
     suggestedRoles: (Array.isArray(r.suggestedRoles) ? r.suggestedRoles : []).slice(0, 6).map(role).filter((x: { name: string }) => x.name),
+    suggestedTasks: (Array.isArray(r.suggestedTasks) ? r.suggestedTasks : []).slice(0, 15).map((t: Record<string, any>) => ({
+      name: str(t?.name, 200), description: str(t?.description, 2000), role: str(t?.role, 120), priority: PRIORITIES.includes(t?.priority) ? t.priority : 'medium',
+    })).filter((x: { name: string }) => x.name),
   }),
 };

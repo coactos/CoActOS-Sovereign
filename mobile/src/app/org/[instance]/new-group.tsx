@@ -1,6 +1,7 @@
 /** Create a team or project (informal; it can be made formal afterwards). */
 import { useState } from 'react';
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import { WORKBOARD_TEMPLATES, type TaskPriority } from '@coactos/client-core';
 import { useOrg } from '../../../org-context';
 import { useLoad } from '../../../use-load';
 import { orgParam } from '../../../session';
@@ -8,6 +9,8 @@ import { Body, Button, Checkbox, ErrorText, Field, Screen, SectionTitle, Segment
 import { DraftWithAssistant, useDraft } from '../../../ai-drafts';
 
 type SuggestedRole = { name: string; purpose: string; responsibilities: string[]; accountabilities: string[] };
+
+type SuggestedTask = { name: string; description: string; role: string; priority: TaskPriority };
 
 export default function NewGroup() {
   const router = useRouter();
@@ -20,7 +23,10 @@ export default function NewGroup() {
   const [status, setStatus] = useState<'planning' | 'active'>('active');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** Made, though not all that was wanted in it. */
+  const [created, setCreated] = useState<string | null>(null);
   const [roles, setRoles] = useState<Array<SuggestedRole & { create: boolean }>>([]);
+  const [tasks, setTasks] = useState<Array<SuggestedTask & { create: boolean }>>([]);
   useDraft('project', (o) => {
     setKind('project');
     setStatus('planning');
@@ -28,6 +34,7 @@ export default function NewGroup() {
     const parts = [o.description, o.goals?.length ? `Goals:\n${o.goals.map((g: string) => `- ${g}`).join('\n')}` : '', o.timeline ? `Timeline: ${o.timeline}` : ''];
     setDescription(parts.filter(Boolean).join('\n\n'));
     setRoles((o.suggestedRoles ?? []).map((r: SuggestedRole) => ({ ...r, create: true })));
+    setTasks((o.suggestedTasks ?? []).map((x: SuggestedTask) => ({ ...x, create: true })));
   });
 
   const create = async () => {
@@ -39,10 +46,31 @@ export default function NewGroup() {
         name, description, kind, parentId: parentId || undefined, ...(kind === 'project' ? { status } : {}),
       });
       // Roles suggested by the assistant and kept by the person.
+      const made = new Map<string, string>();
+      const missed: string[] = [];
       for (const r of roles.filter((x) => x.create)) {
-        await session.api.createRole(await session.token(), {
+        const role = await session.api.createRole(await session.token(), {
           circleId: d.circle.id, name: r.name, purpose: r.purpose, responsibilities: r.responsibilities, accountabilities: r.accountabilities,
-        }).catch(() => {});
+        }).catch(() => null);
+        if (role) made.set(r.name.toLowerCase(), role.role.id);
+        else missed.push(r.name);
+      }
+      // Then the tasks, on a first workboard, each given to its role.
+      const wanted = tasks.filter((x) => x.create);
+      if (wanted.length) {
+        const b = await session.api.createWorkboard(await session.token(), d.circle.id, { name: 'Tasks', columns: WORKBOARD_TEMPLATES[0].columns.map((c) => ({ ...c })) }).catch(() => null);
+        for (const x of wanted) {
+          const task = b && await session.api.createTask(await session.token(), d.circle.id, {
+            name: x.name, description: x.description, priority: x.priority, workboardId: b.workboard.id, roleId: made.get(x.role.toLowerCase()),
+          }).catch(() => null);
+          if (!task) missed.push(x.name);
+        }
+      }
+      if (missed.length) {
+        setCreated(d.circle.id);
+        setError(`The project was created, but these could not be added: ${missed.join(', ')}.`);
+        setBusy(false);
+        return;
       }
       router.replace(`/org/${orgParam(session.instance)}/group/${d.circle.id}` as never);
     } catch (e) {
@@ -74,8 +102,19 @@ export default function NewGroup() {
           <Body muted style={{ fontSize: 14 }}>Ticked roles are created in the project; you can edit them or offer them to people afterwards.</Body>
         </>
       ) : null}
+      {tasks.length ? (
+        <>
+          <SectionTitle>Tasks the assistant suggests</SectionTitle>
+          {tasks.map((x, i) => (
+            <Checkbox key={i} label={`${x.name}${x.role ? ` (${x.role})` : ''}`} checked={x.create}
+              onChange={(v) => setTasks(tasks.map((y, j) => (j === i ? { ...y, create: v } : y)))} />
+          ))}
+          <Body muted style={{ fontSize: 14 }}>Ticked tasks go on the project’s workboard, given to the role in brackets. You can change them afterwards.</Body>
+        </>
+      ) : null}
       <ErrorText error={error} />
-      <Button label="Create" onPress={create} busy={busy} disabled={!name.trim()} />
+      {created ? <Button label="Open the project" onPress={() => router.replace(`/org/${orgParam(session!.instance)}/group/${created}` as never)} />
+        : <Button label="Create" onPress={create} busy={busy} disabled={!name.trim()} />}
     </Screen>
   );
 }

@@ -27,7 +27,7 @@ import { IdentityError } from '../identity/member-identity.js';
 import type { AuthedMember } from '../identity/member-service.js';
 import type { Db } from '../db/sqlite.js';
 import type { GovernanceService } from '../governance/governance-service.js';
-import { DECISION_LOG_COLUMNS, type DecisionTaskInput, type TaskComment, type TaskPriority } from '@coactos/client-core/workboards';
+import { DECISION_LOG_COLUMNS, WORKBOARD_TEMPLATES, type DecisionTaskInput, type TaskComment, type TaskPriority } from '@coactos/client-core/workboards';
 import type { NotificationService } from '../notifications/notification-service.js';
 import type { RoleApprovalService } from '../roles/role-approval-service.js';
 import type { RoleRequest } from '@coactos/client-core/roles';
@@ -170,7 +170,11 @@ export class WorkboardService {
 
   // ── tasks ─────────────────────────────────────────────────────────────────
 
-  async createTask(m: AuthedMember, circleId: Scope, body: Record<string, unknown>) {
+  /**
+   * On the board that is asked for, or else the group's main one. The organization has no boards of its own,
+   * so its tasks go to its log. `makeBoard`, here or from someone who may edit the group: give a group without a board its first one instead of refusing.
+   */
+  async createTask(m: AuthedMember, circleId: Scope, body: Record<string, unknown>, opts: { makeBoard?: boolean } = {}) {
     await this.#memberOf(circleId, m);
     const fields = this.#taskFields(body);
     const assigneeUuids = await this.#assigneeUuids(circleId, body.assignees ?? []);
@@ -189,6 +193,8 @@ export class WorkboardService {
     if (!board) {
       board = (await this.#db.query("SELECT id, columns FROM app.workboards WHERE circle_id IS $1 AND kind = 'board' ORDER BY is_default DESC, created_at ASC LIMIT 1", [circleId])).rows[0] ?? null;
     }
+    if (!board && circleId === null) board = await this.#log(null, m.identityUuid);
+    if (!board && (opts.makeBoard || (body.makeBoard === true && await this.#gov.can(m, 'group.edit', circleId)))) board = await this.#firstBoard(circleId!, m.identityUuid);
     if (!board) throw new IdentityError('This group has no workboard yet. Create one first.', 409);
 
     const columns: ColumnRow[] = Array.isArray(board.columns) ? board.columns : [];
@@ -596,6 +602,16 @@ export class WorkboardService {
       dueDate: t.due_date as Date | null, board: t.board as string | null, onLog: t.kind === 'decision_log',
       assignees: people.filter((p) => p.task_id === t.id).map((p) => ({ did: p.did as string, displayName: p.display_name as string })),
     }));
+  }
+
+  async #firstBoard(circleId: string, by: string): Promise<{ id: string; columns: ColumnRow[] }> {
+    const columns = WORKBOARD_TEMPLATES[0].columns.map((c) => ({ ...c }));
+    const id = randomUUID();
+    await this.#db.query(
+      'INSERT INTO app.workboards (id, circle_id, name, columns, done_column_id, is_default, created_by) VALUES ($1, $2, $3, $4, $5, true, $6)',
+      [id, circleId, 'Tasks', JSON.stringify(columns), detectDone(columns), by],
+    );
+    return { id, columns };
   }
 
   /** The scope's log, made the first time it is needed. */

@@ -1,5 +1,5 @@
 /** One AI agent: who answers for it, its roles, and pausing, resuming or ending it. */
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { AGENT_STATE, dollars, endsSoon, longDate, scheduleWords, useWords, webWords } from '../../../../agent-words';
@@ -18,7 +18,15 @@ export default function Agent() {
   const { me } = useOrg();
   const { data, error, act, reload, session } = useLoad((s, tok) => s.api.agent(tok, id), [id]);
   const [asking, setAsking] = useState<'pause' | 'end' | 'step-back' | null>(null);
+  const [tasking, setTasking] = useState(false);
   const [reason, setReason] = useState('');
+  // It takes on its role by itself, within a minute or so.
+  const starting = Boolean(data?.agent.hire && !data.agent.hire.ceremonyId && !data.agent.hire.error);
+  useEffect(() => {
+    if (!starting) return;
+    const timer = setInterval(() => void reload(), 10_000);
+    return () => clearInterval(timer);
+  }, [starting, reload]);
   const base = session ? `/org/${orgParam(session.instance)}` : '';
   if (!data) return <Screen title="AI agent" onBack={() => router.back()}><ErrorText error={error} /></Screen>;
   const a = data.agent;
@@ -30,6 +38,7 @@ export default function Agent() {
     const { ceremonyId } = await s.api.sponsorAgent(tok, id);
     if (!IS_WEB) router.push(`${base}/sign/${ceremonyId}` as never);
   });
+  const task = (r: { id: string; circleId: string | null }) => router.push(`${base}/task/new?circleId=${r.circleId ?? 'org'}&roleId=${encodeURIComponent(r.id)}` as never);
   const line = (label: string, value: string) => (
     <View style={{ marginTop: 8 }}>
       <Text style={{ color: t.muted, fontSize: 14 }}>{label}</Text>
@@ -58,6 +67,14 @@ export default function Agent() {
           <Text style={{ color: t.fg, fontSize: 16, fontWeight: '600' }}>Waiting for your signature</Text>
           <Body muted style={{ marginTop: 4 }}>{IS_WEB ? 'Open the CoActOS app on your phone to answer for this agent.' : 'You answer for this agent by signing with your identity.'}</Body>
           {IS_WEB ? null : <Button label="Review and sign" onPress={() => router.push(`${base}/sign/${a.toSign}` as never)} />}
+        </Card>
+      ) : null}
+      {live && mine && a.hire ? (
+        <Card>
+          <Text style={{ color: t.fg, fontSize: 16, fontWeight: '600' }}>{a.hire.error ? `The role ${a.hire.role} could not be offered` : starting ? `Taking on the role ${a.hire.role}` : `One more signature: the role ${a.hire.role}`}</Text>
+          <Body muted style={{ marginTop: 4 }}>{a.hire.error || (starting ? 'You have signed. It takes on the role by itself within a minute or two, and then starts on its tasks.' : IS_WEB ? 'Open the CoActOS app on your phone to give it the role. Then it can start.' : 'Sign to give it the role. Then it can start.')}</Body>
+          {a.hire.error ? <Button label="Try again" onPress={() => void act((s, tok) => s.api.retryAgentHire(tok, id))} />
+            : a.hire.ceremonyId && !IS_WEB ? <Button label="Review and sign" onPress={() => router.push(`${base}/sign/${a.hire!.ceremonyId}` as never)} /> : null}
         </Card>
       ) : null}
       {live && mine && a.keys && session ? <AgentOffers agent={a} session={session} onAnswered={reload} /> : null}
@@ -89,8 +106,14 @@ export default function Agent() {
       {live ? <AgentTools agent={a} act={act} reload={reload} /> : null}
 
       {live ? <SectionTitle>Its roles</SectionTitle> : null}
-      {live && !a.roles.length ? <Body muted>It holds no role. Offer it one from the role’s page.</Body> : null}
+      {live && !a.roles.length && !a.hire ? <Body muted>It holds no role. Offer it one from the role’s page.</Body> : null}
       {a.roles.map((r) => <Row key={r.id} icon={<RolesIcon color={t.accent} size={20} />} title={r.name} subtitle={r.circleName ?? 'Organization-wide'} onPress={() => router.push(`${base}/role/${r.id}` as never)} />)}
+      {a.state === 'active' && a.roles.length ? (
+        <>
+          <Button label="Give it a task" onPress={() => (a.roles.length === 1 ? task(a.roles[0]) : setTasking(!tasking))} />
+          {tasking ? a.roles.map((r) => <Row key={r.id} title={`In the role ${r.name}`} subtitle={r.circleName ?? 'Organization-wide'} onPress={() => task(r)} />) : null}
+        </>
+      ) : null}
       {a.state !== 'waiting' && (mine || me?.isOrgAdmin) ? <AgentActivity id={a.id} /> : null}
 
       {asking ? (

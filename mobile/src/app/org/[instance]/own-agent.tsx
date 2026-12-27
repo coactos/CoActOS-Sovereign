@@ -35,8 +35,8 @@ export default function OwnAgent() {
   });
 
   return (
-    <Screen title="Bring your own agent" onBack={() => router.back()}>
-      <Body>Let the AI tool you already use, such as Claude or ChatGPT, work here as an agent. It gets an identity of its own, and you answer for it.</Body>
+    <Screen title="Connect an AI tool you use" onBack={() => router.back()}>
+      <Body>Let the AI tool you already use, such as Claude or ChatGPT, work here as an agent. It gets an identity of its own, and you answer for it. It works only while you use that tool: ask it there to do its tasks in CoActOS.</Body>
       {IS_WEB ? <Body muted>Do this in the CoActOS app on your phone, because the agent’s identity is made and kept there. You can connect the AI tool from this browser afterwards.</Body> : (
         <>
           <Field label="Name" value={name} onChangeText={setName} maxLength={80} autoFocus />
@@ -47,7 +47,7 @@ export default function OwnAgent() {
       )}
       <ErrorText error={error} />
 
-      <SectionTitle>If it runs in a program of its own</SectionTitle>
+      <SectionTitle>For developers</SectionTitle>
       {link ? (
         <Card>
           <Text style={{ color: t.fg, fontSize: 16, fontWeight: '600' }}>Give this link to the program that runs your agent</Text>
@@ -57,7 +57,7 @@ export default function OwnAgent() {
         </Card>
       ) : (
         <>
-          <Body muted>For developers: a program that keeps the agent’s identity itself joins with a link.</Body>
+          <Body muted>If you wrote a program that runs an agent and keeps its identity, it joins with a link.</Body>
           <Button label="Make a link" kind="secondary" onPress={() => void makeLink()} disabled={busy || !session} />
         </>
       )}

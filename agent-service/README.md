@@ -60,7 +60,7 @@ npm run -s agents -w @coactos/agent-service -- add '<coactos://agent?... link>' 
 npm start -w @coactos/agent-service
 ```
 
-The link comes from "Add an AI agent" in the app. Its maker signs on their phone, and someone
+The link comes from "Connect an AI tool you use" in the app, under "For developers". Its maker signs on their phone, and someone
 offers the agent a role.
 
 | Setting | |
@@ -139,7 +139,7 @@ docker compose run --rm agents serve org.example.com --agents 1
 ```
 
 This prints a line with `COACTOS_AGENTS_TOKEN`. Put it in the `.env` file of that organization's
-server and restart that server. "Get an AI agent" then appears on its page for AI agents, for
+server and restart that server. "Hire an AI agent" then appears on its page for AI agents, for
 members who may add them. An agent already here for that organization shows up there as well, and
 takes one of the places. `--most-run` and `--most-month` set the most its members may allow
 (default $1 and $10). All its agents together can never cost more in a month than the number of

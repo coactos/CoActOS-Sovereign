@@ -23,9 +23,12 @@ import { nextTime } from './schedule.js';
 const MINUTE = 60_000;
 /** How often to look for work. */
 const LOOK_MS = 2 * MINUTE;
+/** The same in an agent's first hours, while somebody is waiting for it to join and take on its role. */
+const SOON_MS = MINUTE / 2;
+const FIRST_MS = 3 * 60 * MINUTE;
 /** A sign-in works for 15 minutes; it is renewed this often while a run needs it. */
 const SIGN_IN_MS = 5 * MINUTE;
-/** After trouble reaching the organization, or while the agent is paused there. */
+/** After trouble reaching the organization. */
 const REST_MS = 10 * MINUTE;
 const LONGEST_RUN_MS = 30 * MINUTE;
 /** A run that was not heard of again after this long never began. */
@@ -76,14 +79,21 @@ export class Service {
     this.#db.prepare("DELETE FROM notes WHERE key = 'lease' AND json_extract(value, '$.by') = ?").run(this.#self);
   }
 
+  /** How soon to look again at an agent that has nothing to do yet. */
+  #pace(a: AgentRow): number {
+    return this.#now() - a.created_at < FIRST_MS ? SOON_MS : LOOK_MS;
+  }
+
   /** Go through every agent once. One agent's trouble never stops the others. */
   async tick(): Promise<void> {
     await Promise.all(this.#store.all().map(async (a) => {
       try {
         await this.#step(a);
       } catch (err) {
-        this.#log(`${a.name}: ${words(err)}`);
-        this.#store.set(a.id, { note: words(err), look_at: this.#now() + REST_MS });
+        const note = words(err);
+        if (note !== a.note) this.#log(`${a.name}: ${note}`);
+        // 403: nobody has signed for it yet, or it is paused.
+        this.#store.set(a.id, { note, look_at: this.#now() + ((err as { status?: number }).status === 403 ? this.#pace(a) : REST_MS) });
       }
     }));
     await this.#clearOld();
@@ -144,6 +154,7 @@ export class Service {
     const client = await this.#store.client(a);
     const me = await client.me(a.instance); // refused, with the reason, while nobody answers for it or it is paused
     for (const r of me.roles) if (r.status === 'offered' && r.ceremonyId) await client.acceptRole(a.instance, r.ceremonyId);
+    if (!me.roles.length) this.#store.set(a.id, { look_at: now + this.#pace(a) });
     const left = this.#left(a);
     if (left < LEAST_CENTS) return this.#tell(a, 'resting'); // what waits stays new, and is taken up when there is room again
     if (!a.told?.includes('"trouble"')) await this.#tell(a, 'ok'); // trouble is over once it has worked again

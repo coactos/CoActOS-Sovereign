@@ -180,6 +180,47 @@ test('when the answer to joining is lost, it is turned away and can be asked for
   assert.equal(store.named('Lost').instance, inst.url);
 });
 
+test('hired into a new role: it joins the group, and one more signature gives it the role', async () => {
+  for (const x of (await agents()).filter((a) => a.state !== 'ended')) await api().changeAgent(await tok(), x.id, 'end');
+  await sync(); await sync();
+  const shop = (await api().createCircle(await tok(), { name: 'Shop', kind: 'team' })).circle.id;
+  const role = { circleId: shop, name: 'Assistant', purpose: 'Help out', responsibilities: ['Notes'], accountabilities: [], decisionRights: '', approvals: ['task.complete'] };
+  const hire = async (name: string, r: any, d = ada) => api().orderAgent(await tok(d), { name, about: '', settings, role: r });
+  await assert.rejects(hire('Vera', { ...role, name: '' }), says(/name must be/, 400));
+  await assert.rejects(hire('Vera', { ...role, approvals: ['nothing'] }), says(/./, 400));
+  await assert.rejects(hire('Vera', { roleId: 'none' }), says(/No such role/, 404));
+  await hire('Vera', role);
+  assert.equal((await info()).orders[0].role, 'Assistant');
+  await sync();
+  const v = (await agents()).find((x) => x.name === 'Vera')!;
+  assert.deepEqual(v.hire, { role: 'Assistant', ceremonyId: null, error: '' });
+  assert.equal((await api().roles(await tok(), { circleId: shop })).roles.length, 0, 'nothing is made before someone answers for it');
+  await ada.client.signRequest(inst.url, v.toSign!);
+  const after = (await api().agent(await tok(), v.id)).agent;
+  assert.equal(after.hire!.role, 'Assistant');
+  await ada.client.signRequest(inst.url, after.hire!.ceremonyId!);
+  assert.deepEqual((await api().agent(await tok(), v.id)).agent.hire, { role: 'Assistant', ceremonyId: null, error: '' });
+  await service.tick(); // it accepts by itself
+  const now = (await api().agent(await tok(), v.id)).agent;
+  assert.deepEqual([now.hire, now.roles.map((r) => r.name)], [null, ['Assistant']]);
+  assert.equal((await api().agent(await tok(ben), v.id)).agent.hire, null);
+});
+
+test('hired into a role that exists; when that has gone, it says so and can be tried again', async () => {
+  const { role } = await api().createRole(await tok(), { name: 'Treasurer' } as never);
+  await api().orderAgent(await tok(), { name: 'Cleo', about: '', settings, role: { roleId: role.id } });
+  await sync();
+  const c = (await agents()).find((x) => x.name === 'Cleo')!;
+  await inst.env.db.query('UPDATE app.roles SET archived_at = now() WHERE id = $1', [role.id]);
+  await ada.client.signRequest(inst.url, c.toSign!);
+  const stuck = (await api().agent(await tok(), c.id)).agent;
+  assert.deepEqual([stuck.state, stuck.hire], ['active', { role: 'Treasurer', ceremonyId: null, error: 'This role is archived.' }]);
+  await inst.env.db.query('UPDATE app.roles SET archived_at = NULL WHERE id = $1', [role.id]);
+  const again = (await api().retryAgentHire(await tok(), c.id)).agent;
+  assert.ok(again.hire!.ceremonyId);
+  await assert.rejects(api().retryAgentHire(await tok(), c.id), says(/no role waiting/, 409));
+});
+
 test('a wrong token is said once, and an earlier database gets the new columns', async () => {
   const row = hosting.all()[0];
   await hosting.serve(inst.url, { slots: 2, mostRunCents: 100, mostMonthCents: 1000 }, true);

@@ -8,7 +8,7 @@ import type { DecisionLog, DecisionTask, DecisionTaskInput, Task, TaskComment, T
 import type { DocumentDetail, DocumentEvent, DocumentSummary } from './documents.js';
 import type { FeeStanding, NewPaymentItem, Payment, PaymentItem, PaymentSettings, PaymentsOverview } from './payments.js';
 import type { FinanceTransactions, FinanceBalance, FinanceBudget, FinanceDashboard, FinancePeriod, FinanceTransaction, NewBalance, NewBudget, NewTransaction, TransactionKind } from './finances.js';
-import type { HostPlan, HostReport, HostingInfo, HostingSettings } from './agent-hosting.js';
+import type { HireRole, HostPlan, HostReport, HostingInfo, HostingSettings } from './agent-hosting.js';
 import type { AgentAction, AgentCard, AgentConnectCode, AgentSelf, AgentUse, AgentView } from './agents.js';
 import type { RequiredSkill, RoleAction, RoleRequest, RoleSpending } from './roles.js';
 import type { SharedSkill, SkillLevel, SkillSnapshot } from './skills.js';
@@ -1071,8 +1071,13 @@ export class InstanceClient {
   }
 
   /** Ask the organization's agent service for an agent. You are asked to sign for it once it is there. */
-  orderAgent(token: string, body: { name: string; about: string; settings: HostingSettings }) {
+  orderAgent(token: string, body: { name: string; about: string; settings: HostingSettings; role?: HireRole }) {
     return this.#call<{ id: string }>('POST', '/api/v1/org/agents/hosting', { token, body });
+  }
+
+  /** Offer an agent the role it was hired into, after that did not work the first time. */
+  retryAgentHire(token: string, id: string) {
+    return this.#call<{ agent: AgentView }>('POST', `/api/v1/org/agents/${encodeURIComponent(id)}/hire`, { token, body: {} });
   }
 
   retryAgentOrder(token: string, id: string) {

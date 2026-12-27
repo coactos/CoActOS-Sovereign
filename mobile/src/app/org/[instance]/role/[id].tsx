@@ -23,8 +23,9 @@ export default function Role() {
     const detail = await s.api.role(tok, id);
     const people = detail.role.circleId ? (await s.api.circle(tok, detail.role.circleId)).members : (await s.api.members(tok)).members;
     // An organization on an older version knows nothing of limits, required skills or a role's tasks.
+    const canHire = detail.can.assign && Boolean((await s.api.agents(tok).catch(() => null))?.hosting?.slots);
     return {
-      ...detail, people, spending: detail.spending ?? null, tasks: detail.tasks ?? [], requests: detail.requests ?? [], skillHolders: detail.skillHolders ?? [],
+      ...detail, people, canHire, spending: detail.spending ?? null, tasks: detail.tasks ?? [], requests: detail.requests ?? [], skillHolders: detail.skillHolders ?? [],
       role: { ...detail.role, requiredSkills: detail.role.requiredSkills ?? [], approvals: detail.role.approvals ?? [] },
     };
   }, [id]);
@@ -44,7 +45,7 @@ export default function Role() {
   });
 
   if (!data) return <Screen title="Role" onBack={() => router.back()}><ErrorText error={error} /></Screen>;
-  const { role, assignments, interests, can, spending, tasks, requests, skillHolders } = data;
+  const { role, assignments, interests, can, spending, tasks, requests, skillHolders, canHire } = data;
   const mine = assignments.find((a) => a.did === me?.did && (a.status === 'draft' || a.status === 'offered' || a.status === 'accepted'));
   const myInterest = interests.find((i) => i.did === me?.did && i.status === 'open');
   const open = assignments.filter((a) => a.status === 'draft' || a.status === 'offered' || a.status === 'accepted');
@@ -165,7 +166,12 @@ export default function Role() {
               onPick={offer} />
             <Button label="Cancel" kind="link" onPress={() => setOffering(false)} />
           </>
-        ) : <Button label="Offer this role to someone" kind="secondary" onPress={() => setOffering(true)} />
+        ) : (
+          <Actions>
+            <Button label="Offer this role to someone" kind="secondary" onPress={() => setOffering(true)} />
+            {canHire ? <Button label="Hire an AI agent for it" kind="secondary" onPress={() => router.push(`${base}/hire?roleId=${encodeURIComponent(id)}` as never)} /> : null}
+          </Actions>
+        )
       ) : null}
 
       {!mine && !role.archived ? (

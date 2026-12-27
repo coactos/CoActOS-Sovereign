@@ -4,6 +4,7 @@ import { Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { AGENT_STATE } from '../../../agent-words';
 import { SparkIcon } from '../../../icons';
+import { useOrg } from '../../../org-context';
 import { orgParam } from '../../../session';
 import { useLoad } from '../../../use-load';
 import { Actions, Badge, Body, Button, Card, EmptyState, ErrorText, Row, Screen, SectionTitle, useTheme } from '../../../ui';
@@ -11,6 +12,7 @@ import { Actions, Badge, Body, Button, Card, EmptyState, ErrorText, Row, Screen,
 export default function Agents() {
   const t = useTheme();
   const router = useRouter();
+  const { me } = useOrg();
   const { data, error, act, reload, session } = useLoad((s, tok) => s.api.agents(tok), []);
   const base = session ? `/org/${orgParam(session.instance)}` : '';
   const agents = data?.agents ?? [];
@@ -24,8 +26,8 @@ export default function Agents() {
   }, [making, reload]);
   const row = (a: (typeof agents)[number]) => (
     <Row key={a.id} icon={<SparkIcon color={t.accent} size={20} />} title={a.name}
-      subtitle={a.sponsor ? `${a.sponsor.displayName} answers for it` : a.about || undefined}
-      trailing={<Badge {...AGENT_STATE[a.state]} />}
+      subtitle={a.toSign ? 'Ready for your signature' : a.hire?.ceremonyId ? 'One more signature, for its role' : a.hire?.error ? 'Its role could not be offered' : a.sponsor ? `${a.sponsor.displayName} answers for it` : a.about || undefined}
+      trailing={<Badge {...(a.toSign || a.hire?.ceremonyId || a.hire?.error ? { label: 'Your turn', tone: 'warm' as const } : AGENT_STATE[a.state])} />}
       onPress={() => router.push(`${base}/agent/${a.id}` as never)} />
   );
   const ended = agents.filter((a) => a.state === 'ended');
@@ -37,7 +39,7 @@ export default function Agents() {
       {agents.filter((a) => a.state !== 'ended').map(row)}
       {hosting?.orders.map((o) => (
         <Card key={o.id}>
-          <Text style={{ color: t.fg, fontSize: 16, fontWeight: '600' }}>{o.name}</Text>
+          <Text style={{ color: t.fg, fontSize: 16, fontWeight: '600' }}>{o.name}{o.role ? `, for the role ${o.role}` : ''}</Text>
           <View style={{ flexDirection: 'row' }}><Badge label={o.state === 'failed' ? 'Could not be set up' : 'Being set up'} tone={o.state === 'failed' ? 'danger' : 'warm'} /></View>
           <Body muted style={{ marginTop: 6 }}>{o.state === 'failed' ? o.error : hosting.answering ? 'This takes about a minute. You are told when it is ready for your signature.' : 'The agent service is not answering now. It continues by itself when it is back.'}</Body>
           <Actions>
@@ -48,14 +50,19 @@ export default function Agents() {
       ))}
       {hosting && hosting.slots > 0 ? (
         <>
-          <Button label="Get an AI agent" disabled={full} onPress={() => router.push(`${base}/agent-setup` as never)} />
-          <Body muted style={{ marginTop: 8 }}>{full ? `Your organization has all ${hosting.slots} of its hosted agents. End one to make room.` : `It runs on your organization’s agent service. ${hosting.used} of ${hosting.slots} in use.`}</Body>
+          <Button label="Hire an AI agent" disabled={full} onPress={() => router.push(`${base}/hire` as never)} />
+          <Body muted style={{ marginTop: 8 }}>{full ? `Your organization has all ${hosting.slots} of its hosted agents. End one to make room.` : `Everything is set up for you. ${hosting.used} of ${hosting.slots} in use.`}</Body>
         </>
+      ) : data?.canAdd && me?.isOrgAdmin ? (
+        <Card>
+          <Text style={{ color: t.fg, fontSize: 16, fontWeight: '600' }}>Hiring is not switched on yet</Text>
+          <Body muted style={{ marginTop: 4, marginBottom: 0 }}>Once whoever runs your server switches it on, you can hire an AI agent here, such as a Virtual Assistant or a CFO, and everything is set up for you.</Body>
+        </Card>
       ) : null}
       {data?.canAdd ? (
-        <Button label={hosting?.slots ? 'Bring your own agent' : 'Add an AI agent'} kind={hosting?.slots ? 'secondary' : 'primary'} onPress={() => router.push(`${base}/own-agent` as never)} />
+        <Button label="Connect an AI tool you use" kind={hosting?.slots ? 'secondary' : 'primary'} onPress={() => router.push(`${base}/own-agent` as never)} />
       ) : null}
-      {data?.canAdd ? <Body muted style={{ marginTop: 8 }}>Use Claude, ChatGPT or another AI tool you have. You will answer for it. One person can answer for at most {data.perSponsor} agents.</Body> : null}
+      {data?.canAdd ? <Body muted style={{ marginTop: 8 }}>For Claude, ChatGPT or another AI tool you already have. It works here only when you ask it to in that tool. You will answer for it. One person can answer for at most {data.perSponsor} agents.</Body> : null}
       {ended.length ? <SectionTitle>Ended</SectionTitle> : null}
       {ended.map(row)}
     </Screen>

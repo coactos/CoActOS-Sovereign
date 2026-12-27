@@ -194,6 +194,31 @@ export class RoleService {
   }
 
   async create(m: AuthedMember, body: Record<string, unknown>) {
+    const id = newId();
+    const values = await this.#checked(m, body);
+    await this.#db.query(
+      `INSERT INTO app.roles (id, circle_id, name, purpose, responsibilities, accountabilities, decision_rights, spending_authority, spending_cap_minor, spending_cap_currency, spending_cap_period, created_by, required_skills, approvals)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`, [id, ...values],
+    );
+    return this.get(m, id);
+  }
+
+  /** Whether this member may make this role and then offer it, before anything is made. */
+  async checkNew(m: AuthedMember, body: Record<string, unknown>): Promise<void> {
+    const [circleId] = await this.#checked(m, body);
+    await this.#gov.require(m, 'role.assign', circleId as string | null);
+  }
+
+  /** The same for a role that exists. */
+  async checkOffer(m: AuthedMember, id: string): Promise<{ name: string; circleId: string | null }> {
+    const row = await this.#role(id);
+    if (row.archived_at) throw new IdentityError('This role is archived.', 409);
+    await this.#gov.require(m, 'role.assign', row.circle_id);
+    return { name: row.name, circleId: row.circle_id ?? null };
+  }
+
+  /** The columns of a new role, after its id, if this member may define it. */
+  async #checked(m: AuthedMember, body: Record<string, unknown>): Promise<unknown[]> {
     const circleId = typeof body.circleId === 'string' && body.circleId ? body.circleId : null;
     if (circleId) {
       const c = await this.#db.query('SELECT archived_at FROM app.circles WHERE id = $1', [circleId]);
@@ -201,19 +226,13 @@ export class RoleService {
       if (c.rows[0].archived_at) throw new IdentityError('This group is archived.', 409);
     }
     await this.#gov.require(m, 'role.define', circleId);
-    const id = newId();
     const authority = body.spendingAuthority === true;
     const cap = spendingCap(body.spendingCapMinor, authority);
-    await this.#db.query(
-      `INSERT INTO app.roles (id, circle_id, name, purpose, responsibilities, accountabilities, decision_rights, spending_authority, spending_cap_minor, spending_cap_currency, spending_cap_period, created_by, required_skills, approvals)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
-      [id, circleId, text(body.name, 'name', 120, 1), text(body.purpose, 'purpose', 4000),
+    return [circleId, text(body.name, 'name', 120, 1), text(body.purpose, 'purpose', 4000),
         list(body.responsibilities, 'responsibilities'), list(body.accountabilities, 'accountabilities'),
         text(body.decisionRights, 'decisionRights', 2000), authority, cap,
         roleCurrency(body.spendingCapCurrency), rolePeriod(body.spendingCapPeriod), m.identityUuid,
-        requiredSkills(body.requiredSkills), approvals(body.approvals)],
-    );
-    return this.get(m, id);
+        requiredSkills(body.requiredSkills), approvals(body.approvals)];
   }
 
   async update(m: AuthedMember, id: string, body: Record<string, unknown>) {

@@ -141,6 +141,8 @@ export const PRIORITIES: readonly TaskPriority[] = ['low', 'medium', 'high', 'ur
 
 /** What the client sends to create/update a task (assignees are member DIDs). */
 export interface TaskInput {
+  /** Where a group has no board yet, make its first one instead of refusing. */
+  makeBoard?: boolean;
   name: string;
   description?: string;
   goals?: string;

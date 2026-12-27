@@ -166,6 +166,34 @@ test('its tasks: reading, commenting, moving, and asking to finish', async () =>
   assert.equal((await use('my_requests')).requests[0].status, 'approved');
 });
 
+test('it creates tasks for itself, a person or a role, and changes only the ones it created', async () => {
+  const here = await use('list_people');
+  assert.deepEqual(here.people.map((p: any) => [p.name, Boolean(p.aiAgent), Boolean(p.you)]), [['Ada', false, false], ['Grace', false, false], ['Scribe', true, true]]);
+  assert.deepEqual(here.roles.map((r: any) => [r.name, r.heldBy]), [['Reporter', ['Scribe']]]);
+  assert.deepEqual((await use('list_workboards')).workboards.map((b: any) => [b.name, b.statuses]), [['Board', ['To Do', 'Doing', 'Done']]]);
+
+  const made = await use('create_task', { name: 'Ask the printer', description: 'What does A3 cost?', priority: 'high', due_date: '2030-02-01', assign_to: 'grace' });
+  const seen = (await api().tasks(await tok(grace), studio)).tasks.find((t) => t.id === made.task)!;
+  assert.deepEqual([seen.name, seen.status, seen.priority, seen.dueDate?.slice(0, 10), seen.assignees.map((a) => a.did)], ['Ask the printer', 'To Do', 'high', '2030-02-01', [grace.did]]);
+  assert.equal((await told(grace, /You have a task: Ask the printer/)).length, 1);
+  await refused('update_task', { task_id: made.task, status: 'Done' }, /not given to you/);
+  await use('update_task', { task_id: made.task, name: 'Ask two printers', assign_to: 'me' });
+  await use('update_task', { task_id: made.task, status: 'Doing', actual_hours: 1 });
+  const now = await use('read_task', { task_id: made.task });
+  assert.deepEqual([now.name, now.status, now.yours, now.description], ['Ask two printers', 'Doing', true, 'What does A3 cost?']);
+
+  const forRole = await use('create_task', { name: 'Monthly summary', assign_to_role: 'Reporter', workboard: 'board' });
+  assert.equal((await use('update_task', { task_id: forRole.task, status: 'Done' })).status, 'waiting for approval', 'making the task itself is no way round the approval');
+  await use('withdraw_request', { approval_id: (await use('my_requests')).requests.find((r: any) => r.status === 'waiting for approval').id });
+  const theirs = (await api().createTask(await tok(ada), studio, { name: 'Ours', roleId: role } as never)).task;
+  await refused('update_task', { task_id: theirs.id, definition_of_done: 'Nothing' }, /only for tasks you created/);
+
+  await refused('create_task', { name: 'x', assign_to: 'Nobody' }, /no person called/);
+  await refused('create_task', { name: 'x', workboard: 'Vault board' }, /no workboard called/);
+  await refused('create_task', { name: 'x', due_date: '2030-02-31' }, /YYYY-MM-DD/);
+  await refused('create_task', { name: 'x', priority: 'huge' }, /must be one of/);
+});
+
 test('spending is only ever asked for, even within the limit', async () => {
   const spent = async () => (await api().financeTransactions(await tok(ada), { circleId: studio })).transactions.length;
   const out = await use('request_spending', { amount: 12.5, what_for: 'Paper' });
@@ -182,6 +210,25 @@ test('spending is only ever asked for, even within the limit', async () => {
   await refused('request_spending', { amount: 1, what_for: 'One more' }, /5 of your requests are still waiting/);
   for (const r of (await api().roleRequests(await tok(ada))).requests) await api().answerRoleRequest(await tok(ada), r.id, false);
   assert.equal(await spent(), 1);
+});
+
+test('it reads the finances and metrics its group may read, and puts points on the agenda', async () => {
+  await api().createTransaction(await tok(ada), { circleId: studio, kind: 'revenue', amountMinor: 5000, description: 'Sale', occurredOn: '2026-12-01' } as never);
+  const f = await use('read_finances');
+  assert.deepEqual([f.revenue, f.latest.find((x: any) => x.description === 'Sale').amount, f.roleLimits[0].role], [50, 50, 'Reporter']);
+  await api().setRule(await tok(ada), studio, 'finance.view', { actor_is_group_admin: true });
+  await refused('read_finances', {}, /Not allowed/);
+  await api().setRule(await tok(ada), studio, 'finance.view', null);
+  assert.equal((await use('read_metrics', { period: 'year' })).period, 'year');
+
+  const soon = new Date(Date.now() + 3 * 86_400_000).toISOString();
+  const make = async (circleId: string) => api().scheduleMeeting(await tok(ada), { circleId, audience: 'group', kind: 'tactical', title: `Weekly ${circleId === studio ? 'studio' : 'vault'}`, startsAt: soon, durationMinutes: 30, timezone: 'UTC' } as never);
+  const [ours, hidden] = [(await make(studio)).meeting.id, (await make(vault)).meeting.id];
+  const [m, ...more] = (await use('list_meetings')).meetings;
+  assert.deepEqual([m.id, more.length], [ours, 0]);
+  await use('add_to_agenda', { meeting_id: ours, occurrence: m.occurrence, title: 'Paper prices', description: 'They went up.' });
+  assert.deepEqual((await use('read_meeting', { meeting_id: ours, occurrence: m.occurrence })).agenda.map((a: any) => [a.title, a.proposedBy]), [['Paper prices', 'Scribe']]);
+  await refused('add_to_agenda', { meeting_id: hidden, occurrence: m.occurrence, title: 'x' }, /No such coming meeting/);
 });
 
 test('documents: it drafts and revises its own, and only reads others', async () => {
@@ -286,6 +333,28 @@ test('with two roles it has to say which, and each reaches only its own group', 
   assert.ok(!(await use('list_tasks', { role: a, which: 'all' })).tasks.some((t: any) => t.name === 'Secret'));
   assert.ok((await use('list_tasks', { role: 'keeper', which: 'all' })).tasks.some((t: any) => t.name === 'Secret'));
   await refused('request_spending', { role: a, amount: 1, what_for: 'x' }, /no spending authority|not/i);
+});
+
+test('a group without a workboard gets one with its first task, and the organization’s tasks go to its log', async () => {
+  const bare = (await api().createCircle(await tok(ada), { name: 'Bare', kind: 'project' })).circle.id;
+  await api().addCircleMember(await tok(ada), bare, bot.did);
+  await giveRole('Starter', {}, bare);
+  await giveRole('Director', {}, null);
+  await use('create_task', { role: 'Starter', name: 'First' });
+  const { workboards } = await api().workboards(await tok(ada), bare);
+  assert.deepEqual([workboards.length, workboards[0].name, workboards[0].taskPositions[0].task.name], [1, 'Tasks', 'First']);
+  const empty = (await api().createCircle(await tok(ada), { name: 'Empty', kind: 'project' })).circle.id;
+  await api().addCircleMember(await tok(ada), empty, grace.did);
+  await assert.rejects(api().createTask(await tok(grace), empty, { name: 'x', makeBoard: true }), /no workboard yet/, 'only someone who may edit the group');
+  assert.equal((await api().createTask(await tok(ada), empty, { name: 'x', makeBoard: true })).task.name, 'x');
+  await use('create_task', { role: 'Director', name: 'For everyone', assign_to: 'Grace' });
+  // A role for the whole organization, such as a CFO's, reads the organization's figures.
+  assert.equal((await use('read_finances', { role: 'Director' })).currency, 'USD');
+  await use('raise_tension', { role: 'Director', title: 'No newsletter', description: 'Nobody hears of us.' });
+  await use('propose_decision', { role: 'Director', title: 'A newsletter', proposal: 'Monthly.' });
+  assert.ok((await use('read_metrics', { role: 'Director' })).now);
+  assert.deepEqual((await use('list_people', { role: 'Director' })).roles.map((r: any) => r.name), ['Director']);
+  assert.deepEqual((await api().decisionLog(await tok(ada), 'org')).workboard.taskPositions.map((p) => p.task.name), ['For everyone']);
 });
 
 test('a due date is a day, and is late only once that day is over everywhere', async () => {

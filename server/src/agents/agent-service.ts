@@ -34,7 +34,7 @@ import type { NotificationService } from '../notifications/notification-service.
 import type { RoleService } from '../roles/role-service.js';
 import type { SignatureService } from '../signatures/signature-service.js';
 import { AGENT_SQL, agentState } from './agent-standing.js';
-import { hostingOf } from './agent-hosting.js';
+import { hireOf, hostingOf } from './agent-hosting.js';
 import type { AgentConnections } from './agent-connections.js';
 
 const LINK_MINUTES = 30;
@@ -64,6 +64,8 @@ interface Deps {
 export class AgentService {
   readonly #d: Deps;
   readonly #db: Db;
+  /** An agent has just been admitted, with this person answering for it. Must not throw. */
+  onAdmitted: (identityUuid: string, sponsor: string) => Promise<void> = async () => {};
 
   constructor(deps: Deps) {
     this.#d = deps;
@@ -370,6 +372,7 @@ export class AgentService {
     if (r.status === 'waiting') {
       await this.#db.query("UPDATE app.agents SET status = 'admitted', admitted_at = now() WHERE identity_uuid = $1 AND status = 'waiting'", [r.identity_uuid]);
       await this.#tellAdmins(`${r.name} joined as an AI agent`, `${statement.sponsor.name} answers for it.`, r.identity_uuid, s.sponsor);
+      await this.onAdmitted(r.identity_uuid, s.sponsor);
     }
   }
 
@@ -456,7 +459,7 @@ export class AgentService {
       "SELECT ceremony_id FROM app.agent_sponsorships WHERE identity_uuid = $1 AND sponsor = $2 AND status = 'waiting'", [r.identity_uuid, m.identityUuid],
     )).rows[0]?.ceremony_id ?? null;
     const roles = (await this.#db.query(
-      `SELECT r.id, r.name, c.name AS circle_name FROM app.role_assignments a JOIN app.roles r ON r.id = a.role_id LEFT JOIN app.circles c ON c.id = r.circle_id
+      `SELECT r.id, r.name, r.circle_id, c.name AS circle_name FROM app.role_assignments a JOIN app.roles r ON r.id = a.role_id LEFT JOIN app.circles c ON c.id = r.circle_id
         WHERE a.identity_uuid = $1 AND a.status = 'accepted' AND ${openCircleSql('r.circle_id', '$2', '$3')} ORDER BY lower(r.name)`,
       [r.identity_uuid, m.identityUuid, m.isOrgAdmin],
     )).rows;
@@ -468,8 +471,9 @@ export class AgentService {
       id: r.identity_uuid, did: r.did, name: r.name, about: r.about, state, code: agentCode(r.did), createdAt: r.created_at, endedAt: r.ended_at ?? null,
       sponsor: r.sponsor_did ? { did: r.sponsor_did, displayName: r.sponsor_name } : null, validUntil: r.valid_until ?? null,
       paused: live && r.paused_at ? { by: pausedBy, as: r.paused_as, at: r.paused_at, reason: r.pause_reason } : null,
-      roles: roles.map((x) => ({ id: x.id, name: x.name, circleName: x.circle_name })),
+      roles: roles.map((x) => ({ id: x.id, name: x.name, circleId: x.circle_id ?? null, circleName: x.circle_name })),
       toSign, use: manage ? r.ai_use ?? null : null, hosting: manage ? hosting : null,
+      hire: r.status === 'ended' ? null : await hireOf(this.#db, r.identity_uuid, m.identityUuid),
       keys: r.key_label && r.status !== 'ended' && (mine || toSign) ? { label: r.key_label, log: r.rotation_log } : null,
       tools: manage && live ? await this.#d.connections.list(r.identity_uuid) : [],
       can: {
