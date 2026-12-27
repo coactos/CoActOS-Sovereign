@@ -143,8 +143,9 @@ export function withActions(children: ReactNode): ReactNode[] {
 }
 
 /** One size everywhere. `primary` is the thing to do here, `secondary` another way, `link`/`ghost` the quiet ones, `danger` cannot be undone. */
-export function Button({ label, icon, onPress, kind = 'primary', busy, disabled }: {
+export function Button({ label, icon, onPress, kind = 'primary', busy, disabled, full }: {
   label: string; icon?: ReactNode; onPress: () => void; kind?: 'primary' | 'secondary' | 'ghost' | 'link' | 'danger'; busy?: boolean; disabled?: boolean;
+  /** As wide as what it is in. */ full?: boolean;
 }) {
   const t = useTheme();
   const off = disabled || busy;
@@ -162,7 +163,7 @@ export function Button({ label, icon, onPress, kind = 'primary', busy, disabled 
       accessibilityRole="button"
       aria-disabled={!!off} aria-busy={!!busy}
       style={({ pressed }) => ({
-        flexDirection: 'row', alignItems: 'center', justifyContent: 'center', alignSelf: 'flex-start', maxWidth: '100%', minHeight: CONTROL, minWidth: CONTROL,
+        flexDirection: 'row', alignItems: 'center', justifyContent: 'center', alignSelf: full ? 'stretch' : 'flex-start', maxWidth: '100%', minHeight: CONTROL, minWidth: CONTROL,
         paddingHorizontal: 16, paddingVertical: 8, borderRadius: CONTROL / 2, borderWidth: 1.5, backgroundColor: look.bg, borderColor: look.line, opacity: off ? 0.45 : pressed ? 0.75 : 1,
       })}
     >

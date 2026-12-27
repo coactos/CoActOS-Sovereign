@@ -9,7 +9,8 @@ import { SvgXml } from 'react-native-svg';
 import QRCode from 'qrcode';
 import { IS_WEB, browserClient } from '../session';
 import { browserLabel, chatKeys } from '../browser-key';
-import { Body, Button, Card, ErrorText, Screen, useTheme } from '../ui';
+import { Choices, Opening, Words } from '../opening';
+import { Button, ErrorText, useTheme } from '../ui';
 
 export default function Link() {
   if (!IS_WEB) return <Redirect href="/shell" />;
@@ -44,22 +45,16 @@ function LinkBrowser() {
   }, [attempt, router]);
 
   return (
-    <Screen title={orgName ? `Sign in to ${orgName}` : 'Sign in'}>
-      <Body>Your identity stays on your phone. Scan this code with the CoActOS app to let this browser act as you here.</Body>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 24, alignItems: 'flex-start' }}>
-        <View style={{ backgroundColor: '#fff', padding: 12, borderRadius: 12, width: 264, height: 264 }}>
-          {qr ? <SvgXml xml={qr.svg} width={240} height={240} /> : null}
-        </View>
-        <View style={{ flex: 1, minWidth: 240 }}>
-          <Card>
-            <Text style={{ color: t.muted, fontSize: 14 }}>On your phone, open CoActOS → Scan a code. Then check that it shows:</Text>
-            <Text style={{ color: t.fg, fontSize: 22, fontWeight: '700', letterSpacing: 2, marginTop: 8 }}>{qr?.fingerprint ?? '…'}</Text>
-          </Card>
-          <Body muted>Waiting for your phone… The code is valid for 5 minutes.</Body>
-          <ErrorText error={error} />
-          {error ? <Button label="Try again" onPress={() => setAttempt((a) => a + 1)} /> : null}
-        </View>
+    <Opening title={orgName ? `Sign in to ${orgName}` : 'Sign in'}>
+      <Words muted>On your phone, open CoActOS and press “Scan a code”. Your identity stays on your phone, and this browser can then act as you here.</Words>
+      <View style={{ alignSelf: 'center', backgroundColor: '#fff', padding: 12, borderRadius: 18, borderWidth: 1, borderColor: t.border, width: 266, height: 266, marginBottom: 18 }}>
+        {qr ? <SvgXml xml={qr.svg} width={240} height={240} /> : null}
       </View>
-    </Screen>
+      <Words muted>Then check that your phone shows:</Words>
+      <Text style={{ color: t.fg, fontSize: 22, fontWeight: '700', letterSpacing: 2, textAlign: 'center', marginBottom: 18 }}>{qr?.fingerprint ?? '…'}</Text>
+      <ErrorText error={error} />
+      {error ? <Choices><Button full label="Try again" onPress={() => setAttempt((a) => a + 1)} /></Choices>
+        : <Words muted>Waiting for your phone. The code works for 5 minutes.</Words>}
+    </Opening>
   );
 }

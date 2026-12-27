@@ -1,7 +1,8 @@
 /** Device-shell onboarding: create, restore or unlock the identity, then land in the Lobby. */
 import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'expo-router';
-import { Body, Button, ErrorText, Field, Screen, useTheme } from '../ui';
+import { Choices, Opening, Words } from '../opening';
+import { Button, ErrorText, Field, useTheme } from '../ui';
 import { LockIcon, SparkIcon } from '../icons';
 import { restore } from '../backup';
 import { UnlockWithWords } from '../unlock-with-words';
@@ -134,93 +135,96 @@ export default function Shell() {
 
   if (checkFailed) {
     return (
-      <Screen title="CoActOS">
-        <Body>The app could not check whether your identity is on this phone. Nothing was changed.</Body>
+      <Opening title="Something went wrong">
+        <Words>The app could not check whether your identity is on this phone. Nothing was changed.</Words>
         <ErrorText error={checkFailed} />
-        <Button label="Try again" onPress={check} />
-      </Screen>
+        <Choices><Button full label="Try again" onPress={check} /></Choices>
+      </Opening>
     );
   }
 
-  if (checking) {
-    return <Screen title="CoActOS"><Body muted>Checking this device…</Body></Screen>;
-  }
+  if (checking) return <Opening title="CoActOS"><Words muted>Opening…</Words></Opening>;
 
   if (needsWords && identity) return <UnlockWithWords name={identity.name ?? ''} onSetAside={check} />;
 
   if (locked && identity && !offerEnroll) {
+    const touch = bio.available && !!enrolled;
     return (
-      <Screen title="Unlock CoActOS">
-        <Body muted>
-          Your identity is on this device, and its key is still sealed. Unlock it to sign, chat and open your
-          organizations.
-        </Body>
-        <ErrorText error={error} />
-        {bio.available && enrolled ? (
-          <Button label={`Unlock with ${bio.label}`} icon={<LockIcon color={t.onAccent} size={18} />} onPress={unlockByBiometric} busy={busy} />
+      <Opening title={agentName ? `Welcome back, ${agentName}` : 'Welcome back'}>
+        <Words muted>Unlock CoActOS to open your organizations.</Words>
+        {touch ? (
+          <>
+            <Choices><Button full label={`Unlock with ${bio.label}`} icon={<LockIcon color={t.onAccent} size={18} />} onPress={unlockByBiometric} busy={busy} /></Choices>
+            <Words muted>or use your passphrase</Words>
+          </>
         ) : null}
         <Field
           label="Passphrase"
           value={passphrase}
           onChangeText={setPassphrase}
+          onSubmitEditing={() => { if (passphrase && !busy) void unlock(); }}
           secureTextEntry
           autoCapitalize="none"
           autoCorrect={false}
         />
-        <Button
-          label="Unlock"
-          icon={<LockIcon color={bio.available && enrolled ? t.accent : t.onAccent} size={18} />}
-          kind={bio.available && enrolled ? 'secondary' : 'primary'}
-          onPress={unlock}
-          busy={busy}
-          disabled={!passphrase}
-        />
-        {bio.available && !enrolled ? (
-          <Body muted>You can turn on {bio.label} unlock after this, so later launches are one touch.</Body>
-        ) : null}
-      </Screen>
+        <ErrorText error={error} />
+        <Choices>
+          <Button
+            full
+            label="Unlock"
+            icon={<LockIcon color={touch ? t.accent : t.onAccent} size={18} />}
+            kind={touch ? 'secondary' : 'primary'}
+            onPress={unlock}
+            busy={busy}
+            disabled={!passphrase}
+          />
+        </Choices>
+        {bio.available && !enrolled ? <Words muted>After this you can turn on {bio.label} unlock.</Words> : null}
+      </Opening>
     );
   }
 
   if (offerEnroll) {
     return (
-      <Screen title={`Unlock with ${bio.label}?`}>
-        <Body>
-          You are unlocked. Turn on one-touch unlock so the next launch does not ask for your passphrase? It is kept in
-          this device’s secure storage and released only by your biometrics — and typing it stays
-          available, so changing your biometrics can never lock you out of your identity.
-        </Body>
+      <Opening title={`Unlock with ${bio.label}?`}>
+        <Words>Next time you can open CoActOS without typing your passphrase.</Words>
+        <Words muted>Your passphrase is kept in this device’s secure storage. You can always type it instead, so you cannot be locked out if your {bio.label} changes.</Words>
         <ErrorText error={error} />
-        <Button label={`Turn on ${bio.label} unlock`} icon={<LockIcon color={t.onAccent} size={18} />} onPress={enableBiometrics} busy={busy} />
-        <Button
-          label="Not now"
-          kind="secondary"
-          onPress={() => { setOfferEnroll(null); setUnlockedWith(null); setLocked(false); router.replace('/spaces'); }}
-        />
-      </Screen>
+        <Choices>
+          <Button full label={`Turn on ${bio.label} unlock`} icon={<LockIcon color={t.onAccent} size={18} />} onPress={enableBiometrics} busy={busy} />
+          <Button
+            full
+            label="Not now"
+            kind="secondary"
+            onPress={() => { setOfferEnroll(null); setUnlockedWith(null); setLocked(false); router.replace('/spaces'); }}
+          />
+        </Choices>
+      </Opening>
     );
   }
 
   if (!identity && !creating) {
     return (
-      <Screen title="Welcome to CoActOS">
-        <Body>There is no identity on this phone yet.</Body>
-        <Button label="Create a new identity" icon={<SparkIcon color={t.onAccent} size={18} />} onPress={() => setCreating(true)} />
-        <Button label="I already have one" kind="secondary" onPress={() => router.push('/restore' as never)} />
-        <Body muted style={{ marginTop: 16 }}>If you used CoActOS on another phone, choose “I already have one”. A new identity would not be a member of your organizations.</Body>
-      </Screen>
+      <Opening title="Welcome to CoActOS">
+        <Words>There is no identity on this phone yet.</Words>
+        <Choices>
+          <Button full label="Create a new identity" icon={<SparkIcon color={t.onAccent} size={18} />} onPress={() => setCreating(true)} />
+          <Button full label="I already have one" kind="secondary" onPress={() => router.push('/restore' as never)} />
+        </Choices>
+        <Words muted>If you used CoActOS on another phone, choose “I already have one”. A new identity would not be a member of your organizations.</Words>
+      </Opening>
     );
   }
 
   if (!identity) {
     return (
-      <Screen title="Set up your identity" onBack={busy ? undefined : () => { setCreating(false); setError(null); }}>
-        <Body muted>Pick a name and a passphrase. These create your identity on this device — not on any server.</Body>
+      <Opening title="Set up your identity" onBack={busy ? undefined : () => { setCreating(false); setError(null); }}>
+        <Words muted>Pick a name and a passphrase. These create your identity on this device, not on any server.</Words>
         <Field label="Your name" value={name} onChangeText={setName} autoCapitalize="words" maxLength={80} />
         <Field label="Passphrase" value={passphrase} onChangeText={setPassphrase} secureTextEntry autoCapitalize="none" autoCorrect={false} />
         <ErrorText error={error} />
-        <Button label="Create my identity" icon={<SparkIcon color={t.onAccent} size={18} />} onPress={create} busy={busy} disabled={!name.trim() || !passphrase} />
-      </Screen>
+        <Choices><Button full label="Create my identity" icon={<SparkIcon color={t.onAccent} size={18} />} onPress={create} busy={busy} disabled={!name.trim() || !passphrase} /></Choices>
+      </Opening>
     );
   }
 

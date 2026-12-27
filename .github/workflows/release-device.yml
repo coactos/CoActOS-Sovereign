@@ -51,17 +51,9 @@ jobs:
         run: node scripts/gradle.mjs bundleRelease
 
       # ── Signing + Play upload: fill in once the keystore / service account exist ──
-      # Recommended: Play App Signing with an upload keystore. Store the keystore
-      # base64-encoded as ANDROID_KEYSTORE_B64, then sign before upload.
-      #
-      # - name: Sign the upload AAB
-      #   env:
-      #     KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
-      #   run: |
-      #     echo "$KEYSTORE_B64" | base64 -d > /tmp/upload.keystore
-      #     jarsigner -keystore /tmp/upload.keystore -storepass "${{ secrets.ANDROID_KEYSTORE_PASS }}" \
-      #       -keypass "${{ secrets.ANDROID_KEY_PASS }}" \
-      #       device-shell/android/app/build/outputs/bundle/release/app-release.aab upload
+      # Signed builds are made locally for now: `npm run android:release` in device-shell. To sign
+      # here, provide COACTOS_ANDROID_KEYSTORE (a file) and COACTOS_ANDROID_KEYSTORE_PASSWORD from
+      # secrets and run that instead of the step above.
       #
       # - name: Upload to Play (internal track)
       #   uses: r0adkll/upload-google-play@v1

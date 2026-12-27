@@ -3,6 +3,7 @@
 // Mirrors TrustStackers/agent-app-mobile (www/nodejs/index.js): the WebView is the
 // UI and the Capacitor `bridge` module replaces HTTP. The app programs against
 // `@p2p-trust-stack/app-api` ONLY (its domains are TSP-over-libp2p — the trust fabric).
+import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import { createRequire } from 'node:module';
 
 // The bridge module is CommonJS, provided by the Capacitor Node.js plugin
@@ -30,12 +31,21 @@ const log = (...a) => { try { console.log('[coactos]', ...a); } catch { /* ignor
 let stack = null;
 let handle = null;
 let started = false;
+/** A salted hash of the passphrase the agent was opened with. */
+let openedWith = null;
+
+const passphraseHash = (passphrase, salt) => scryptSync(String(passphrase), salt, 32);
+
+/** The agent can outlive the page: a page that starts again is locked again, and needs the right passphrase. */
+function checkPassphrase(passphrase) {
+  if (!openedWith || !timingSafeEqual(openedWith.hash, passphraseHash(passphrase, openedWith.salt))) throw new Error('Wrong passphrase.');
+}
 
 const nodeHost = async () => (await import('@p2p-trust-stack/app-api')).createNodeHost({ home: process.env.P2PTS_HOME });
 
 /** Create (or unlock) the device agent and start it. Idempotent. */
 async function openStack(passphrase, name) {
-  if (stack) return stack;
+  if (stack) { checkPassphrase(passphrase); return stack; }
   const { createAgentStack } = await import('@p2p-trust-stack/app-api');
   const host = await nodeHost();
   // Adopt the agent handle so the shell can also read the VTA's rotation log
@@ -44,13 +54,15 @@ async function openStack(passphrase, name) {
     ? await host.unlockAgent({ name, passphrase })
     : await host.createAgent({ name, passphrase });
   stack = await createAgentStack({ host, adopt: handle });
+  const salt = randomBytes(16);
+  openedWith = { salt, hash: passphraseHash(passphrase, salt) };
   if (!started) { await stack.start(); started = true; }
   return stack;
 }
 
 async function closeStack() {
   const [s, h] = [stack, handle];
-  stack = null; handle = null; started = false;
+  stack = null; handle = null; started = false; openedWith = null;
   if (s) await s.stop();
   else if (h) await h.stop();
 }

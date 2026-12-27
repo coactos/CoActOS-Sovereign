@@ -16,6 +16,8 @@
     "android:init": "cap add android && node scripts/patch-icons.mjs",
     "sync": "node scripts/build-web.mjs --if-changed && npm run bundle:vta && npm run setup && npm run check-bridge && cap sync android && node scripts/patch-android-backup.mjs && node scripts/patch-icons.mjs && node ../scripts/sync-device-version.mjs",
     "android:build": "npm run sync && node scripts/gradle.mjs assembleDebug",
+    "android:key": "node scripts/android-signing.mjs key",
+    "android:release": "node scripts/android-signing.mjs release",
     "icons": "node scripts/patch-icons.mjs --assets",
     "ios:init": "npm run setup -- --ios && cap add ios && node scripts/patch-ios-scanner.mjs && node scripts/patch-icons.mjs",
     "ios:sync": "node scripts/build-web.mjs --if-changed && npm run bundle:vta && npm run setup -- --ios && cap sync ios && node scripts/patch-ios-scanner.mjs && node scripts/patch-icons.mjs && node ../scripts/sync-device-version.mjs",
