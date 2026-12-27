@@ -178,6 +178,11 @@ test('tenant lifecycle over HTTP', async () => {
   const claimed = (await app.inject({ method: 'POST', url: `/api/v1/tenants/${created.domain}/claimed`, headers: auth, payload: { vtnDid: 'did:peer:4:acme' } })).json() as { status: string; vtn_did: string | null };
   assert.equal(claimed.status, 'active');
   assert.equal(claimed.vtn_did, 'did:peer:4:acme');
+  // A real identity is thousands of characters long: short on the page, and whole behind "Show".
+  const long = `did:peer:4${'z'.repeat(3000)}:tail1234`;
+  await app.inject({ method: 'POST', url: `/api/v1/tenants/${created.domain}/claimed`, headers: auth, payload: { vtnDid: long } });
+  const panel = (await app.inject({ url: '/admin', headers: auth })).body;
+  assert.match(panel, /<summary>Identity: did:peer:4z{14}…tail1234 <b><\/b><\/summary><pre>did:peer:4z{3000}:tail1234<\/pre>/);
 
   assert.equal((await app.inject({ method: 'POST', url: `/api/v1/tenants/${created.domain}/suspend`, headers: auth })).json().status, 'suspended');
   assert.equal((await app.inject({ method: 'POST', url: `/api/v1/tenants/${created.domain}/resume`, headers: auth })).json().status, 'active');

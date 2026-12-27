@@ -14,7 +14,7 @@ body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,-appl
 main{max-width:30rem;margin:0 auto;padding:3rem 1.25rem}main.wide{max-width:60rem;padding-top:1.5rem}
 h1,h2,h3{font-family:ui-rounded,"SF Pro Rounded",system-ui,sans-serif;color:var(--deep);line-height:1.25}
 h1{font-size:1.75rem;margin:0 0 .75rem}h2{font-size:1.3rem;margin:2.5rem 0 .75rem}h3{font-size:1.05rem;margin:0;color:var(--fg)}
-p{margin:.25rem 0 .75rem}.muted{color:var(--muted)}.small{font-size:.9rem}a{color:var(--accent)}
+p{margin:.25rem 0 .75rem;overflow-wrap:anywhere}.muted{color:var(--muted)}.small{font-size:.9rem}a{color:var(--accent)}
 .card{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:1rem 1.25rem;margin:0 0 .75rem}
 .top,.row{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem .75rem}.top{justify-content:space-between}.grow{flex:1 1 16rem;min-width:0;overflow-wrap:anywhere}
 .badge{font-size:.8rem;font-weight:600;border-radius:99px;padding:.15rem .65rem;background:var(--tint);color:var(--accent)}
@@ -29,6 +29,7 @@ input{width:100%;min-height:44px;margin-top:.3rem;padding:.5rem .8rem;border:1px
 table{width:100%;border-collapse:collapse;font-size:.95rem;margin-top:.5rem}td,th{text-align:left;vertical-align:top;padding:.4rem .75rem .4rem 0;border-top:1px solid var(--border)}th{color:var(--muted);font-weight:500;border:0}
 .scroll{overflow-x:auto}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--tint);border-radius:12px;padding:.8rem 1rem;font-size:.9rem;user-select:all}
 summary{cursor:pointer;color:var(--accent);font-weight:600;min-height:32px}
+.did{margin:0 0 .75rem}.did summary{font-weight:400;color:var(--muted);list-style:none;overflow-wrap:anywhere}.did summary::-webkit-details-marker{display:none}.did b{color:var(--accent);font-weight:600;white-space:nowrap}.did b::after{content:"Show"}.did[open] b::after{content:"Hide"}.did pre{margin:.25rem 0 0;max-height:12rem;overflow:auto}
 dialog{border:0;border-radius:20px;padding:1.5rem;width:min(30rem,calc(100vw - 2rem));color:inherit;background:var(--card)}dialog::backdrop{background:#1f1b3a80}
 #qr svg{width:220px;height:220px}`;
 
@@ -100,6 +101,13 @@ const STATUS: Record<string, [string, string]> = {
   active: ['Active', 'ok'], pending_claim: ['Waiting to be claimed', 'warm'], provisioning: ['Being set up', 'warm'], suspended: ['Suspended', 'danger'],
 };
 
+/** An identity can be thousands of characters long, so it is shown short, and whole on request. */
+function identity(did: string | null): string {
+  if (!did) return '<p class="small muted">Identity: none yet</p>';
+  if (did.length <= 48) return `<p class="small muted">Identity: ${esc(did)}</p>`;
+  return `<details class="did small"><summary>Identity: ${esc(did.slice(0, 24))}…${esc(did.slice(-8))} <b></b></summary><pre>${esc(did)}</pre></details>`;
+}
+
 function agentRows(agents: ReportedAgent[]): string {
   if (!agents.length) return '';
   return `<div class="scroll"><table><thead><tr><th>Agent</th><th>This month</th><th>Runs</th><th>Now</th></tr></thead><tbody>${agents.map((a) => `<tr><td>${esc(a.name)}</td><td>${money(a.spentCents)} of ${money(a.monthCents)}</td><td>${a.runs}</td><td>${{ ready: 'Ready', working: 'Working', held: 'Stopped' }[a.state]}${a.note ? `<br><span class="muted small">${esc(a.note)}</span>` : ''}</td></tr>`).join('')}</tbody></table></div>`;
@@ -120,8 +128,8 @@ function agentPart(address: string, o: AgentOrg | undefined, view: AgentsView, h
     ...(o.wanted ? [] : [now?.managed ? 'It is not on the list here any more.' : 'Set at the agent server. Press Change to manage it here.']),
     ...(now?.note ? [now.note] : []),
   ];
-  return `<div class="row"><span class="grow">${l.slots ? `<strong>${has} of ${count(l.slots, 'AI agent')}</strong>, ${money(now?.spentCents ?? 0)} of ${money(l.slots * l.mostMonthCents)} this month` : `<strong>AI agents are switched off.</strong>${has ? ` The ${count(has, 'agent')} it has ${has === 1 ? 'does' : 'do'} not work.` : ''}`}
-<br><span class="muted small">Members may allow one agent at most ${money(l.mostRunCents)} a run and ${money(l.mostMonthCents)} a month.</span></span>${button}</div>
+  return `<div class="row"><span class="grow">${l.slots ? `<strong>${has} of ${count(l.slots, 'hosted agent')}</strong>, ${money(now?.spentCents ?? 0)} of ${money(l.slots * l.mostMonthCents)} this month` : `<strong>AI agents are switched off.</strong>${has ? ` The ${count(has, 'agent')} it has ${has === 1 ? 'does' : 'do'} not work.` : ''}`}
+<br><span class="muted small">Members may allow one agent at most ${money(l.mostRunCents)} a run and ${money(l.mostMonthCents)} a month. Agents that people run in their own AI tools are not counted.</span></span>${button}</div>
 ${notes.map((n) => `<p class="small muted">${esc(n)}</p>`).join('')}${agentRows(now?.agents ?? [])}`;
 }
 
@@ -142,7 +150,8 @@ export function renderDashboard({ tenants, signups, agents, passkeys }: Dashboar
 <p class="muted small"><a href="https://${esc(t.domain)}">${esc(t.domain)}</a> · version ${esc(t.version)}${members} · ${esc(t.owner_email)}</p>
 ${t.claimUrl ? `<p class="small">Only the person who should claim it may have this link: <a href="${esc(t.claimUrl)}">claim link</a></p>` : ''}
 ${t.status === 'suspended' ? '' : agentPart(`https://${t.domain}`, agentsAt(`https://${t.domain}`), agents, true)}
-<details><summary class="small">More</summary><p class="small muted">Port ${t.port}. Identity: ${t.vtn_did ? esc(t.vtn_did) : 'none yet'}</p>
+<details><summary class="small">More</summary><p class="small muted">Port ${t.port}</p>
+${identity(t.vtn_did)}
 ${t.usage ? `<p class="small muted">${Object.entries(t.usage).map(([k, v]) => `${esc(k)}: ${esc(String(v))}`).join(', ')}</p>` : ''}
 <button class="sm danger" type="button" data-do="DELETE" data-path="/api/v1/tenants/${encodeURIComponent(t.domain)}" data-type="${esc(t.domain)}">Delete this organization</button></details></div>`;
   }).join('');
