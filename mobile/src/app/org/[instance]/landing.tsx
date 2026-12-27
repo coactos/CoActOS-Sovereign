@@ -8,7 +8,7 @@ import { Image, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import type { OrgLandingButton } from '@coactos/client-core';
 import { useLoad } from '../../../use-load';
-import { IS_WEB } from '../../../session';
+import { pickLogo } from '../../../pick-picture';
 import { Actions, Body, Button, Card, Checkbox, ErrorText, Field, Screen, SectionTitle, Segmented } from '../../../ui';
 
 const BUTTONS: Array<[OrgLandingButton, string]> = [
@@ -30,6 +30,7 @@ export default function OrgLanding() {
   const [showMembers, setShowMembers] = useState(true);
   const [logoLink, setLogoLink] = useState('');
   const [seeded, setSeeded] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
 
   useEffect(() => {
     if (!data || seeded) return;
@@ -50,37 +51,17 @@ export default function OrgLanding() {
     ? (data.logoUrl.startsWith('http') ? data.logoUrl : `${session?.instance ?? ''}${data.logoUrl}`)
     : null;
 
-  const uploadLogo = () => {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const doc = (globalThis as any).document;
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const FileReaderCtor = (globalThis as any).FileReader;
-    if (!doc || !FileReaderCtor) return;
-    const input = doc.createElement('input');
-    input.type = 'file';
-    input.accept = 'image/*';
-    input.onchange = () => {
-      const file = input.files?.[0];
-      if (!file) return;
-      const reader = new FileReaderCtor();
-      reader.onload = () => {
-        const result = String(reader.result);
-        const i = result.indexOf(',');
-        if (i < 0) return;
-        const mime = result.slice(5, i).split(';')[0] || 'image/png';
-        const dataB64 = result.slice(i + 1);
-        void act((s, tok) => s.api.setOrgLogo(tok, { data: dataB64, mime }));
-      };
-      reader.readAsDataURL(file);
-    };
-    input.click();
+  const uploadLogo = async () => {
+    setFailed(null);
+    try { const picture = await pickLogo(); if (picture) await act((s, tok) => s.api.setOrgLogo(tok, { data: picture, mime: 'image/png' })); }
+    catch (e) { setFailed((e as Error).message); }
   };
 
   return (
     <Screen title="Landing page" onBack={() => router.back()}>
       <Body muted>
         What people see at <Text style={{ fontWeight: '600' }}>{data?.domain ?? ''}</Text> before they open the app.
-        Everything is optional — hide what you don’t want to show.
+        Everything is optional: hide what you don’t want to show.
       </Body>
       <ErrorText error={error} />
       <SectionTitle>Organization</SectionTitle>
@@ -110,20 +91,18 @@ export default function OrgLanding() {
           onChange={setShowMembers}
         />
       </Card>
-      <SectionTitle>Logo</SectionTitle>
+      <SectionTitle>Logo or picture</SectionTitle>
       <Card>
         {logoUri ? (
-          <Image source={{ uri: logoUri }} style={{ width: 128, height: 128, resizeMode: 'contain', alignSelf: 'flex-start', marginBottom: 8 }} />
-        ) : <Body muted>No logo yet.</Body>}
-        {IS_WEB ? <Button label="Upload a logo" kind="secondary" onPress={uploadLogo} /> : null}
-        <Field label="Or use an image link" value={logoLink} onChangeText={setLogoLink} autoCapitalize="none" autoCorrect={false} keyboardType="url" placeholder="https://…" />
-        <Actions>
-          <Button label="Use this link" kind="secondary" onPress={() => void act((s, tok) => s.api.setOrgLogoUrl(tok, { url: logoLink }))} disabled={!logoLink.trim()} />
-          {data?.logoUrl ? <Button label="Remove logo" kind="link" onPress={() => void act((s, tok) => s.api.removeOrgLogo(tok))} /> : null}
+          <View style={{ alignSelf: 'flex-start', backgroundColor: '#ffffff', borderRadius: 14, padding: 8, marginBottom: 4 }}><Image source={{ uri: logoUri }} style={{ width: 128, height: 128, resizeMode: 'contain' }} /></View>
+        ) : <Body muted>None yet. The page shows a landscape until you add one.</Body>}
+        <ErrorText error={failed} />
+        <Actions even>
+          <Button label={logoUri ? 'Change it' : 'Upload a picture'} kind="secondary" onPress={() => void uploadLogo()} />
+          {data?.logoUrl ? <Button label="Remove it" kind="secondary" onPress={() => void act((s, tok) => s.api.removeOrgLogo(tok))} /> : null}
         </Actions>
-        <Body muted style={{ fontSize: 14, marginTop: 8 }}>
-          Uploaded images are resized to at most 512×512 on the server. On a phone, use the image-link option.
-        </Body>
+        <Field label="Or use a link to a picture" value={logoLink} onChangeText={setLogoLink} autoCapitalize="none" autoCorrect={false} keyboardType="url" placeholder="https://…" />
+        {logoLink.trim() ? <Button label="Use this link" onPress={() => void act((s, tok) => s.api.setOrgLogoUrl(tok, { url: logoLink.trim() })).then((ok) => { if (ok) setLogoLink(''); })} /> : null}
       </Card>
       <SectionTitle>Joining</SectionTitle>
       <Card>

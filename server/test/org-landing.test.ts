@@ -45,6 +45,10 @@ test('by default the landing shows the name, hides nothing, and links to log in'
   assert.doesNotMatch(html, /Browse public Spaces/, 'no public directory link');
   assert.match(html, /Organization identity/, 'the org DID footer is present');
   assert.doesNotMatch(html, /class="desc"/, 'no description yet');
+  assert.match(html, /<svg class="scene"/, 'a landscape stands in for a logo');
+  assert.ok(html.indexOf('href="/link"') < html.indexOf('<main>'), 'Log in is in the bar at the top');
+  assert.doesNotMatch(html, /class="panel"/, 'nothing about joining when the organization says nothing');
+  assert.match(html, /<link rel="icon"/);
 });
 
 test('an org admin reads and writes the landing config, and the page reflects it', async () => {
@@ -67,6 +71,8 @@ test('an org admin reads and writes the landing config, and the page reflects it
   assert.match(html, /Write to membership@acme.example to ask to join/);
   assert.match(html, /Apply to join/);
   assert.match(html, /href="\/apply"/);
+  const panel = html.slice(html.indexOf('class="panel"'), html.indexOf('</section>', html.indexOf('class="panel"')));
+  assert.ok(panel.includes('membership@acme.example') && panel.includes('href="/apply"'), 'the words and the button are together');
 });
 
 test('name and description can each be hidden', async () => {
@@ -103,6 +109,7 @@ test('the member count line and the logo (upload, link, remove)', async () => {
   assert.equal(cfg.logoUrl, '/org-logo');
   html = await page('/');
   assert.match(html, /<img class="logo-img"/);
+  assert.doesNotMatch(html, /class="scene"/);
   const logoRes = await fetch(`${inst.url}/org-logo`);
   assert.equal(logoRes.status, 200);
   assert.ok((logoRes.headers.get('content-type') ?? '').startsWith('image/'));

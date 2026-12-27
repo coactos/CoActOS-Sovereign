@@ -24,7 +24,7 @@ export function Avatar({ did, name, icon, size = 36, still }: {
   useEffect(() => setBroken(false), [uri]);
   const face = (
     <View style={{ width: size, height: size, borderRadius: size / 2, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', backgroundColor: iconColor(shown, did) }}>
-      <Text style={{ color: t.onAccent, fontWeight: '700', fontSize: Math.round(size * 0.4), fontFamily: HEADING }}>{initialsOf(called)}</Text>
+      <Text style={{ color: '#ffffff', fontWeight: '700', fontSize: Math.round(size * 0.4), fontFamily: HEADING }}>{initialsOf(called)}</Text>
       {uri && !broken ? <Image source={{ uri }} onError={() => setBroken(true)} accessibilityIgnoresInvertColors style={{ position: 'absolute', width: size, height: size }} /> : null}
     </View>
   );

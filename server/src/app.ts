@@ -811,10 +811,15 @@ document.addEventListener('click', function (e) {
   app.post<Id & Body>(`${API}/chat/conversations/:id/read`, auth, async (req) => chat.markRead(req.member!, req.params.id, req.body ?? {}));
   // Live updates (chat messages and notifications) by long polling.
   type LiveQ = { Querystring: { since?: string; nsince?: string; wait?: string } };
-  const liveEvents = async (req: { member?: AuthedMember; query: LiveQ['Querystring'] }) => live.events(req.member!, {
-    since: Number(req.query.since ?? 0) || 0,
-    ...(req.query.nsince !== undefined ? { notificationsSince: Number(req.query.nsince) || 0 } : {}),
-  }, Number(req.query.wait ?? 25) || 0);
+  const liveEvents = async (req: { member?: AuthedMember; query: LiveQ['Querystring'] }, reply: { raw: NodeJS.EventEmitter }) => {
+    // A phone that hangs up (its app went to the background) is away at once, so it gets pushes again.
+    const gone = new AbortController();
+    reply.raw.once('close', () => gone.abort());
+    return live.events(req.member!, {
+      since: Number(req.query.since ?? 0) || 0,
+      ...(req.query.nsince !== undefined ? { notificationsSince: Number(req.query.nsince) || 0 } : {}),
+    }, Number(req.query.wait ?? 25) || 0, gone.signal);
+  };
   app.get<LiveQ>(`${API}/events`, auth, liveEvents);
   app.get<LiveQ>(`${API}/chat/events`, auth, liveEvents);
 

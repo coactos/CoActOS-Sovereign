@@ -7,6 +7,7 @@ import { Pressable, type ScrollView, Text, TextInput, View } from 'react-native'
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import type { ChatEngine, ChatMessage, ConversationDetail } from '@coactos/client-core';
 import { useOrg } from '../../../../org-context';
+import { whenInFront, whileInFront } from '../../../../notification-center';
 import { orgParam } from '../../../../session';
 import { Avatar } from '../../../../avatar';
 import { DecisionInChat } from '../../../../decision-in-chat';
@@ -61,9 +62,11 @@ export default function Conversation() {
         setDetail(await session.api.chatConversation(await session.token(), id));
         await fetchNew(e);
         while (!stopped) {
-          const r = await session.api.chatEvents(await session.token(), lastSeq.current, 25).catch(() => null);
+          await whenInFront();
           if (stopped) break;
-          if (!r) { await new Promise((ok) => setTimeout(ok, 3000)); continue; }
+          const r = await session.api.chatEvents(await session.token(), lastSeq.current, 25, whileInFront()).catch(() => null);
+          if (stopped) break;
+          if (!r) { if (!whileInFront().aborted) await new Promise((ok) => setTimeout(ok, 3000)); continue; }
           if (r.events.some((x) => x.type === 'epoch' && x.conversationId === id)) setDetail(await session.api.chatConversation(await session.token(), id));
           if (r.latestSeq > lastSeq.current) await fetchNew(e);
         }
@@ -112,7 +115,7 @@ export default function Conversation() {
           <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 8 }}>
             <IconButton label={menu ? 'Close' : 'Propose a decision or start a vote'} icon={menu ? <CloseIcon color={t.accent} size={20} /> : <PlusIcon color={t.accent} size={22} />} onPress={() => setMenu(!menu)} />
             <TextInput value={text} onChangeText={setText} placeholder="Message" accessibilityLabel="Message" placeholderTextColor={t.muted} multiline numberOfLines={1}
-              style={{ flex: 1, borderWidth: 1, borderColor: '#b9b5d3', borderRadius: CONTROL / 2, paddingHorizontal: 16, paddingVertical: 10, color: t.fg, backgroundColor: t.card, fontSize: 16, lineHeight: 22, minHeight: CONTROL, maxHeight: 130 }} />
+              style={{ flex: 1, borderWidth: 1, borderColor: t.line, borderRadius: CONTROL / 2, paddingHorizontal: 16, paddingVertical: 10, color: t.fg, backgroundColor: t.card, fontSize: 16, lineHeight: 22, minHeight: CONTROL, maxHeight: 130 }} />
             <Pressable onPress={send} disabled={!canSend} accessibilityRole="button" accessibilityLabel="Send" aria-disabled={!canSend} aria-busy={busy}
               style={({ pressed }) => ({ width: CONTROL, height: CONTROL, borderRadius: CONTROL / 2, alignItems: 'center', justifyContent: 'center', backgroundColor: t.accent, opacity: canSend ? (pressed ? 0.75 : 1) : 0.4 })}>
               <SendIcon color={t.onAccent} size={20} />

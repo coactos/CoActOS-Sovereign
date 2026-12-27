@@ -8,7 +8,7 @@
  * ask. It is an index page: it grants nothing.
  */
 import type { SpaceListingView } from './space-directory-service.js';
-import { PUBLIC_STYLE } from '../public-style.js';
+import { PUBLIC_ICON, PUBLIC_STYLE } from '../public-style.js';
 
 export const esc = (s: unknown): string => String(s ?? '')
   .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -28,7 +28,7 @@ export function renderNotListedPage(domain: string): string {
 <html lang="en">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>No Space listed here</title>
-<style>${PUBLIC_STYLE}
+${PUBLIC_ICON}<style>${PUBLIC_STYLE}
  footer { margin-top: 2.5rem; }body { font: 16px/1.55 system-ui, sans-serif; margin: 0; padding: 3rem 1.25rem; } main { max-width: 40rem; margin: 0 auto; }
 </style>
 </head>
@@ -55,7 +55,7 @@ export function renderLandingPage(view: SpaceListingView): string {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${title}</title>
 <meta name="description" content="${esc(view.purpose).slice(0, 200)}">
-<style>${PUBLIC_STYLE}
+${PUBLIC_ICON}<style>${PUBLIC_STYLE}
  footer { margin-top: 2.5rem; }
  .kind { font-size: .95rem; color: #5a5675; }
  .purpose { margin: 1rem 0 1.5rem; white-space: pre-wrap; }

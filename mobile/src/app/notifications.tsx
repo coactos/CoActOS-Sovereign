@@ -1,12 +1,15 @@
 /** Notifications from every organization, newest first. Each one opens what it is about. */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
+import type { InstanceClient } from '@coactos/client-core';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { feedsToExtend, mergeFeeds, notificationPath, type FeedItem, type OrgFeed } from '../notification-feed';
 import { setUnread, useNotifications, watchNotifications } from '../notification-center';
 import { openOrg, orgParam } from '../session';
-import { BellIcon } from '../icons';
-import { ago, Body, Button, Card, EmptyState, ErrorText, Screen, Segmented, useTheme } from '../ui';
+import { BellIcon, ChatIcon } from '../icons';
+import { ago, Body, Button, Card, EmptyState, ErrorText, Row, Screen, Segmented, useTheme } from '../ui';
+
+type Conversation = Awaited<ReturnType<InstanceClient['conversations']>>['conversations'][number];
 
 export default function Notifications() {
   const t = useTheme();
@@ -14,13 +17,14 @@ export default function Notifications() {
   const orgs = useNotifications();
   const [show, setShow] = useState<'all' | 'unread'>('all');
   const [feeds, setFeeds] = useState<OrgFeed[] | null>(null);
+  const [chats, setChats] = useState<Array<Conversation & { org: string; orgName: string }>>([]);
   const [failed, setFailed] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   // Only the latest load may fill the page (switching between all and unread overlaps them).
   const turn = useRef(0);
   // Reload when something arrives in any organization, or was read elsewhere.
-  const news = orgs.map((o) => `${o.org} ${o.latest} ${o.unread}`).join('|');
+  const news = orgs.map((o) => `${o.org} ${o.latest} ${o.unread} ${o.messages}`).join('|');
   const list = useRef(orgs);
   list.current = orgs;
 
@@ -35,7 +39,14 @@ export default function Notifications() {
         return { org, orgName, items: r.notifications, more: r.more ?? false };
       } catch { lost.push(orgName); return null; }
     }));
+    const waiting = await Promise.all(list.current.filter((o) => o.messages).map(async ({ org, orgName }) => {
+      try {
+        const s = await openOrg(org);
+        return (await s.api.conversations(await s.token())).conversations.filter((c) => c.unread > 0).map((c) => ({ ...c, org, orgName }));
+      } catch { return []; }
+    }));
     if (mine !== turn.current) return;
+    setChats(waiting.flat());
     setFeeds(got.filter((f) => f !== null));
     setFailed(lost);
   }, [show]);
@@ -87,9 +98,14 @@ export default function Notifications() {
       <ErrorText error={error} />
       {failed.length ? <Body muted>Could not reach {failed.join(' or ')}, so its notifications are missing here.</Body> : null}
       {unread ? <Button label="Mark all as read" kind="link" busy={busy} onPress={() => void readAll()} /> : null}
-      {feeds && !items.length && !failed.length ? (
+      {chats.map((c) => (
+        <Row key={`${c.org} ${c.id}`} icon={<ChatIcon color={t.accent} size={20} />} title={c.title || 'Conversation'} strong
+          subtitle={`${c.unread === 1 ? 'New message' : `${c.unread} new messages`}${orgs.length > 1 ? ` · ${c.orgName}` : ''}`}
+          onPress={() => router.push(`/org/${orgParam(c.org)}/chat/${c.id}` as never)} />
+      ))}
+      {feeds && !chats.length && !items.length && !failed.length ? (
         <EmptyState icon={<BellIcon color={t.muted} size={32} />} title={show === 'unread' ? 'You’re all caught up' : 'Nothing yet'}
-          hint={show === 'unread' ? undefined : 'You’ll hear here about decisions, votes, tasks, roles, agreements and more.'} />
+          hint={show === 'unread' ? undefined : 'You’ll hear here about messages, decisions, votes, tasks, roles, agreements and more.'} />
       ) : null}
       {items.length ? (
         <Card flush>

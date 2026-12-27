@@ -51,7 +51,7 @@ export function pushAvailable(): boolean {
  * Ask for notification permission and register for push, resolving with the
  * token once the OS delivers it (the plugin's `registration` event), or null when
  * this is not a device, permission was refused, or no token arrives in time.
- * `timeoutMs` is only so a refused request cannot hang forever.
+ * `timeoutMs` counts from the person's answer, so that thinking about it takes nothing away.
  */
 export function requestPushRegistration(
   port: PushPort | null = pushPort(),
@@ -61,21 +61,24 @@ export function requestPushRegistration(
   if (!port) return Promise.resolve(null);
   return new Promise((resolve) => {
     let settled = false;
-    let timer: ReturnType<typeof setTimeout>;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const finish = (r: PushRegistration | null) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
       resolve(r);
     };
-    timer = setTimeout(() => finish(null), timeoutMs);
     try {
       void port.addListener('registration', (arg: unknown) => {
         const t = typeof (arg as { value?: unknown })?.value === 'string' ? (arg as { value: string }).value : null;
         if (t) finish({ token: t, platform });
       }).catch(() => {});
       void port.addListener('registrationError', () => finish(null)).catch(() => {});
-      void Promise.resolve().then(() => port.requestPermissions()).then(() => port.register()).catch(() => finish(null));
+      void Promise.resolve().then(() => port.requestPermissions()).then((answer) => {
+        if ((answer as { receive?: string } | null)?.receive === 'denied') { finish(null); return undefined; }
+        if (!settled) timer = setTimeout(() => finish(null), timeoutMs);
+        return port.register();
+      }).catch(() => finish(null));
     } catch {
       finish(null);
     }
@@ -84,9 +87,9 @@ export function requestPushRegistration(
 
 let cached: Promise<PushRegistration | null> | null = null;
 
-/** The device's push registration, asked of the OS once per launch. */
+/** The device's push registration, asked of the OS once per launch, and again if it gave none. */
 export function devicePushRegistration(): Promise<PushRegistration | null> {
-  if (!cached) cached = requestPushRegistration().catch(() => null);
+  if (!cached) cached = requestPushRegistration().catch(() => null).then((r) => { if (!r) cached = null; return r; });
   return cached;
 }
 
@@ -100,4 +103,13 @@ export function onPushActionPerformed(
     const n = (arg as { notification?: { data?: unknown } })?.notification;
     cb((n?.data ?? {}) as Record<string, unknown>);
   }).catch(() => {});
+}
+
+/** The page a tapped notification leads to. iOS puts what the server sent one level deeper than Android. */
+export function pushDestination(raw: Record<string, unknown>, orgs: ReadonlyArray<{ url: string; domain?: string }>): string {
+  const d = (raw.data && typeof raw.data === 'object' ? raw.data : raw) as Record<string, unknown>;
+  const host = (url: string) => { try { return new URL(url).host; } catch { return ''; } };
+  const org = orgs.find((o) => typeof d.instance === 'string' && (o.domain === d.instance || host(o.url) === d.instance));
+  if (org && typeof d.conversationId === 'string' && /^[\w-]+$/.test(d.conversationId)) return `/org/${encodeURIComponent(org.url)}/chat/${d.conversationId}`;
+  return '/notifications';
 }

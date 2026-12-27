@@ -1,14 +1,16 @@
 /** The parts every screen is made of. Colours and sizes come from theme.ts. */
-import { Children, cloneElement, Fragment, isValidElement, type ReactElement, type ReactNode, type Ref } from 'react';
+import { Children, cloneElement, Fragment, isValidElement, useState, type ReactElement, type ReactNode, type Ref } from 'react';
 import {
   ActivityIndicator, Pressable, ScrollView, Text, TextInput, View,
   type TextInputProps,
 } from 'react-native';
 import { Avatar } from './avatar';
+import * as Clipboard from 'expo-clipboard';
 import { Bell } from './bell';
-import { ChevronLeftIcon, ChevronRightIcon } from './icons';
+import { ChevronLeftIcon, ChevronRightIcon, LinkIcon } from './icons';
 import { LobbyButton } from './lobby-button';
-import { CONTROL, HEADING, PAGE_WIDTH, TOP_INSET, useTheme, WIDE_PAGE } from './theme';
+import { OrgStrip } from './org-strip';
+import { CONTROL, HEADING, MONO, PAGE_WIDTH, TOP_INSET, useTheme, WIDE_PAGE } from './theme';
 
 export { useTheme, type Theme } from './theme';
 
@@ -17,7 +19,7 @@ export { useTheme, type Theme } from './theme';
 const page = (wide?: boolean) => ({ width: '100%', maxWidth: wide ? WIDE_PAGE : PAGE_WIDTH, alignSelf: 'center', paddingHorizontal: 20 } as const);
 
 /** The bar at the top of every page: the way back (or what the page puts there) on the left, notifications on the right. */
-export function TopBar({ children, wide }: { children?: ReactNode; wide?: boolean }) {
+export function TopBar({ children, wide, below }: { children?: ReactNode; wide?: boolean; below?: ReactNode }) {
   const t = useTheme();
   return (
     <View style={{ backgroundColor: t.card, borderBottomWidth: 1, borderBottomColor: t.border, paddingTop: TOP_INSET, zIndex: 10 }}>
@@ -25,6 +27,7 @@ export function TopBar({ children, wide }: { children?: ReactNode; wide?: boolea
         <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center' }}>{children}</View>
         <Bell />
       </View>
+      {below}
     </View>
   );
 }
@@ -36,16 +39,17 @@ export function PageTitle({ children }: { children: ReactNode }) {
 
 /**
  * A page. `wide` is for boards; `footer` stays at the bottom (a message box);
- * `scroller` lets the page scroll itself.
+ * `scroller` lets the page scroll itself. Inside an organization its name is at the top;
+ * `orgName` says it for a page that belongs to one from outside.
  */
-export function Screen({ title, onBack, children, wide, footer, scroller, onContentSizeChange }: {
-  title?: string; onBack?: () => void; children: ReactNode; wide?: boolean; footer?: ReactNode;
+export function Screen({ title, orgName, onBack, children, wide, footer, scroller, onContentSizeChange }: {
+  title?: string; orgName?: string | null; onBack?: () => void; children: ReactNode; wide?: boolean; footer?: ReactNode;
   scroller?: Ref<ScrollView>; onContentSizeChange?: () => void;
 }) {
   const t = useTheme();
   return (
     <View style={{ flex: 1, backgroundColor: t.bg }}>
-      <TopBar wide={wide}>
+      <TopBar wide={wide} below={<OrgStrip name={orgName} style={page(wide)} />}>
         {onBack ? (<>
           <Pressable onPress={onBack} accessibilityRole="button" hitSlop={8} style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', height: CONTROL, paddingHorizontal: 6, opacity: pressed ? 0.6 : 1 })}>
             <ChevronLeftIcon color={t.accent} size={22} />
@@ -66,6 +70,22 @@ export function Screen({ title, onBack, children, wide, footer, scroller, onCont
 export function SectionTitle({ children }: { children: ReactNode }) {
   const t = useTheme();
   return <Text accessibilityRole="header" style={{ color: t.deep, fontFamily: HEADING, fontSize: 19, lineHeight: 25, fontWeight: '700', marginTop: 26, marginBottom: 10 }}>{children}</Text>;
+}
+
+/** A section that opens and closes; `preview` stands in for it while it is closed. */
+export function Fold({ title, preview, children }: { title: string; preview?: ReactNode; children: ReactNode }) {
+  const t = useTheme();
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Pressable onPress={() => setOpen(!open)} accessibilityRole="button" aria-expanded={open}
+        style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: CONTROL, marginTop: 18, marginBottom: 2, opacity: pressed ? 0.6 : 1 })}>
+        <Text style={{ flexShrink: 1, color: t.deep, fontFamily: HEADING, fontSize: 19, lineHeight: 25, fontWeight: '700' }}>{title}</Text>
+        <View style={{ transform: [{ rotate: open ? '-90deg' : '90deg' }] }}><ChevronRightIcon color={t.accent} size={22} /></View>
+      </Pressable>
+      {open ? withActions(children) : preview}
+    </>
+  );
 }
 
 /** The title of a card. */
@@ -116,7 +136,14 @@ export function EmptyState({ icon, title, hint }: { icon?: ReactNode; title: str
 // ── buttons ─────────────────────────────────────────────────────────────────
 
 /** Buttons that belong together: side by side, wrapping onto the next line when there is no room. */
-export function Actions({ children }: { children: ReactNode }) {
+export function Actions({ children, even }: { children: ReactNode; /** All as wide as each other, filling the line. */ even?: boolean }) {
+  if (even) {
+    return (
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10, marginBottom: 10 }}>
+        {Children.toArray(children).map((c, i) => <View key={i} style={{ flexGrow: 1, flexBasis: 140 }}>{isValidElement(c) && c.type === Button ? cloneElement(c as ReactElement<{ full?: boolean }>, { full: true }) : c}</View>)}
+      </View>
+    );
+  }
   return <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginTop: 10, marginBottom: 10 }}>{children}</View>;
 }
 
@@ -125,7 +152,7 @@ function flat(children: ReactNode, prefix = ''): ReactNode[] {
   return Children.toArray(children).flatMap((c): ReactNode[] => {
     if (!isValidElement(c)) return [c];
     const key = `${prefix}${c.key ?? ''}`;
-    return c.type === Fragment || c.type === Actions ? flat((c as ReactElement<{ children?: ReactNode }>).props.children, key) : [cloneElement(c, { key })];
+    return c.type === Fragment || (c.type === Actions && !(c.props as { even?: boolean }).even) ? flat((c as ReactElement<{ children?: ReactNode }>).props.children, key) : [cloneElement(c, { key })];
   });
 }
 
@@ -204,7 +231,7 @@ export function Field({ label, hint, ...props }: TextInputProps & { label: strin
         placeholderTextColor={t.muted}
         {...props}
         accessibilityLabel={label || props.placeholder}
-        style={[{ borderWidth: 1, borderRadius: 14, paddingHorizontal: 14, paddingVertical: 11, minHeight: CONTROL + 4, fontSize: 16, color: t.fg, borderColor: '#b9b5d3', backgroundColor: t.card }, props.multiline && { minHeight: 96, textAlignVertical: 'top' }]}
+        style={[{ borderWidth: 1, borderRadius: 14, paddingHorizontal: 14, paddingVertical: 11, minHeight: CONTROL + 4, fontSize: 16, color: t.fg, borderColor: t.line, backgroundColor: t.card }, props.multiline && { minHeight: 96, textAlignVertical: 'top' }]}
       />
       {hint ? <Text style={{ color: t.muted, fontSize: 14, marginTop: 5 }}>{hint}</Text> : null}
     </View>
@@ -237,7 +264,7 @@ export function Segmented<T extends string>({ label, hideLabel, value, options, 
 function Tick({ checked }: { checked: boolean }) {
   const t = useTheme();
   return (
-    <View style={{ width: 24, height: 24, borderRadius: 7, borderWidth: 1.5, borderColor: checked ? t.accent : '#b9b5d3', backgroundColor: checked ? t.accent : t.card, alignItems: 'center', justifyContent: 'center' }}>
+    <View style={{ width: 24, height: 24, borderRadius: 7, borderWidth: 1.5, borderColor: checked ? t.accent : t.line, backgroundColor: checked ? t.accent : t.card, alignItems: 'center', justifyContent: 'center' }}>
       {checked ? <Text style={{ color: t.onAccent, fontSize: 15, lineHeight: 18, fontWeight: '700' }}>✓</Text> : null}
     </View>
   );
@@ -338,15 +365,16 @@ function IconDisc({ children }: { children: ReactNode }) {
 }
 
 /** The functions of a Space or organization, as an even grid. */
-export function Tiles({ items }: { items: Array<{ key: string; label: string; icon: (p: { color: string; size?: number }) => ReactNode; onPress: () => void }> }) {
+export function Tiles({ items }: { items: Array<{ key: string; label: string; icon: (p: { color: string; size?: number }) => ReactNode; onPress: () => void; /** How many new things wait there. */ news?: number }> }) {
   const t = useTheme();
   return (
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
-      {items.map(({ key, label, icon: Icon, onPress }) => (
-        <Pressable key={key} accessibilityRole="button" accessibilityLabel={label} onPress={onPress}
+      {items.map(({ key, label, icon: Icon, onPress, news }) => (
+        <Pressable key={key} accessibilityRole="button" accessibilityLabel={news ? `${label}, ${news} new` : label} onPress={onPress}
           style={({ pressed }) => ({ width: '31%', minWidth: 98, maxWidth: 132, minHeight: 104, alignItems: 'center', justifyContent: 'center', gap: 8, paddingVertical: 12, paddingHorizontal: 6, borderWidth: 1, borderColor: t.border, borderRadius: 18, backgroundColor: pressed ? t.tint : t.card })}>
           <IconDisc><Icon color={t.accent} size={22} /></IconDisc>
           <Text style={{ color: t.fg, fontSize: 14, lineHeight: 18, fontWeight: '600', textAlign: 'center' }}>{label}</Text>
+          {news ? <View style={{ position: 'absolute', top: 8, right: 8 }}><Badge label={news > 99 ? '99+' : String(news)} tone="accent" /></View> : null}
         </Pressable>
       ))}
     </View>
@@ -377,6 +405,22 @@ export function Markdown({ text }: { text: string }) {
         if (n) return <Text key={key} style={[line16, { paddingLeft: 12 }]}>{n[1]}.  {inline(n[2], key)}</Text>;
         return <Text key={key} style={line16}>{inline(line, key)}</Text>;
       })}
+    </View>
+  );
+}
+
+/** A long identifier: short until asked for, and easy to copy. */
+export function Identifier({ value }: { value: string }) {
+  const t = useTheme();
+  const [open, setOpen] = useState(false);
+  const [copied, setCopied] = useState(false);
+  return (
+    <View>
+      <Text selectable style={{ color: t.fg, fontFamily: MONO, fontSize: 14, lineHeight: 20, marginTop: 8, wordBreak: 'break-all' } as object}>{open ? value : shortDid(value)}</Text>
+      <Actions even>
+        <Button label={copied ? 'Copied' : 'Copy'} icon={<LinkIcon color={t.deep} size={16} />} kind="link" onPress={() => { void Clipboard.setStringAsync(value); setCopied(true); }} />
+        <Button label={open ? 'Show less' : 'Show all of it'} kind="link" onPress={() => setOpen(!open)} />
+      </Actions>
     </View>
   );
 }

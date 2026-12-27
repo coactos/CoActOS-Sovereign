@@ -306,10 +306,13 @@ export class ChatService {
     const deviceId = await this.#deviceOf(m);
     const seq = Number(body.seq);
     if (!Number.isInteger(seq) || seq < 0) throw new IdentityError('seq is invalid');
+    const before = Number((await this.#db.query('SELECT read_seq FROM app.chat_cursors WHERE device_id = $1 AND conversation_id = $2', [deviceId, id])).rows[0]?.read_seq ?? 0);
     await this.#db.query(
       `INSERT INTO app.chat_cursors (device_id, conversation_id, read_seq) VALUES ($1, $2, $3)
        ON CONFLICT (device_id, conversation_id) DO UPDATE SET read_seq = GREATEST(app.chat_cursors.read_seq, EXCLUDED.read_seq)`, [deviceId, id, seq],
     );
+    // So the count of unread messages goes down wherever this device shows it.
+    if (seq > before) this.#notify([m.identityUuid], { type: 'read', conversationId: id });
     return { read: seq };
   }
 
@@ -319,6 +322,17 @@ export class ChatService {
       `SELECT max(msg.seq) AS s FROM app.chat_messages msg JOIN app.conversation_members cm
          ON cm.conversation_id = msg.conversation_id AND cm.identity_uuid = $1 AND cm.left_epoch IS NULL AND msg.epoch >= cm.joined_epoch`, [identityUuid],
     )).rows[0].s ?? 0);
+  }
+
+  /** Messages from others that this device has not shown yet, in every conversation. */
+  async unread(m: AuthedMember): Promise<number> {
+    return (await this.#db.query(
+      `SELECT count(*)::int AS n FROM app.chat_messages msg JOIN app.conversation_members cm
+         ON cm.conversation_id = msg.conversation_id AND cm.identity_uuid = $1 AND cm.left_epoch IS NULL AND msg.epoch >= cm.joined_epoch
+        WHERE msg.identity_uuid <> $1
+          AND msg.seq > coalesce((SELECT read_seq FROM app.chat_cursors cu WHERE cu.device_id = $2 AND cu.conversation_id = msg.conversation_id), 0)`,
+      [m.identityUuid, m.deviceId ?? phoneId(m.identityUuid)],
+    )).rows[0].n;
   }
 
   // ── helpers ─────────────────────────────────────────────────────────────

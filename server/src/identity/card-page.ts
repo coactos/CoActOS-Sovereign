@@ -1,5 +1,6 @@
 /** The page behind a membership card's code: what this organization's server says about the person showing it. */
 import { iconColor, initialsOf } from '@coactos/client-core/profiles';
+import { PUBLIC_ICON } from '../public-style.js';
 import type { MembershipCard } from './member-icon-service.js';
 
 const esc = (s: unknown): string => String(s ?? '')
@@ -14,6 +15,7 @@ const page = (title: string, body: string) => `<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <title>${esc(title)}</title>
+${PUBLIC_ICON}
 <style>
  body { font: 17px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; margin: 0; padding: 3rem 1.25rem; background: #e9f8e1; color: #1f1b3a; }
  main { max-width: 24rem; margin: 0 auto; }

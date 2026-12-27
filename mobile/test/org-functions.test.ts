@@ -11,7 +11,7 @@ const keys = (v: Parameters<typeof orgFunctions>[0]) => orgFunctions(v).flatMap(
 
 test('every member finds the directory, organization roles and their own skills', () => {
   const member = keys(viewer(false));
-  for (const k of ['members', 'roles', 'profile', 'skills', 'rules', 'purpose', 'membership'] as const) assert.ok(member.includes(k), k);
+  for (const k of ['info', 'members', 'roles', 'profile', 'skills', 'rules', 'purpose', 'membership'] as const) assert.ok(member.includes(k), k);
 });
 
 test('admin functions are left out for members, and follow the rules where a rule decides', () => {

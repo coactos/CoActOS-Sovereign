@@ -57,7 +57,7 @@ export function MemberCard({ member: m, orgName, you, onPress }: { member: CardM
   // The green edge of the card on the landing page.
   return (
     <View style={{ marginRight: 8, marginBottom: 24 }}>
-      <View style={{ position: 'absolute', top: 8, left: 8, right: -8, bottom: -8, borderRadius: 20, backgroundColor: '#b9e8a2' }} />
+      <View style={{ position: 'absolute', top: 8, left: 8, right: -8, bottom: -8, borderRadius: 20, backgroundColor: t.edge }} />
       <View style={{ backgroundColor: t.card, borderRadius: 20, borderWidth: 1, borderColor: t.border, padding: 20 }}>{body}</View>
     </View>
   );

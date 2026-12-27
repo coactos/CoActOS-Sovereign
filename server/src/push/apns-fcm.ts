@@ -90,7 +90,8 @@ function realTransport(): PushTransport {
         authorization: `bearer ${jwt}`,
         'apns-topic': topic,
         'apns-push-type': 'alert',
-        'apns-expiration': '0',
+        // Kept for a day for a phone that is off or out of reach.
+        'apns-expiration': String(Math.floor(Date.now() / 1000) + 86_400),
         'content-type': 'application/json',
       });
       req.on('error', () => { session.close(); reject(new Error('apns request failed')); });
@@ -155,7 +156,7 @@ export class ApnsFcmPushSender implements PushSender {
       const accessToken = await this.#fcmToken();
       const status = await this.#transport.fcm({
         url: `${FCM_HOST}/projects/${this.#fcm.projectId}/messages:send`, accessToken,
-        body: JSON.stringify({ message: { token: m.to, notification: { title: m.title, ...(m.body ? { body: m.body } : {}) }, data: m.data } }),
+        body: JSON.stringify({ message: { token: m.to, notification: { title: m.title, ...(m.body ? { body: m.body } : {}) }, data: m.data, android: { priority: 'high' } } }),
       });
       if (status !== 200) console.error(`[push] fcm status ${status}`);
     }

@@ -1,17 +1,16 @@
 /** One team or project: members, roles, sub-groups, history, and admin actions. */
 import { Fragment, useState, type ReactNode } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import * as Clipboard from 'expo-clipboard';
 import { useOrg } from '../../../../org-context';
 import { circleNoun } from '../../../../role-list';
 import { useLoad } from '../../../../use-load';
 import { IS_WEB, orgParam } from '../../../../session';
 import { getDevice } from '../../../../device';
 import { countMembers, SPACE_MODULES, type SpaceModule } from '@coactos/client-core';
-import { Actions, ago, Badge, Body, Button, Card, CardTitle, ErrorText, IconButton, ModuleRow, PersonPicker, Row, Screen, SectionTitle, shortDid, Tiles, useTheme } from '../../../../ui';
-import { Avatar } from '../../../../avatar';
-import { AgreementsIcon, AssetsIcon, BoardIcon, ChatIcon, DecisionsIcon, DocumentIcon, FinancesIcon, LinkIcon, MeetingsIcon, MetricsIcon, PurposeIcon, RolesIcon, SkillsIcon, TensionsIcon, VotesIcon } from '../../../../icons';
+import { Actions, ago, Badge, Body, Button, Card, CardTitle, ErrorText, Fold, IconButton, Identifier, ModuleRow, PersonPicker, Row, Screen, SectionTitle, Tiles, useTheme } from '../../../../ui';
+import { Avatar, Avatars } from '../../../../avatar';
+import { AgreementsIcon, AssetsIcon, BoardIcon, ChatIcon, DecisionsIcon, DocumentIcon, FinancesIcon, LobbyIcon, MeetingsIcon, MetricsIcon, PurposeIcon, RolesIcon, RulesIcon, SkillsIcon, TensionsIcon, VotesIcon } from '../../../../icons';
 
 const EVENT_TEXT: Record<string, string> = {
   created: 'created the group',
@@ -66,8 +65,7 @@ export default function Group() {
   const [managing, setManaging] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [showModules, setShowModules] = useState(false);
-  const [expandDid, setExpandDid] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const [archiving, setArchiving] = useState(false);
   const base = session ? `/org/${orgParam(session.instance)}` : '';
 
   if (!data) return <Screen title="Group" onBack={() => router.back()}><ErrorText error={error} /></Screen>;
@@ -112,32 +110,19 @@ export default function Group() {
       ) : null}
       <ErrorText error={error} />
 
-      {(Object.keys(SECTIONS) as Array<'Productivity' | 'Governance'>).map((group) => {
-        const items = SECTIONS[group].filter((s) => enabled.has(s.key));
-        if (!items.length) return null;
-        return (
-          <Fragment key={group}>
-            <SectionTitle>{group}</SectionTitle>
-            <Tiles items={items.map(({ key, label, path, icon }) => ({
-              key: path, label, icon,
-              onPress: () => {
-                if (key === 'chats') {
-                  void act(async (s, tok) => {
-                    const c = (await s.api.conversations(tok)).conversations.find((x) => x.circleId === id);
-                    if (c) router.push(`${base}/chat/${c.id}` as never);
-                  });
-                  return;
-                }
-                router.push(`${base}/${path}?circleId=${id}` as never);
-              },
-            }))} />
-          </Fragment>
-        );
-      })}
+      {enabled.has('groups') && (children.length || (can['group.create'] && live)) ? (
+        <>
+          <SectionTitle>Inside this {noun}</SectionTitle>
+          {children.length ? null : <Body muted>No projects or teams yet.</Body>}
+          {children.map((c) => (
+            <Row key={c.id} title={c.name} subtitle={`${c.kind === 'team' ? 'Team' : 'Project'} · ${c.formality}`}
+              onPress={() => router.push(`${base}/group/${c.id}` as never)} />
+          ))}
+        </>
+      ) : null}
 
       {enabled.has('members') ? (
-        <>
-          <SectionTitle>Members ({countMembers(members)})</SectionTitle>
+        <Fold title={`Members (${countMembers(members)})`} preview={<Avatars people={members} size={36} />}>
           {can['group.members'] && live ? (
             adding ? (
               <View style={{ marginBottom: 12 }}>
@@ -177,20 +162,34 @@ export default function Group() {
               </View>
             ))}
           </Card>
-        </>
+        </Fold>
       ) : null}
 
-      {enabled.has('groups') && children.length ? (
-        <>
-          <SectionTitle>Inside this {noun}</SectionTitle>
-          {children.map((c) => (
-            <Row key={c.id} title={c.name} subtitle={`${c.kind === 'team' ? 'Team' : 'Project'} · ${c.formality}`}
-              onPress={() => router.push(`${base}/group/${c.id}` as never)} />
-          ))}
-        </>
-      ) : null}
+      {(Object.keys(SECTIONS) as Array<'Productivity' | 'Governance'>).map((group) => {
+        const items = SECTIONS[group].filter((s) => enabled.has(s.key));
+        if (!items.length) return null;
+        return (
+          <Fragment key={group}>
+            <SectionTitle>{group}</SectionTitle>
+            <Tiles items={items.map(({ key, label, path, icon }) => ({
+              key: path, label, icon,
+              onPress: () => {
+                if (key === 'chats') {
+                  void act(async (s, tok) => {
+                    const c = (await s.api.conversations(tok)).conversations.find((x) => x.circleId === id);
+                    if (c) router.push(`${base}/chat/${c.id}` as never);
+                  });
+                  return;
+                }
+                router.push(`${base}/${path}?circleId=${id}` as never);
+              },
+            }))} />
+          </Fragment>
+        );
+      })}
 
       {canFormalize ? (
+        <View style={{ marginTop: 20 }}>
         <Card>
           <Text style={{ color: t.fg, fontWeight: '600' }}>{isSpaceDraft ? 'Claim this Space' : `Make this ${noun} formal`}</Text>
           <Body muted style={{ marginTop: 4 }}>
@@ -201,16 +200,30 @@ export default function Group() {
             ? <Body muted style={{ marginBottom: 0 }}>Open this in the CoActOS app on your phone to do this.</Body>
             : <Button label={isSpaceDraft ? 'Claim Space' : 'Make formal'} onPress={formalize} busy={busy} />}
         </Card>
+        </View>
       ) : null}
 
       {can['rules.edit'] || (can['group.edit'] && live) ? (
         <>
           <SectionTitle>Admin</SectionTitle>
-          <Actions>
-            <Button label={`Rules for this ${kindLabel}`} kind="link" onPress={() => router.push(`${base}/rules?group=${id}` as never)} />
-            {can['group.edit'] && live ? <Button label={`Archive this ${kindLabel}`} kind="link" onPress={() => void act((s, tok) => s.api.archiveCircle(tok, id))} /> : null}
-            {can['group.edit'] && live ? <Button label="Space Modules" kind="link" onPress={() => setShowModules((v) => !v)} /> : null}
-          </Actions>
+          <Tiles items={[
+            { key: 'rules', label: 'Rules', icon: RulesIcon, onPress: () => router.push(`${base}/rules?group=${id}` as never) },
+            ...(can['group.edit'] && live ? [
+              { key: 'modules', label: 'Modules', icon: LobbyIcon, onPress: () => { setArchiving(false); setShowModules((v) => !v); } },
+              { key: 'archive', label: 'Archive', icon: AssetsIcon, onPress: () => { setShowModules(false); setArchiving((v) => !v); } },
+            ] : []),
+          ]} />
+          <View style={{ height: 12 }} />
+          {archiving && can['group.edit'] && live ? (
+            <Card>
+              <CardTitle>{`Archive ${circle.name}?`}</CardTitle>
+              <Body muted style={{ marginTop: 4 }}>{`It leaves the lists of Spaces, teams and projects, and can’t be brought back in the app. Nothing in it is deleted.`}</Body>
+              <Actions even>
+                <Button label="Archive" kind="danger" onPress={() => void act((s, tok) => s.api.archiveCircle(tok, id)).then(() => setArchiving(false))} />
+                <Button label="Cancel" kind="secondary" onPress={() => setArchiving(false)} />
+              </Actions>
+            </Card>
+          ) : null}
           {showModules && can['group.edit'] ? (
             <Card>
               <Body muted>Which functions this {noun} offers. Turning one off hides it; who can do what still follows its rules.</Body>
@@ -229,17 +242,10 @@ export default function Group() {
         <Card>
           <CardTitle>{isSpace ? 'Space ID' : circle.kind === 'project' ? 'Project ID' : 'Team ID'}</CardTitle>
           <Text style={{ color: t.muted, fontSize: 14, marginTop: 2 }}>
-            Its own verifiable community since {new Date(circle.formalizedAt!).toLocaleDateString()}. Every member holds their
+            Its own Verifiable Trust Community (VTC) since {new Date(circle.formalizedAt!).toLocaleDateString()}. Every member holds their
             membership from it, and that can be checked at any time.
           </Text>
-          <Pressable onPress={() => setExpandDid((v) => !v)} accessibilityRole="button" accessibilityLabel="Show the full ID">
-            <Text style={{ color: t.muted, fontSize: 14, marginTop: 4 }} selectable>{expandDid ? circle.vtcDid : shortDid(circle.vtcDid!)}</Text>
-            <Text style={{ color: t.accent, fontSize: 14, marginTop: 4 }}>{expandDid ? 'Tap to collapse' : 'Tap to show the full ID'}</Text>
-          </Pressable>
-          {expandDid ? (
-            <Button label={copied ? 'Copied' : 'Copy the ID'} icon={<LinkIcon color={t.accent} size={16} />} kind="link"
-              onPress={() => { void Clipboard.setStringAsync(circle.vtcDid!); setCopied(true); }} />
-          ) : null}
+          <Identifier value={circle.vtcDid!} />
           {circle.youAreMember && me?.adminRule ? <Button label="Membership record" kind="link" onPress={() => router.push(`${base}/membership-record?group=${id}` as never)} /> : null}
         </Card>
       ) : null}

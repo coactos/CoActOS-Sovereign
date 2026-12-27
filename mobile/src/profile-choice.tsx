@@ -8,7 +8,7 @@ import { profileChoice, type ProfileSyncState } from './personal-space';
 import { profile, type ProfileClaim, type ProfileRow } from './profile';
 import { orgProfileOf } from './org-profile';
 import { syncProfiles } from './profile-sync';
-import { Body, Button, Card, ErrorText, Segmented, useTheme } from './ui';
+import { Body, Button, Card, CardTitle, ErrorText, Segmented, useTheme } from './ui';
 
 /** A profile as an organization's members see it. */
 export function SharedProfileView({ profile: p }: { profile: SharedProfile }) {
@@ -33,7 +33,8 @@ export function EarlierProfiles({ earlier, org }: { earlier: EarlierProfile[]; o
   );
 }
 
-export function ProfileChoice({ org, orgName }: { org: string; orgName: string }) {
+/** `here` is on the Profile tab, where the profiles themselves are. */
+export function ProfileChoice({ org, orgName, here, onSent }: { org: string; orgName: string; here?: boolean; onSent?: () => void }) {
   const t = useTheme();
   const router = useRouter();
   const [profiles, setProfiles] = useState<ProfileRow[] | null>(null);
@@ -63,7 +64,7 @@ export function ProfileChoice({ org, orgName }: { org: string; orgName: string }
 
   const choose = async (uuid: string | null) => {
     setBusy(true); setError(null);
-    try { await profileChoice.choose(org, uuid); setPicked(null); await load(); await syncProfiles(); await load(); }
+    try { await profileChoice.choose(org, uuid); setPicked(null); await load(); await syncProfiles(); await load(); onSent?.(); }
     catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   };
 
@@ -77,12 +78,12 @@ export function ProfileChoice({ org, orgName }: { org: string; orgName: string }
 
   return (
     <Card>
-      <Text style={{ color: t.fg, fontSize: 17, fontWeight: '600' }}>{orgName}</Text>
+      <View style={{ marginBottom: 10 }}><CardTitle>{`Profile for ${orgName}`}</CardTitle></View>
       <ErrorText error={error} />
       {profiles.length === 0 ? <Body muted>You have no profile yet, so nothing is sent. Create one to show it here.</Body> : null}
       {profiles.length > 0 && !now ? <Body>Choose the profile {orgName} gets. Until you do, nothing is sent.</Body> : null}
       {profiles.length > 0 ? (
-        <Segmented label="Profile" value={shown?.uuid ?? ''} onChange={setPicked}
+        <Segmented label="Profile" hideLabel value={shown?.uuid ?? ''} onChange={setPicked}
           options={profiles.map((p) => [p.uuid, `${p.label}${p.isDefault ? ' (default)' : ''}`] as [string, string])} />
       ) : null}
       {shown ? (
@@ -109,7 +110,7 @@ export function ProfileChoice({ org, orgName }: { org: string; orgName: string }
         </>
       ) : null}
       <EarlierProfiles earlier={earlier} org={orgName} />
-      <Button label="Edit my profiles" kind="link" onPress={() => router.push('/profile' as never)} />
+      {here ? null : <Button label="Edit my profiles" kind="link" onPress={() => router.push('/profile' as never)} />}
     </Card>
   );
 }

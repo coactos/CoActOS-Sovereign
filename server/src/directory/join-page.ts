@@ -1,5 +1,5 @@
 /** The /join and /apply pages: a QR code plus a same-device hand-off into the CoActOS app. */
-import { PUBLIC_STYLE } from '../public-style.js';
+import { PUBLIC_ICON, PUBLIC_STYLE } from '../public-style.js';
 const esc = (s: unknown): string => String(s ?? '')
   .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
   .replace(/\"/g, '&quot;').replace(/'/g, '&#39;');
@@ -16,7 +16,7 @@ export function renderJoinPage(input: { orgName: string; mode: 'join' | 'apply';
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(title)}</title>
-<style>${PUBLIC_STYLE}
+${PUBLIC_ICON}<style>${PUBLIC_STYLE}
  main { max-width: 40rem; }
  footer { margin-top: 2.5rem; }
  p { margin: .5rem 0; }

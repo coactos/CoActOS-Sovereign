@@ -7,16 +7,17 @@
  * device also knows the community on the stack, the roster and governance come from
  * the stack; the two views are the same Space, matched by DID.
  */
-import { useCallback, type ReactNode, useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Fragment, useCallback, useEffect, type ReactNode, useState } from 'react';
+import { Text, View } from 'react-native';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import type { CircleDetail, CommunityPolicy, Petition, SpaceListing } from '@coactos/client-core';
 import { SPACE_MODULES, type SpaceModule } from '@coactos/client-core';
-import { Actions, Body, Button, Card, ErrorText, Field, ModuleRow, Row, Screen, SectionTitle, shortDid, useTheme } from '../../ui';
+import { Actions, Badge, Body, Button, Card, ErrorText, Field, Fold, Identifier, ModuleRow, Note, Row, Screen, SectionTitle, shortDid, Tiles, useTheme } from '../../ui';
+import { Avatar, Avatars } from '../../avatar';
 import { AgreementsIcon, AssetsIcon, ChatIcon, DecisionsIcon, DocumentIcon, GroupsIcon, LinkIcon, LobbyIcon, MeetingsIcon, MembersIcon, MetricsIcon, PurposeIcon, RolesIcon, RulesIcon, SkillsIcon, TensionsIcon, VotesIcon } from '../../icons';
 import { spaces, type GovernanceProposal, type Space, type SpaceDetail } from '../../spaces';
 import { inDeviceShell } from '../../device-bridge';
-import { orgParam } from '../../session';
+import { knownOrgs, orgParam } from '../../session';
 
 /** A workspace section: label, instance path, its own Space scope, and its icon. */
 type Icon = (props: { color: string; size?: number }) => ReactNode;
@@ -66,6 +67,8 @@ export default function SpaceScreen() {
   const [modules, setModules] = useState<Set<SpaceModule> | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [orgName, setOrgName] = useState<string | null>(null);
+  useEffect(() => { void knownOrgs().then((all) => setOrgName(all.find((o) => o.url === org)?.orgName ?? null)).catch(() => {}); }, [org]);
 
   const reload = useCallback(() => {
     void (async () => {
@@ -225,45 +228,70 @@ export default function SpaceScreen() {
   const myPetition = access && !access.member ? (open[0] ?? null) : null;
 
   return (
-    <Screen title={name} onBack={() => router.back()}>
+    <Screen title={name} orgName={orgName} onBack={() => router.back()}>
       <ErrorText error={error} />
       {note ? <Body>{note}</Body> : null}
 
       <Card>
         <Text style={{ color: t.fg, fontSize: 18, fontWeight: '600' }}>{name}</Text>
         {space?.myRole ?? space?.role ? <Text style={{ color: t.muted, fontSize: 14 }}>{space.myRole ?? space.role}</Text> : null}
-        {did ? <Text selectable style={{ color: t.muted, fontSize: 14, marginTop: 4 }}>{shortDid(did)}</Text> : null}
-        {circleDetail ? <Text style={{ color: t.muted, fontSize: 14, marginTop: 4 }}>Hosted by {host}</Text> : null}
+        {circleDetail ? <Note>Hosted by {host}</Note> : null}
+        {did ? <Identifier value={did} /> : null}
       </Card>
 
-      <SectionTitle>Workspace</SectionTitle>
+      {base && circle && circleDetail?.can['group.create'] && !circleDetail.circle.archived && (modules === null || modules.has('groups')) ? (
+        <Button label="Create a Project or Team" kind="secondary" onPress={() => router.push(`${base}/new-group?parentId=${encodeURIComponent(circle)}` as never)} />
+      ) : null}
+
+      {circleDetail?.children?.length ? (
+        <>
+          <SectionTitle>Inside this Space</SectionTitle>
+          {circleDetail.children.map((c) => (
+            <Row key={c.id} title={c.name} subtitle={`${c.kind === 'team' ? 'Team' : 'Project'} · ${c.formality === 'formal' ? 'a Space of its own' : 'informal'}`}
+              onPress={() => router.push(`${base}/group/${encodeURIComponent(c.id)}` as never)} />
+          ))}
+        </>
+      ) : null}
+
+      {circleDetail?.members?.length ? (
+        <Fold title={`Members (${circleDetail.members.length})`} preview={<Avatars people={circleDetail.members} size={36} />}>
+          <Card>
+            {circleDetail.members.map((m) => (
+              <View key={m.did || m.displayName} style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 6 }}>
+                <Avatar did={m.did} name={m.displayName} size={40} still />
+                <Text style={{ flex: 1, color: t.fg, fontSize: 16, fontWeight: '600' }}>{m.displayName}</Text>
+                {m.isAdmin ? <Badge label="Admin" tone="accent" /> : null}
+              </View>
+            ))}
+          </Card>
+        </Fold>
+      ) : stackDetail?.members?.length ? (
+        <Fold title={`Members (${stackDetail.members.length})`}>
+          <Card>
+            {stackDetail.members.map((m) => (
+              <View key={m.did ?? m.name} style={{ paddingVertical: 6 }}>
+                <Text style={{ color: t.fg, fontSize: 16, fontWeight: '600' }}>{m.name}</Text>
+                <Note>{m.role}{m.status && m.status !== 'active' ? ` · ${m.status}` : ''}{m.personhoodAsserted ? ' · verifiable' : ''}</Note>
+              </View>
+            ))}
+          </Card>
+        </Fold>
+      ) : null}
+
       {circleDetail && !circleDetail.circle.canAccess ? (
         <Body muted>You are not a member of this Space, so its workspace is not shown here. If it takes petitions, you can ask to join below.</Body>
       ) : base ? (
         <>
-          <Body muted>
-            Everything a Space does lives here, on {host}. The sections a Space owns open on the Space's own scope.
-          </Body>
           {(Object.keys(SECTIONS) as Array<'Productivity' | 'Governance'>).map((group) => (
-            <View key={group} style={{ marginTop: 12 }}>
+            <Fragment key={group}>
               <SectionTitle>{group}</SectionTitle>
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
-                {SECTIONS[group]
-                  .filter((sec) => sec.path === 'rules' || modules === null || modules.has(sec.path as SpaceModule))
-                  .map(({ label, path, scoped, icon: Icon }) => (
-                    <Pressable
-                      key={path}
-                      accessibilityRole="button"
-                      accessibilityLabel={label}
-                      onPress={() => router.push((base + '/' + path + (scoped && circle ? `?circleId=${encodeURIComponent(circle)}` : '')) as never)}
-                      style={({ pressed }) => ({ width: 116, alignItems: 'center', paddingVertical: 16, paddingHorizontal: 8, borderWidth: 1, borderColor: t.border, borderRadius: 12, backgroundColor: t.card, opacity: pressed ? 0.7 : 1 })}
-                    >
-                      <Icon color={t.accent} size={22} />
-                      <Text style={{ color: t.fg, fontSize: 14, fontWeight: '600', marginTop: 8, textAlign: 'center' }}>{label}</Text>
-                    </Pressable>
-                  ))}
-              </View>
-            </View>
+              <Tiles items={SECTIONS[group]
+                .filter((sec) => sec.path === 'rules' || modules === null || modules.has(sec.path as SpaceModule))
+                .map(({ label, path, scoped, icon }) => ({
+                  key: path, label, icon,
+                  onPress: () => router.push((base + '/' + path + (scoped && circle ? `?circleId=${encodeURIComponent(circle)}` : '')) as never),
+                }))} />
+            </Fragment>
           ))}
           {circle ? (
             <Button
@@ -309,40 +337,6 @@ export default function SpaceScreen() {
           </Card>
         ))
       )}
-
-      {circleDetail?.members?.length ? (
-        <>
-          <SectionTitle>Members</SectionTitle>
-          {circleDetail.members.map((m) => (
-            <Card key={m.did || m.displayName}>
-              <Text style={{ color: t.fg }}>{m.displayName}</Text>
-              <Text style={{ color: t.muted, fontSize: 14 }}>{m.isAdmin ? 'admin' : 'member'}</Text>
-            </Card>
-          ))}
-        </>
-      ) : stackDetail?.members?.length ? (
-        <>
-          <SectionTitle>Members</SectionTitle>
-          {stackDetail.members.map((m) => (
-            <Card key={m.did ?? m.name}>
-              <Text style={{ color: t.fg }}>{m.name}</Text>
-              <Text style={{ color: t.muted, fontSize: 14 }}>
-                {m.role}{m.status && m.status !== 'active' ? ` · ${m.status}` : ''}{m.personhoodAsserted ? ' · verifiable' : ''}
-              </Text>
-            </Card>
-          ))}
-        </>
-      ) : null}
-
-      {circleDetail?.children?.length ? (
-        <>
-          <SectionTitle>Inside this Space</SectionTitle>
-          {circleDetail.children.map((c) => (
-            <Row key={c.id} title={c.name} subtitle={`${c.kind === 'team' ? 'Team' : 'Project'} · ${c.formality === 'formal' ? 'a Space of its own' : 'informal'}`}
-              onPress={() => router.push(`${base}/group/${encodeURIComponent(c.id)}` as never)} />
-          ))}
-        </>
-      ) : null}
 
       {policy ? (
         <>

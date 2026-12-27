@@ -1,6 +1,6 @@
 /** The operator-facing setup page (static HTML + a little JS; no build step). */
 import { createHash } from 'node:crypto';
-import { PUBLIC_STYLE } from '../public-style.js';
+import { PUBLIC_ICON, PUBLIC_STYLE } from '../public-style.js';
 
 const esc = (s: string) =>
   s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
@@ -40,7 +40,7 @@ export const SETUP_SCRIPT_HASH = `'sha256-${createHash('sha256').update(SETUP_SC
 function page(title: string, body: string): string {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title>
-<style>${STYLE}</style></head><body><main>${body}</main></body></html>`;
+${PUBLIC_ICON}<style>${STYLE}</style></head><body><main>${body}</main></body></html>`;
 }
 
 export function setupPage(domain: string): string {

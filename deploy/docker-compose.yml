@@ -36,6 +36,14 @@ services:
       COACTOS_CONTROL_TOKEN: ${COACTOS_CONTROL_TOKEN:-}
       # Optional: the agent service that runs AI agents for this organization (see agent-service/).
       COACTOS_AGENTS_TOKEN: ${COACTOS_AGENTS_TOKEN:-}
+      # Optional: notifications on phones while the app is closed (see .env.example).
+      COACTOS_APNS_KEY_PATH: ${COACTOS_APNS_KEY_PATH:-}
+      COACTOS_APNS_KEY_ID: ${COACTOS_APNS_KEY_ID:-}
+      COACTOS_APNS_TEAM_ID: ${COACTOS_APNS_TEAM_ID:-}
+      COACTOS_APNS_BUNDLE_ID: ${COACTOS_APNS_BUNDLE_ID:-}
+      COACTOS_APNS_ENVIRONMENT: ${COACTOS_APNS_ENVIRONMENT:-}
+      COACTOS_FCM_SERVICE_ACCOUNT_PATH: ${COACTOS_FCM_SERVICE_ACCOUNT_PATH:-}
+      COACTOS_FCM_PROJECT_ID: ${COACTOS_FCM_PROJECT_ID:-}
       # Option A: the org's trust hub (utility server). Unset = standalone.
       # See docs/utility-server-integration.md + deploy/utility-hub/.
       COACTOS_TRUST_HUB_URL: ${COACTOS_TRUST_HUB_URL:-}

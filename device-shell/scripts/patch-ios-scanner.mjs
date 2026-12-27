@@ -16,6 +16,8 @@
 //   3. adds the files to App.xcodeproj/project.pbxproj (build file, file reference, group,
 //      Sources build phase) — what dragging it into Xcode would write.
 //
+//   4. lets AppDelegate hand the phone's push token to the notifications plugin.
+//
 // Idempotent: run it after `cap add ios`, and `npm run ios:sync` runs it after every
 // `cap sync ios`.
 import { copyFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
@@ -99,5 +101,24 @@ for (const { file, buildId, refId } of SOURCES) {
   );
 }
 writeFileSync(pbxPath, pbx);
+
+// 4. AppDelegate: without these two, iOS gets a push token and nobody hears of it.
+const delegatePath = join(appDir, 'AppDelegate.swift');
+let delegate = readFileSync(delegatePath, 'utf8');
+if (!delegate.includes('capacitorDidRegisterForRemoteNotifications')) {
+  const end = delegate.lastIndexOf('}');
+  if (end < 0) throw new Error('patch-ios-scanner: AppDelegate.swift has no class to add push registration to.');
+  delegate = `${delegate.slice(0, end)}
+    func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+        NotificationCenter.default.post(name: .capacitorDidRegisterForRemoteNotifications, object: deviceToken)
+    }
+
+    func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
+        NotificationCenter.default.post(name: .capacitorDidFailToRegisterForRemoteNotifications, object: error)
+    }
+}
+`;
+  writeFileSync(delegatePath, delegate);
+}
 
 console.log('[patch-ios-scanner] QrScanPlugin and BackupExclusions installed into ios/App/App/.');

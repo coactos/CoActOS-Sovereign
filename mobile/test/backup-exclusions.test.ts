@@ -46,8 +46,9 @@ test('iPhone: the same files are marked, also in a project patched before', () =
   const fresh = 'window?.rootViewController = CAPBridgeViewController()\n';
   const before = 'window?.rootViewController = BridgeViewController()\nclass BridgeViewController: CAPBridgeViewController {\n    override func capacitorDidLoad() {\n        bridge?.registerPluginInstance(QrScanPlugin())\n    }\n}\n';
   for (const scene of [fresh, before]) {
-    const read = inCopy({ 'ios/App/App/SceneDelegate.swift': scene, 'ios/App/App.xcodeproj/project.pbxproj': pbx }, 'patch-ios-scanner.mjs');
+    const read = inCopy({ 'ios/App/App/SceneDelegate.swift': scene, 'ios/App/App/AppDelegate.swift': 'class AppDelegate {\n}\n', 'ios/App/App.xcodeproj/project.pbxproj': pbx }, 'patch-ios-scanner.mjs');
     assert.equal(read('ios/App/App/SceneDelegate.swift').split('BackupExclusions.start()').length, 2);
+    assert.equal(read('ios/App/App/AppDelegate.swift').split('.capacitorDidRegisterForRemoteNotifications').length, 2, 'the push token reaches the app');
     const swift = read('ios/App/App/BackupExclusions.swift');
     for (const p of SECRET) assert.ok(swift.includes(`"${p.replace('p2pts/', '')}"`), p);
     assert.match(swift, /library: \[String\] = \["WebKit\/", "SplashBoard\/"\]/);

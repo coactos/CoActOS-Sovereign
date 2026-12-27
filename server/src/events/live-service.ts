@@ -21,11 +21,12 @@ export class LiveService {
     this.#notifications = deps.notifications;
   }
 
-  async events(m: AuthedMember, cursors: { since: number; notificationsSince?: number }, waitSeconds: number) {
+  async events(m: AuthedMember, cursors: { since: number; notificationsSince?: number }, waitSeconds: number, gone?: AbortSignal) {
     const state = async () => ({
       latestSeq: await this.#chat.latestSeq(m.identityUuid),
       latestNotification: await this.#notifications.latestId(m.identityUuid),
       unreadNotifications: await this.#notifications.unread(m.identityUuid),
+      unreadMessages: await this.#chat.unread(m),
     });
     const now = await state();
     const wait = Math.max(0, Math.min(MAX_WAIT_S, waitSeconds));
@@ -33,7 +34,7 @@ export class LiveService {
     if (fresh || wait === 0) return { ...now, events: [] as unknown[] };
     // Devices waiting here count as connected (no push needed). Phones are 'phone:<id>', browsers their device id.
     const deviceId = m.deviceId ?? `phone:${m.identityUuid}`;
-    const events = await this.#bus.wait(m.identityUuid, deviceId, wait);
+    const events = await this.#bus.wait(m.identityUuid, deviceId, wait, gone);
     return { ...(await state()), events };
   }
 }

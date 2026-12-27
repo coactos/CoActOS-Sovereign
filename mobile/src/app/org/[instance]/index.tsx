@@ -14,7 +14,7 @@ import { currentOrg } from '../../../shell-client';
 import { useLoad } from '../../../use-load';
 import { requestWords } from '../../../role-words';
 import { MemberCard } from '../../../member-card';
-import { Body, Button, Card, ErrorText, Row, Screen, SectionTitle, useTheme } from '../../../ui';
+import { Actions, Body, Button, Card, ErrorText, Row, Screen, SectionTitle, useTheme } from '../../../ui';
 import { AgreementsIcon, DecisionsIcon, ConnectionsIcon, LinkIcon, MeetingsIcon, PencilIcon, ProfileIcon, RolesIcon } from '../../../icons';
 
 export default function OrgHome() {
@@ -72,13 +72,15 @@ export default function OrgHome() {
 
   const nothing = !adminChanges.data?.length && !toAnswer.data?.length && !toSign.data?.requests.length && !agreementsToSign.data?.agreements.length && !applications.data?.requests.length && !roleRequests.data?.requests.length;
   return (
-    <Screen title={me?.org.name ?? 'Organization'} onBack={() => router.replace('/spaces')}>
+    <Screen title="For you" onBack={() => router.replace('/spaces')}>
       <ErrorText error={error} />
       {me && card.data ? (
         <>
           <MemberCard member={card.data} orgName={me.org.name} />
-          <Button label="Show my card" onPress={() => router.push(`${base}/my-card` as never)} />
-          <Button label="Edit" kind="secondary" onPress={() => router.push(`${base}/my-profile` as never)} />
+          <Actions even>
+            <Button label="Show my card" onPress={() => router.push(`${base}/my-card` as never)} />
+            <Button label="Edit my card" kind="secondary" onPress={() => router.push(`${base}/my-profile` as never)} />
+          </Actions>
         </>
       ) : null}
 
@@ -126,7 +128,7 @@ export default function OrgHome() {
           <ErrorText error={actionError} />
           {invite ? (
             <Card>
-              <View style={{ alignSelf: 'center', padding: 6 }}><SvgXml xml={invite.svg} width={220} height={220} /></View>
+              <View style={{ alignSelf: 'center', padding: 6, borderRadius: 14, backgroundColor: '#ffffff' }}><SvgXml xml={invite.svg} width={220} height={220} /></View>
               <Body style={{ textAlign: 'center', marginTop: 8 }}>People scan this with the CoActOS app on their phone.</Body>
               <Body muted style={{ textAlign: 'center' }}>Up to {invite.maxUses} people, until {new Date(invite.expiresAt).toLocaleDateString()}.</Body>
               <Button label={copied ? 'Copied' : 'Copy the link'} kind="secondary" onPress={() => { void Clipboard.setStringAsync(invite.joinUrl); setCopied(true); }} />

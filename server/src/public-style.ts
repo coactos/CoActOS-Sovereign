@@ -15,3 +15,6 @@ export const PUBLIC_STYLE = `
  :is(a, button, input, summary):focus-visible { outline: 3px solid #5146c4; outline-offset: 2px; }
  .hint, footer, dt { color: #5a5675; font-size: .95rem; }
 `;
+
+/** CoActOS's mark on the browser's tab. The number makes browsers that kept an older picture look again. */
+export const PUBLIC_ICON = '<link rel="icon" href="/favicon.ico?v=2">';

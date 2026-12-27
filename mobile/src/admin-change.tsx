@@ -46,7 +46,7 @@ export function AdminActions({ member, you }: { member: MemberSummary; you: bool
   return (
     <>
       <ErrorText error={error} />
-      <Button label={you ? 'Step down as admin' : member.isOrgAdmin ? 'Propose that they stop being an admin' : 'Propose as an admin'} kind="link" busy={busy} onPress={() => void start()} />
+      <Button label={you ? 'Step down as admin' : member.isOrgAdmin ? 'Propose that they stop being an admin' : 'Propose as an admin'} kind="link" full busy={busy} onPress={() => void start()} />
     </>
   );
 }

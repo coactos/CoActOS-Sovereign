@@ -514,6 +514,8 @@ export interface LiveUpdate {
   latestSeq: number;
   latestNotification: number;
   unreadNotifications: number;
+  /** Chat messages this device has not shown yet. Servers before 1.0.10 do not say. */
+  unreadMessages?: number;
   events: Array<{ type: string; conversationId?: string; seq?: number; epoch?: number; kind?: string }>;
 }
 
@@ -689,7 +691,7 @@ export class InstanceClient {
     this.#fetch = fetchImpl;
   }
 
-  async #call<T>(method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE', path: string, opts: { body?: unknown; token?: string } = {}): Promise<T> {
+  async #call<T>(method: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE', path: string, opts: { body?: unknown; token?: string; signal?: AbortSignal } = {}): Promise<T> {
     let res: Response;
     try {
       res = await this.#fetch(`${this.baseUrl}${path}`, {
@@ -700,6 +702,7 @@ export class InstanceClient {
           ...(opts.token ? { authorization: `Bearer ${opts.token}` } : {}),
         },
         body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+        ...(opts.signal ? { signal: opts.signal } : {}),
       });
     } catch (err) {
       throw new InstanceError(`Could not reach ${this.baseUrl}: ${(err as Error).message}`, 0);
@@ -1308,8 +1311,8 @@ export class InstanceClient {
     return this.#call<{ read: number }>('POST', `/api/v1/chat/conversations/${encodeURIComponent(id)}/read`, { token, body: { seq } });
   }
   /** Long poll: resolves when there is something after `since`, or after `wait` seconds. */
-  chatEvents(token: string, since: number, wait = 25) {
-    return this.events(token, { since }, wait);
+  chatEvents(token: string, since: number, wait = 25, signal?: AbortSignal) {
+    return this.events(token, { since }, wait, signal);
   }
 
   /**
@@ -1317,9 +1320,9 @@ export class InstanceClient {
    * notifications after `notificationsSince`, else when something happens or
    * after `wait` seconds.
    */
-  events(token: string, cursors: { since: number; notificationsSince?: number }, wait = 25) {
+  events(token: string, cursors: { since: number; notificationsSince?: number }, wait = 25, signal?: AbortSignal) {
     const n = cursors.notificationsSince !== undefined ? `&nsince=${cursors.notificationsSince}` : '';
-    return this.#call<LiveUpdate>('GET', `/api/v1/events?since=${cursors.since}${n}&wait=${wait}`, { token });
+    return this.#call<LiveUpdate>('GET', `/api/v1/events?since=${cursors.since}${n}&wait=${wait}`, { token, signal });
   }
 
   // ── purpose, metrics, AI ────────────────────────────────────────────────

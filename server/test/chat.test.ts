@@ -155,6 +155,38 @@ test('long polling wakes a waiting device when a message arrives', async () => {
   assert.ok(Date.now() - t0 < 5000, 'woke up early instead of waiting out the timeout');
 });
 
+test('unread messages are counted per device, and reading them says so at once', async () => {
+  const conv = await api().startConversation(await tok(grace), { kind: 'direct', did: alan.did });
+  const count = async (d: Dev) => (await api().chatEvents(await tok(d), 0, 0)).unreadMessages;
+  const last = (await api().chatEvents(await tok(alan), 0, 0)).latestSeq;
+  await api().markChatRead(await tok(alan), conv.id, last);
+  const before = await count(alan);
+  const mine = await count(grace);
+  await (await chat(grace)).send(conv.id, { t: 'text', body: 'news' });
+  assert.equal(await count(alan), before! + 1);
+  assert.ok((await count(grace))! <= mine!, 'your own message is not news to you');
+  const { latestSeq } = await api().chatEvents(await tok(alan), 0, 0);
+  const waiting = api().chatEvents(await tok(alan), latestSeq, 10);
+  await new Promise((r) => setTimeout(r, 100));
+  await api().markChatRead(await tok(alan), conv.id, latestSeq);
+  assert.equal((await waiting).unreadMessages, before);
+});
+
+test('a phone that hangs up gets a push for the next message', async () => {
+  const conv = await api().startConversation(await tok(grace), { kind: 'direct', did: alan.did });
+  await api().registerPushToken(await tok(alan), 'alan-phone', 'fcm');
+  const { latestSeq } = await api().chatEvents(await tok(alan), 0, 0);
+  const app = new AbortController();
+  const waiting = api().chatEvents(await tok(alan), latestSeq, 20, app.signal).catch(() => null);
+  await new Promise((r) => setTimeout(r, 150));
+  app.abort();
+  await waiting;
+  await new Promise((r) => setTimeout(r, 150));
+  const had = pushed.length;
+  await (await chat(grace)).send(conv.id, { t: 'text', body: 'are you there?' });
+  assert.deepEqual(pushed.slice(had).map((p) => p.to), ['alan-phone']);
+});
+
 test('people in a private conversation may vote there; nobody else sees it, and organization votes stay for admins', async () => {
   // Grace is an organization admin, and not in these conversations.
   const vera = await deviceWithVta('Vera');

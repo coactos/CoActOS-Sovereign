@@ -21,7 +21,7 @@ export function Bell() {
   useFocusEffect(useCallback(() => { void watchNotifications(); }, []));
   // Notifications come from organizations: with none joined there is nothing to show.
   if (!orgs.length || (inDeviceShell() && !unlocked)) return null;
-  const unread = orgs.reduce((n, o) => n + o.unread, 0);
+  const unread = orgs.reduce((n, o) => n + o.unread + o.messages, 0);
   return (
     <Pressable
       onPress={() => { if (!here) open(); }}

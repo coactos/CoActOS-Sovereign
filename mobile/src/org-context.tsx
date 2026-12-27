@@ -1,7 +1,7 @@
 /** The current organization's session and signed-in member, shared by all org pages. */
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Me } from '@coactos/client-core';
-import { openOrg, type OrgSession } from './session';
+import { knownOrgs, openOrg, type OrgSession } from './session';
 import { devicePushRegistration } from './push';
 import { syncProfiles } from './profile-sync';
 import { syncSkills } from './skill-sync';
@@ -9,6 +9,8 @@ import { syncSkills } from './skill-sync';
 interface OrgState {
   session: OrgSession | null;
   me: Me | null;
+  /** What it is called: known on this device before the organization answers. */
+  name: string | null;
   error: string | null;
   /** Needs the person to sign in again (e.g. a linked browser was revoked). */
   signedOut: boolean;
@@ -24,6 +26,7 @@ export function OrgProvider({ instance, children }: { instance: string; children
   const [me, setMe] = useState<Me | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [signedOut, setSignedOut] = useState(false);
+  const [known, setKnown] = useState<string | null>(null);
   const registeredPush = useRef(false);
   const signOut = useCallback(() => setSignedOut(true), []);
 
@@ -53,9 +56,12 @@ export function OrgProvider({ instance, children }: { instance: string; children
   }, [instance]);
 
   useEffect(() => { void reload(); }, [reload]);
+  useEffect(() => {
+    void knownOrgs().then((orgs) => setKnown(orgs.find((o) => o.url === instance)?.orgName ?? null)).catch(() => { /* the organization says it below */ });
+  }, [instance]);
 
   return (
-    <OrgContext.Provider value={{ session, me, error, signedOut, reload, signOut }}>
+    <OrgContext.Provider value={{ session, me, name: me?.org.name ?? known, error, signedOut, reload, signOut }}>
       {children}
     </OrgContext.Provider>
   );

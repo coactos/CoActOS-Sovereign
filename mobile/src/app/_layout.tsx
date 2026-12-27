@@ -7,6 +7,20 @@ import { inDeviceShell } from '../device-bridge';
 import { Actions, Body, Button, Card, PageTitle, useTheme } from '../ui';
 import { PAGE_WIDTH, TOP_INSET } from '../theme';
 import { runProbe } from '../probe';
+import { onPushActionPerformed, pushDestination } from '../push';
+import { knownOrgs } from '../session';
+
+/** A notification that was tapped, until the identity is unlocked and its page can open. */
+let tapped: Record<string, unknown> | null = null;
+function openTapped() {
+  if (!tapped || !appLock.isUnlocked()) return;
+  const data = tapped;
+  tapped = null;
+  // After the page that unlocking leads to, so that Back goes there.
+  void knownOrgs().then((orgs) => setTimeout(() => router.push(pushDestination(data, orgs) as never), 400)).catch(() => { /* the bell still shows it */ });
+}
+onPushActionPerformed((data) => { tapped = data; openTapped(); });
+appLock.subscribe(openTapped);
 
 // Test hook: run the device probe at launch (results go to the Metro log).
 if (process.env.EXPO_PUBLIC_AUTORUN_PROBE === '1') void runProbe();

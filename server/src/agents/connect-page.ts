@@ -1,10 +1,10 @@
 /** The page where a sponsor lets an AI tool work as their agent. They get here from the tool, so it has to say who asks and where the answer goes. */
 import { esc } from '../directory/landing-page.js';
-import { PUBLIC_STYLE } from '../public-style.js';
+import { PUBLIC_ICON, PUBLIC_STYLE } from '../public-style.js';
 import { destination, type ToolRequest } from './agent-connections.js';
 
 const page = (title: string, body: string) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${title}</title><style>${PUBLIC_STYLE}
+<title>${title}</title>${PUBLIC_ICON}<style>${PUBLIC_STYLE}
  main { max-width: 32rem; }
  .box { background: #fff; border: 1px solid #dedaf2; border-radius: 16px; padding: 1.1rem 1.25rem; margin: 1.25rem 0; }
  .box p { margin: 0; } .box p + p { margin-top: .5rem; }

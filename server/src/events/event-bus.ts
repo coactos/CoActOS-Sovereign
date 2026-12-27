@@ -20,8 +20,8 @@ export class EventBus {
     for (const u of identityUuids) this.#emitter.emit(`member:${u}`, event);
   }
 
-  /** Wait up to `seconds` for an event for this member; the device counts as online meanwhile. */
-  async wait(identityUuid: string, deviceId: string | null, seconds: number): Promise<LiveEvent[]> {
+  /** Wait up to `seconds` for an event for this member, or until `gone` (the device hung up); the device counts as online meanwhile. */
+  async wait(identityUuid: string, deviceId: string | null, seconds: number, gone?: AbortSignal): Promise<LiveEvent[]> {
     if (deviceId) this.#online.set(deviceId, (this.#online.get(deviceId) ?? 0) + 1);
     const events: LiveEvent[] = [];
     try {
@@ -33,9 +33,12 @@ export class EventBus {
         function done() {
           clearTimeout(timer);
           emitter.off(channel, onEvent);
+          gone?.removeEventListener('abort', done);
           resolve();
         }
         emitter.on(channel, onEvent);
+        gone?.addEventListener('abort', done);
+        if (gone?.aborted) done();
       });
     } finally {
       if (deviceId) {

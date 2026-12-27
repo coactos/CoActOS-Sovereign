@@ -49,7 +49,7 @@ export function LeaveOrRemove({ member, you }: { member: MemberSummary; you: boo
     return (
       <>
         <ErrorText error={error} />
-        <Button label={you ? `Leave ${me.org.name}` : `Remove from ${me.org.name}`} kind="link" busy={busy} onPress={() => void look()} />
+        <Button label={you ? `Leave ${me.org.name}` : `Remove from ${me.org.name}`} kind="link" full busy={busy} onPress={() => void look()} />
       </>
     );
   }
