@@ -53,6 +53,14 @@ An update gets the new version, stops the server, copies its data and keys, star
 waits up to five minutes for it to answer. If it does not, the copy and the old version are put back. Updates
 run one after another. If this service stops in the middle, it finishes or undoes the update when it starts again.
 
+**At night by itself.** Between two and five in the morning, on the organization's clock, a server gets the
+newest release without anyone pressing the button. It is on until an admin turns it off in the app, or you do on
+the dashboard. A release waits a day first, except for organizations you set to **Go first**. If it does not start
+on one server, no other gets it by itself until it worked there or a newer one is out, and you get an email.
+Security releases don't wait, and install at night even where this is off. An organization that was pinned to a
+version stays on it. `CONTROL_TIME_ZONE` is the clock of organizations that have not chosen one (default
+`America/Los_Angeles`).
+
 The last three copies are in `instances/<domain>/backups`, readable by root only. They hold the
 organization's keys, and they are on the same disk: they don't replace backups elsewhere (`deploy/offsite-backup.sh`).
 
@@ -97,6 +105,8 @@ instance/VTA.
 | DELETE | `/api/v1/tenants/:domain` | admin | Remove. |
 | GET | `/api/v1/tenants/:domain/update` | instance, admin | What is new, and how an update goes. |
 | POST | `/api/v1/tenants/:domain/update` | instance, admin | Start an update to `{version}`, which must be the newest. |
+| PUT | `/api/v1/tenants/:domain/update` | instance, admin | Nightly updates: `{nightly, timeZone}`. |
+| PUT | `/api/v1/tenants/:domain/goes-first` | admin | Gets releases a day before the others: `{first}`. |
 | POST | `/api/v1/tenants/:domain/upgrade` | admin | Start an update of one tenant; `{version}` pins it, no body un-pins to the newest. |
 | POST | `/api/v1/upgrades` | admin | Update all tenants that are not pinned, one after another. |
 | POST | `/api/v1/tenant-usage` | push | Ingest a usage digest (`memberCount`, `adminCount`, …). |
@@ -126,6 +136,7 @@ instance/VTA.
 | `CONTROL_ADMIN_TOKEN` | Operator token. |
 | `CONTROL_PUSH_TOKEN` | Instance push token (optional; falls back to admin). |
 | `CONTROL_CURRENT_VERSION` | Version new tenants get; default upgrade target. |
+| `CONTROL_TIME_ZONE` | Whose night it is for organizations that have not chosen (default `America/Los_Angeles`). |
 | `RESEND_API_KEY` · `CONTROL_MAIL_FROM` · `CONTROL_NOTIFY_EMAIL` | Email: provider key, sender, and where operator notices go. |
 | `CONTROL_PUBLIC_URL` | Its own public address, for links and passkeys. |
 | `CONTROL_LANDING_URL` | Landing page the sign-in page links to (optional). |

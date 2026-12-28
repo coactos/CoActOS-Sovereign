@@ -25,6 +25,12 @@ export interface TenantRow {
   claim_key: string;
   /** What its own server signs in with here. */
   token: string;
+  /** It updates itself at night. */
+  auto_update: number;
+  /** It gets a release a day before the others. */
+  goes_first: number;
+  /** Whose night. Null: this host's. */
+  time_zone: string | null;
 }
 
 export interface SignupRow {
@@ -137,9 +143,13 @@ export function openDb(path: string): ControlDb {
   raw.exec("UPDATE tenants SET claim_key = lower(hex(randomblob(16))) WHERE claim_key IS NULL");
   addColumnIfMissing(raw, 'tenants', 'token', 'token TEXT');
   raw.exec("UPDATE tenants SET token = lower(hex(randomblob(32))) WHERE token IS NULL");
+  addColumnIfMissing(raw, 'tenants', 'auto_update', 'auto_update INTEGER NOT NULL DEFAULT 1');
+  addColumnIfMissing(raw, 'tenants', 'goes_first', 'goes_first INTEGER NOT NULL DEFAULT 0');
+  addColumnIfMissing(raw, 'tenants', 'time_zone', 'time_zone TEXT');
+  addColumnIfMissing(raw, 'updates', 'automatic', 'automatic INTEGER NOT NULL DEFAULT 0');
   return { raw, close: () => raw.close() };
 }
 
-export const TENANT_COLUMNS = 'domain, project, port, org_name, owner_email, email_verified, status, vtn_did, claimed_at, version, pinned, upgraded_at, created_at, last_usage, last_usage_at, claim_key, token';
+export const TENANT_COLUMNS = 'domain, project, port, org_name, owner_email, email_verified, status, vtn_did, claimed_at, version, pinned, upgraded_at, created_at, last_usage, last_usage_at, claim_key, token, auto_update, goes_first, time_zone';
 
 export const SIGNUP_COLUMNS = 'id, org_name, slug, email, verify_token_hash, email_verified, status, tenant_domain, requested_at, decided_at';

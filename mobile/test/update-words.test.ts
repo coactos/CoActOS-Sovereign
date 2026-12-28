@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { ServerUpdate, ServerUpdateStep } from '@coactos/client-core';
-import { isAway, updateSteps, whileAway } from '../src/update-words.js';
+import { isAway, placeOf, updateSteps, whileAway } from '../src/update-words.js';
 
 const at = (step: ServerUpdateStep, state: 'running' | 'done' = 'running'): ServerUpdate => ({
   hosted: true, version: '1.0.12', newest: '1.0.13', security: false, releases: [],
@@ -22,4 +22,8 @@ test('a server that is away is at least being copied', () => {
   assert.equal(whileAway(at('start')).job!.step, 'start');
   assert.ok(isAway({ status: 0 }) && isAway({ status: 502 }) && isAway(new Error('x')));
   assert.ok(!isAway({ status: 403 }));
+});
+
+test('a time zone is said as its place', () => {
+  assert.deepEqual(['America/Los_Angeles', 'America/Argentina/Buenos_Aires', 'UTC'].map(placeOf), ['Los Angeles', 'Buenos Aires', 'UTC']);
 });

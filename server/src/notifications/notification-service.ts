@@ -25,7 +25,7 @@ export type NotificationKind =
   | 'tension.about_you'
   | 'group.added'
   | 'task.assigned' | 'task.comment'
-  | 'org.applied' | 'org.accepted' | 'org.left' | 'org.admins'
+  | 'org.applied' | 'org.accepted' | 'org.left' | 'org.admins' | 'org.updated'
   | 'agent.to_sponsor' | 'agent.changed'
   | 'purpose.changed'
   | 'payment.requested' | 'payment.answered' | 'payment.paid' | 'payment.failed' | 'payment.refunded' | 'payment.renewal' | 'payment.settings' | 'payment.link_changed'
@@ -43,6 +43,8 @@ export interface NewNotification {
   link?: string;
   /** Who caused it (not notified themselves). */
   actor?: string | null;
+  /** No sound on a closed phone: it can wait until the app is opened. */
+  quiet?: boolean;
 }
 
 export class NotificationService {
@@ -81,7 +83,7 @@ export class NotificationService {
         );
       }
       // Decide who needs a push before waking connected devices (waking them ends their wait).
-      const offline = await this.#offlineDevices(to);
+      const offline = n.quiet ? [] : await this.#offlineDevices(to);
       this.#bus.emit(to, { type: 'notification', kind: n.kind });
       await this.#pushTo(offline);
     } catch (err) {

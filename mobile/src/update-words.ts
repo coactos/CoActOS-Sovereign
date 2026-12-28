@@ -14,6 +14,9 @@ export function updateSteps(job: Job): Step[] {
   return STEPS.map(([, label], i) => ({ label, state: job.state === 'done' || i < at ? 'done' : i === at ? 'now' : 'later' }));
 }
 
+/** `America/Los_Angeles` as people say it. */
+export const placeOf = (zone: string) => (zone.split('/').at(-1) ?? zone).replaceAll('_', ' ');
+
 /**
  * While the server is away it can't say how its update goes. It goes away for the copy, so that is
  * the least that must be happening.

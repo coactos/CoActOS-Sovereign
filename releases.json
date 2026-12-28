@@ -1,5 +1,14 @@
 [
   {
+    "version": "1.0.16",
+    "date": "2026-12-28",
+    "security": false,
+    "notes": [
+      "Hosted servers update themselves between 2 and 5 at night, about a day after a release. Admins can turn this off under Server update, and choose the time zone. Security updates always install.",
+      "Admins find a notice in the app after a nightly update."
+    ]
+  },
+  {
     "version": "1.0.15",
     "date": "2026-12-28",
     "security": false,

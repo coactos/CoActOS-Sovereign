@@ -147,6 +147,15 @@ function updatePart(t: TenantView & { update: UpdateView }): string {
 ${news ? `<details><summary class="small">What is new</summary>${news}</details>` : ''}${failed}`;
 }
 
+function nightPart(t: TenantView & { update: UpdateView }): string {
+  const n = t.update.nightly;
+  if (!n || t.status === 'suspended') return '';
+  const at = `/api/v1/tenants/${encodeURIComponent(t.domain)}`;
+  const says = t.pinned ? 'Kept on its version, so it does not update itself.' : `${n.on ? 'Updates itself at night' : 'Only security updates at night'}, ${esc(n.timeZone.replaceAll('_', ' '))} time.${t.goes_first ? ' Goes first: it gets a release a day before the others.' : ''}`;
+  const button = (label: string, path: string, body: object) => `<button class="sm quiet" type="button" data-do="PUT" data-path="${path}" data-body="${esc(JSON.stringify(body))}">${label}</button>`;
+  return `<div class="row"><span class="grow small muted">${says}</span>${button(n.on ? 'Turn off' : 'Turn on', `${at}/update`, { nightly: !n.on })}${button(t.goes_first ? 'Go with the others' : 'Go first', `${at}/goes-first`, { first: !t.goes_first })}</div>`;
+}
+
 export function renderDashboard({ tenants, signups, agents, passkeys }: DashboardData): string {
   const agentsAt = (address: string) => agents.orgs.find((o) => o.address === address);
   const elsewhere = agents.orgs.filter((o) => !tenants.some((t) => `https://${t.domain}` === o.address));
@@ -164,6 +173,7 @@ export function renderDashboard({ tenants, signups, agents, passkeys }: Dashboar
 <p class="muted small"><a href="https://${esc(t.domain)}">${esc(t.domain)}</a> · version ${esc(t.version)}${members} · ${esc(t.owner_email)}</p>
 ${t.claimUrl ? `<p class="small">Only the person who should claim it may have this link: <a href="${esc(t.claimUrl)}">claim link</a></p>` : ''}
 ${updatePart(t)}
+${nightPart(t)}
 ${t.status === 'suspended' ? '' : agentPart(`https://${t.domain}`, agentsAt(`https://${t.domain}`), agents, true)}
 <details><summary class="small">More</summary><p class="small muted">Port ${t.port}</p>
 ${identity(t.vtn_did)}
@@ -215,7 +225,7 @@ document.querySelectorAll('[data-do]').forEach(function (b) { b.addEventListener
   err.textContent = '';
   if (b.dataset.type && prompt('This wipes everything the organization has, for good. Type ' + b.dataset.type + ' to go on.') !== b.dataset.type) return;
   if (b.dataset.ask && !confirm(b.dataset.ask)) return;
-  busy(b, call(b.dataset.do, b.dataset.path)).then(reload, fail);
+  busy(b, call(b.dataset.do, b.dataset.path, b.dataset.body ? JSON.parse(b.dataset.body) : undefined)).then(reload, fail);
 }); });
 document.querySelectorAll('[data-passkey]').forEach(function (b) { b.addEventListener('click', function () {
   err.textContent = '';

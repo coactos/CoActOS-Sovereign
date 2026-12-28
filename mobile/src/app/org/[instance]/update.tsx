@@ -5,10 +5,10 @@ import { useRouter } from 'expo-router';
 import type { ServerUpdate } from '@coactos/client-core';
 import { useOrg } from '../../../org-context';
 import { IS_WEB } from '../../../session';
-import { isAway, updateSteps, whileAway } from '../../../update-words';
+import { isAway, placeOf, updateSteps, whileAway } from '../../../update-words';
 import { serverUpdated } from '../../../version-notice';
 import { CheckIcon } from '../../../icons';
-import { Actions, Badge, Body, Button, Card, CardTitle, ErrorText, Note, Screen, SectionTitle, useTheme } from '../../../ui';
+import { Actions, Badge, Body, Button, Card, CardTitle, ErrorText, ModuleRow, Note, Screen, SectionTitle, useTheme } from '../../../ui';
 
 const EVERY_MS = 3000;
 
@@ -62,6 +62,13 @@ export default function UpdateServer() {
     } catch (e) { const why = (e as Error).message; await look(); setError(why); } finally { setBusy(false); }
   };
 
+  const set = async (change: { nightly?: boolean; timeZone?: string }) => {
+    if (!session) return;
+    setError(null);
+    try { setSeen(await session.api.setNightlyUpdates(await session.token(), change)); serverUpdated(session.instance); } catch (e) { setError((e as Error).message); }
+  };
+  const here = Intl.DateTimeFormat().resolvedOptions().timeZone;
+
   const job = seen?.job ?? null;
   return (
     <Screen title="Server update" onBack={() => router.back()}>
@@ -114,6 +121,15 @@ export default function UpdateServer() {
         <Card>
           <CardTitle>{seen.hosted ? 'Nothing to update' : `Version ${seen.version}`}</CardTitle>
           <Note>{seen.hosted ? `${name} is on the newest version, ${seen.version}.` : `This server can’t be updated from here. Whoever looks after the computer it runs on can do it there.`}</Note>
+        </Card>
+      ) : null}
+      {seen && !running && seen.nightly ? (
+        <Card>
+          <ModuleRow label="Update by itself at night" checked={seen.nightly.on}
+            description={`Between 2 and 5 in the morning, ${placeOf(seen.nightly.timeZone)} time. A copy is made first, and put back if the new version does not start.`}
+            onChange={(nightly) => void set(nightly ? { nightly, timeZone: here } : { nightly })} />
+          <Note>Security updates install themselves at night even when this is off.</Note>
+          {here && here !== seen.nightly.timeZone ? <Button label={`Use ${placeOf(here)} time`} kind="link" onPress={() => void set({ timeZone: here })} /> : null}
         </Card>
       ) : null}
     </Screen>

@@ -84,7 +84,7 @@ export function VersionNotice({ org, name, admin }: { org: string; name: string;
     return (
       <Card>
         <CardTitle>{offered.security ? `Security update for ${name}` : `An update for ${name}`}</CardTitle>
-        <Body muted>{offered.security ? `Version ${offered.newest} closes a security problem. Install it as soon as you can.` : `Version ${offered.newest} is out, and its server is on ${offered.version}.`}</Body>
+        <Body muted>{offered.security ? `Version ${offered.newest} closes a security problem. Install it as soon as you can.` : `Version ${offered.newest} is out, and its server is on ${offered.version}.${offered.nightly?.on ? ' It installs itself at night, within a day or two. You can also do it now.' : ''}`}</Body>
         <Actions>
           <Button label="See what is new" onPress={() => router.push(`/org/${orgParam(org)}/update` as never)} />
           {offered.security || s === 'server-too-old' ? null : <Button label="Not now" kind="secondary" onPress={() => { localStorage.setItem(KEY(org), pair); setClosed(pair); }} />}

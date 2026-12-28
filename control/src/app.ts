@@ -5,6 +5,7 @@ import { SIGNUP_COLUMNS, TENANT_COLUMNS, type ControlDb, type SignupRow, type Te
 import { domainFor, nextPort, projectFor, slugify, validateSlug } from './alloc.js';
 import { addAgents } from './agents.js';
 import { addPush } from './push.js';
+import { isTimeZone } from './nightly.js';
 import { addUpdates } from './updates.js';
 import { isVersion } from './releases.js';
 import { addAuth, limiter, same } from './auth.js';
@@ -51,7 +52,12 @@ export function buildApp(db: ControlDb, opts: ControlOpts = {}): FastifyInstance
   const updates = addUpdates(app, db, {
     host: opts.updateHost, releases: opts.releases, atLeast: isVersion(currentVersion) ? currentVersion : '1.0.0', tenant: get,
     guard: async (req) => { if (!isServerOf(req, (req.params as { domain: string }).domain)) await guard(req); },
+    nightly: {
+      tenants: () => all(), zone: isTimeZone(opts.timeZone) ? opts.timeZone : 'America/Los_Angeles',
+      failed: (t, to, error) => notifyOperator(`Nightly update failed: ${t.org_name}`, `<p>The update of ${esc(t.org_name)} (${esc(t.domain)}) to ${esc(to)} last night did not work.</p><p>${esc(error)}</p><p>If the new version did not start, no other server gets it by itself until it has worked here, or a newer version is out.</p>`),
+    },
   });
+  app.decorate('updates', updates); // tests say when it is night
 
   const liveTenants = () => all().filter((t) => t.status !== 'suspended');
   const syncEdgeNow = async () => { if (opts.edgeSync) await opts.edgeSync(liveTenants()); };
@@ -170,6 +176,13 @@ export function buildApp(db: ControlDb, opts: ControlOpts = {}): FastifyInstance
     // With a version of its own it stays out of the updates of all, until it is updated without one.
     db.raw.prepare('UPDATE tenants SET pinned = ? WHERE domain = ?').run(explicit ? 1 : 0, r.domain);
     return { ...toView(get(r.domain)!), update };
+  });
+
+  // Gets each release a day before the others, so that a bad one is found there.
+  app.put<{ Params: { domain: string }; Body: { first?: unknown } | null }>('/api/v1/tenants/:domain/goes-first', { preHandler: guard }, async (req) => {
+    if (!get(req.params.domain)) throw new CtlError(404, 'No such tenant.');
+    db.raw.prepare('UPDATE tenants SET goes_first = ? WHERE domain = ?').run(req.body?.first === true ? 1 : 0, req.params.domain);
+    return toView(get(req.params.domain)!);
   });
 
   app.post<{ Body: Record<string, unknown> | null }>('/api/v1/upgrades', { preHandler: guard }, async (req) => {

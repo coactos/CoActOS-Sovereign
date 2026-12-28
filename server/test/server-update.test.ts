@@ -5,6 +5,7 @@ import { deviceWithVta } from '../scripts/device-sim.ts';
 import { startInstance, type RunningInstance } from './helpers.ts';
 import { InstanceClient } from '@coactos/client-core';
 import { buildApp as buildControl } from '../../control/src/app.ts';
+import { VERSION } from '@coactos/client-core/version';
 import { openDb } from '../../control/src/db.ts';
 
 const db = openDb(':memory:');
@@ -56,6 +57,26 @@ test('only an admin sees and starts an update, and the log says who and which', 
   const e = entries.filter((x) => x.route === '/api/v1/org/server-update');
   assert.ok(e.some((x) => x.status === 200 && x.who?.displayName === 'Ada' && x.params.version === '9.0.0'));
   assert.ok(e.some((x) => x.status === 403 && x.who?.displayName === 'Bob'));
+});
+
+test('an admin turns nightly updates off, and finds a quiet notice after one that happened', async () => {
+  const update = async (over: Partial<Record<'state' | 'step', string>> & { to: string; from: string }) => {
+    db.raw.prepare("UPDATE updates SET automatic = 1, state = ?, step = ?, from_version = ?, to_version = ?, started_at = unixepoch()").run(over.state ?? 'running', over.step ?? 'start', over.from, over.to);
+    await (inst.app as unknown as { announceUpdate(): Promise<void> }).announceUpdate();
+    return (await api.notifications(adaToken)).notifications.filter((n) => n.kind === 'org.updated').map((n) => n.title);
+  };
+  await assert.rejects(api.setNightlyUpdates(bobToken, { nightly: false }), { status: 403 });
+  await assert.rejects(api.setNightlyUpdates(adaToken, { timeZone: 'Mars/Base' }), { status: 400 });
+  assert.equal((await api.serverUpdate(adaToken)).nightly?.on, true);
+  assert.deepEqual((await api.setNightlyUpdates(adaToken, { nightly: false, timeZone: 'Europe/Oslo' })).nightly, { on: false, timeZone: 'Europe/Oslo' });
+  assert.ok((await api.auditLog(adaToken)).entries.some((x) => x.method === 'PUT' && x.route === '/api/v1/org/server-update' && x.params.nightly === 'off'));
+
+  assert.deepEqual(await update({ from: '1.0.0', to: '9.9.9' }), [], 'this server is not that version');
+  assert.deepEqual(await update({ from: '1.0.0', to: VERSION }), [`The server updated itself to version ${VERSION}`]);
+  assert.equal((await update({ from: '1.0.0', to: VERSION })).length, 1, 'said once, however often it starts');
+  assert.equal((await api.notifications(bobToken)).notifications.filter((n) => n.kind === 'org.updated').length, 0);
+  await inst.env.db.query("DELETE FROM app.notifications WHERE kind = 'org.updated'");
+  assert.deepEqual(await update({ from: VERSION, to: '9.9.9', step: 'back' }), ['The nightly update did not work']);
 });
 
 test('a server with no host, or one its host does not know yet, just has nothing to press', async () => {

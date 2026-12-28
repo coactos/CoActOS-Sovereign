@@ -1591,6 +1591,11 @@ export class InstanceClient {
     return this.#call<ServerUpdate>('POST', '/api/v1/org/server-update', { token, body: { version } });
   }
 
+  /** Whether it updates itself at night, and on whose clock. Since 1.0.16. */
+  setNightlyUpdates(token: string, set: { nightly?: boolean; timeZone?: string }) {
+    return this.#call<ServerUpdate>('PUT', '/api/v1/org/server-update', { token, body: set });
+  }
+
   /** Organization admins: changes and sign-in attempts, newest first (100 at a time). */
   auditLog(token: string, opts: { before?: number; did?: string; failures?: boolean } = {}) {
     const q = new URLSearchParams();

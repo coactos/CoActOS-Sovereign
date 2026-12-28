@@ -133,6 +133,7 @@ async function main(command: string): Promise<void> {
   process.on('SIGINT', () => void shutdown('SIGINT'));
 
   await app.listen({ host: config.host, port: config.port });
+  void (app as unknown as { announceUpdate(): Promise<void> }).announceUpdate();
 }
 
 main(process.argv[2] ?? 'start').catch((err) => {

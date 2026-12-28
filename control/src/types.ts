@@ -19,7 +19,7 @@ export type TenantView = Omit<TenantRow, 'last_usage' | 'last_usage_at' | 'claim
 export const toView = (r: TenantRow): TenantView => ({
   domain: r.domain, project: r.project, port: r.port, org_name: r.org_name, owner_email: r.owner_email,
   email_verified: r.email_verified, status: r.status, vtn_did: r.vtn_did, claimed_at: r.claimed_at, created_at: r.created_at,
-  version: r.version, pinned: r.pinned, upgraded_at: r.upgraded_at,
+  version: r.version, pinned: r.pinned, auto_update: r.auto_update, goes_first: r.goes_first, time_zone: r.time_zone, upgraded_at: r.upgraded_at,
   usage: r.last_usage ? JSON.parse(r.last_usage) as Record<string, unknown> : null, usage_at: r.last_usage_at,
 });
 
@@ -66,6 +66,8 @@ export interface ControlOpts {
   updateHost?: UpdateHost;
   /** Looks for the newest release. Absent = `currentVersion` is the newest. */
   releases?: () => Promise<Releases>;
+  /** Whose night it is for organizations that have not said (IANA name). */
+  timeZone?: string;
   /** Tears a tenant down (containers, volumes, files) on delete. */
   destroyer?: Destroyer;
   /** Creates/removes a tenant's public DNS record. */

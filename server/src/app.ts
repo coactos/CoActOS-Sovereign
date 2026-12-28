@@ -941,6 +941,12 @@ document.addEventListener('click', function (e) {
     req.auditNote = { params: { version: String(req.body?.version) }, status: 200 };
     return started;
   });
+  app.put<Body>(`${API}/org/server-update`, auth, async (req) => {
+    const set = await serverUpdate.set(req.member!, req.body as { nightly?: unknown; timeZone?: unknown } | null);
+    if (typeof req.body?.nightly === 'boolean') req.auditNote = { params: { nightly: req.body.nightly ? 'on' : 'off' }, status: 200 };
+    return set;
+  });
+  app.decorate('announceUpdate', () => serverUpdate.announce(deps.db, notifications));
 
   app.get<{ Querystring: { before?: string; did?: string; failures?: string } }>(`${API}/audit`, auth, async (req) =>
     audit.list(req.member!, { before: req.query.before, did: req.query.did, failures: req.query.failures === '1' }));

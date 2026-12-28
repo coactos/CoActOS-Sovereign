@@ -156,7 +156,7 @@ const destroyer = process.env.CONTROL_INSTANCES_DIR
 
 // Without a token everything here is open to anyone, which is only for trying it out on one's own computer.
 if (process.env.CONTROL_PUBLIC_URL?.startsWith('https:') && !process.env.CONTROL_ADMIN_TOKEN) throw new Error('CONTROL_ADMIN_TOKEN is not set.');
-const app = buildApp(db, { push, provisioner, edgeSync, setupOpener: openSetup, mailer, notifyEmail, upgrader, updateHost, releases: process.env.CONTROL_RELEASES === 'off' ? undefined : () => fetchReleases(), destroyer, dns, currentVersion: process.env.CONTROL_CURRENT_VERSION, publicUrl: process.env.CONTROL_PUBLIC_URL, pushToken: process.env.CONTROL_PUSH_TOKEN, adminToken: process.env.CONTROL_ADMIN_TOKEN ?? undefined, landingUrl: process.env.CONTROL_LANDING_URL?.trim() || undefined });
+const app = buildApp(db, { push, provisioner, edgeSync, setupOpener: openSetup, mailer, notifyEmail, upgrader, updateHost, releases: process.env.CONTROL_RELEASES === 'off' ? undefined : () => fetchReleases(), timeZone: process.env.CONTROL_TIME_ZONE?.trim() || undefined, destroyer, dns, currentVersion: process.env.CONTROL_CURRENT_VERSION, publicUrl: process.env.CONTROL_PUBLIC_URL, pushToken: process.env.CONTROL_PUSH_TOKEN, adminToken: process.env.CONTROL_ADMIN_TOKEN ?? undefined, landingUrl: process.env.CONTROL_LANDING_URL?.trim() || undefined });
 
 const shutdown = (signal: string) => {
   console.log(`[control] ${signal}: shutting down`);
