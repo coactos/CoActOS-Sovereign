@@ -11,12 +11,13 @@ OFFSITE_CONF="${OFFSITE_CONF:-$HOME/.config/coactos/offsite.env}"
 export OFFSITE_CONF
 umask 077
 
-for tool in age rclone; do
-  command -v "$tool" >/dev/null 2>&1 && continue
-  if command -v apt-get >/dev/null 2>&1; then echo "Installing $tool"; apt-get install -y "$tool" >/dev/null
-  elif command -v brew >/dev/null 2>&1; then echo "Installing $tool"; brew install "$tool" >/dev/null
-  else echo "Install $tool first, then run this again." >&2; exit 1; fi
-done
+if command -v apt-get >/dev/null 2>&1; then
+  for tool in age rclone; do
+    command -v "$tool" >/dev/null 2>&1 || { echo "Installing $tool"; apt-get install -y "$tool" >/dev/null; }
+  done
+fi
+. ./offsite-tools.sh
+make_tools
 
 ask() { printf '%s: ' "$1" >&2; IFS= read -r answer; printf '%s' "$answer" | tr -d ' \r'; }
 fits() { printf '%s' "$1" | grep -Eq "$2" || { echo "$3" >&2; exit 1; }; }
@@ -35,8 +36,8 @@ new_key=
 if [ -z "$recipient" ]; then
   new_key="$HOME/coactos-backup-key.txt"
   [ ! -e "$new_key" ] || { echo "There is a key in $new_key already. Give its public key, or move it away first." >&2; exit 1; }
-  age-keygen -o "$new_key" 2>/dev/null
-  recipient="$(age-keygen -y "$new_key")"
+  new_key > "$new_key"
+  recipient="$(public_part "$new_key")"
 fi
 fits "$recipient" '^age1[a-z0-9]+$' 'That is not a public backup key. It starts with age1.'
 
@@ -60,7 +61,7 @@ echo "Making the first backup"
 if [ -n "$new_key" ]; then
   echo "Reading it back"
   . "$OFFSITE_CONF"
-  rclone lsf "coactos:$bucket/" | sed 's#/$##' | while IFS= read -r project; do AGE_IDENTITY="$new_key" ./offsite-restore.sh "$project" latest --check; done
+  rclone lsf "coactos:$bucket/" </dev/null | sed 's#/$##' | while IFS= read -r project; do AGE_IDENTITY="$new_key" ./offsite-restore.sh "$project" latest --check </dev/null; done
 fi
 
 log="$(dirname "$OFFSITE_CONF")/offsite.log"

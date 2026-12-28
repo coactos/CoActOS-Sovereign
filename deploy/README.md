@@ -98,12 +98,20 @@ runs every night from then on (systemd on Linux, launchd on a Mac):
 ./offsite-setup.sh
 ```
 
+It encrypts with `age` and sends with `rclone`. On Debian and Ubuntu it installs them; on a Mac, or where they
+can't be installed, it runs them in a small Docker image instead, so an older computer will do too.
+
 ```bash
 ./offsite-backup.sh                                # all of them now
 ./offsite-restore.sh <project>                     # which backups there are
 ./offsite-restore.sh <project> latest --check      # can the newest be restored? Changes nothing
 ./offsite-restore.sh <project> latest              # restore it (asks first)
 ```
+
+On the computer that hosts organizations there is also a project called `hosting`: the list of them, and the
+`.env` files of the control service and of each organization. Restoring it only puts these files in a folder here.
+To use them, stop `coactos-control`, put `control.db` where `CONTROL_DB` points (and remove its `-wal` and `-shm`
+files), `control.env` at `control/.env`, and each `instances/<domain>.env` at `instances/<domain>/.env`.
 
 The last two need the private key in `~/coactos-backup-key.txt`. Take it from your password manager, and delete
 the file afterwards. The newest 30 backups are kept (`KEEP`). `<project>` is `COMPOSE_PROJECT_NAME` in the `.env`.
