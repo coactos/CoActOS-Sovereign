@@ -5,6 +5,8 @@
  */
 import { useSyncExternalStore } from 'react';
 import { AppState } from 'react-native';
+import { registerPush } from './org-push';
+import { devicePushRegistration } from './push';
 import { browserClient, IS_WEB, knownOrgs, openOrg, WEB_INSTANCE } from './session';
 
 export interface OrgUnread { org: string; orgName: string; unread: number; /** Chat messages not read on this device. */ messages: number; /** Changes whenever something new arrives. */ latest: number }
@@ -46,6 +48,7 @@ async function follow(org: string, me: AbortController) {
       const s = await openOrg(org);
       const r = await s.api.events(await s.token(), cursors, cursors.notificationsSince === undefined ? 0 : 25, me.signal);
       failures = 0;
+      void registerPush(s, devicePushRegistration);
       if (me.signal.aborted) break;
       patch(org, { unread: r.unreadNotifications, messages: r.unreadMessages ?? 0, latest: r.latestNotification });
       cursors = { since: r.latestSeq, notificationsSince: r.latestNotification };

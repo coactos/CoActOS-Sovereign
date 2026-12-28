@@ -8,6 +8,7 @@ import { buildApp } from './app.js';
 import { agentsTokenFor } from './agents.js';
 import { makeDestroyer, makeEdgeSyncer, makeProvisioner, makeUpgrader, type ProvisionerIO } from './provision.js';
 import { makeCloudflareDns } from './dns.js';
+import { PushGateway, readPushKeys } from './push-gateway.js';
 
 const execP = promisify(execFile);
 
@@ -87,6 +88,15 @@ const dns = process.env.CLOUDFLARE_API_TOKEN && process.env.CLOUDFLARE_ZONE_ID &
   : undefined;
 console.log(`[control] dns: ${dns ? 'cloudflare' : 'disabled'}`);
 
+// A wrong key must not stop the dashboard and everything else here.
+let push: PushGateway | undefined;
+if (process.env.CONTROL_PUSH_KEYS) {
+  try {
+    push = new PushGateway(readPushKeys(process.env.CONTROL_PUSH_KEYS), { teamId: process.env.CONTROL_APNS_TEAM_ID?.trim(), bundleId: process.env.CONTROL_APNS_BUNDLE_ID?.trim() });
+  } catch (e) { console.error('[control] push keys not usable:', (e as Error).message); }
+}
+console.log(`[control] notifications: iPhone ${push?.sends('apns') ? 'on' : 'off'}, Android ${push?.sends('fcm') ? 'on' : 'off'}`);
+
 const host = process.env.HOST ?? '127.0.0.1';
 const port = Number(process.env.PORT ?? 8789);
 const dbPath = process.env.CONTROL_DB ?? '/data/control.db';
@@ -138,7 +148,7 @@ const destroyer = process.env.CONTROL_INSTANCES_DIR
 
 // Without a token everything here is open to anyone, which is only for trying it out on one's own computer.
 if (process.env.CONTROL_PUBLIC_URL?.startsWith('https:') && !process.env.CONTROL_ADMIN_TOKEN) throw new Error('CONTROL_ADMIN_TOKEN is not set.');
-const app = buildApp(db, { provisioner, edgeSync, setupOpener: openSetup, mailer, notifyEmail, upgrader, destroyer, dns, currentVersion: process.env.CONTROL_CURRENT_VERSION, publicUrl: process.env.CONTROL_PUBLIC_URL, pushToken: process.env.CONTROL_PUSH_TOKEN, adminToken: process.env.CONTROL_ADMIN_TOKEN ?? undefined, landingUrl: process.env.CONTROL_LANDING_URL?.trim() || undefined });
+const app = buildApp(db, { push, provisioner, edgeSync, setupOpener: openSetup, mailer, notifyEmail, upgrader, destroyer, dns, currentVersion: process.env.CONTROL_CURRENT_VERSION, publicUrl: process.env.CONTROL_PUBLIC_URL, pushToken: process.env.CONTROL_PUSH_TOKEN, adminToken: process.env.CONTROL_ADMIN_TOKEN ?? undefined, landingUrl: process.env.CONTROL_LANDING_URL?.trim() || undefined });
 
 const shutdown = (signal: string) => {
   console.log(`[control] ${signal}: shutting down`);

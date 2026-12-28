@@ -35,6 +35,7 @@ test('Android: no key in a cloud backup; a transfer straight to a new phone keep
   const manifest = read('android/app/src/main/AndroidManifest.xml');
   assert.match(manifest, /dataExtractionRules="@xml\/data_extraction_rules"/);
   assert.match(manifest, /fullBackupContent="@xml\/backup_rules"/);
+  assert.equal(manifest.split('default_notification_icon').length, 2);
 });
 
 test('iPhone: the same files are marked, also in a project patched before', () => {

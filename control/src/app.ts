@@ -4,6 +4,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { SIGNUP_COLUMNS, TENANT_COLUMNS, type ControlDb, type SignupRow, type TenantRow, type TenantStatus } from './db.js';
 import { domainFor, nextPort, projectFor, slugify, validateSlug } from './alloc.js';
 import { addAgents } from './agents.js';
+import { addPush } from './push.js';
 import { addAuth, limiter, same } from './auth.js';
 import { esc, renderClaim, renderDashboard, renderLogin, renderVerified, renderWizard } from './render.js';
 import { CtlError, toView, type ControlOpts, type Provisioner, type Upgrader } from './types.js';
@@ -58,6 +59,8 @@ export function buildApp(db: ControlDb, opts: ControlOpts = {}): FastifyInstance
       ...(publicBaseUrl.startsWith('https:') ? { 'strict-transport-security': 'max-age=31536000' } : {}),
     });
   });
+
+  addPush(app, db, opts.push);
 
   app.get('/healthz', { logLevel: 'warn' }, async () => ({ ok: true, control: true }));
 

@@ -106,6 +106,14 @@ export function openDb(path: string): ControlDb {
       most_month_cents INTEGER NOT NULL,
       token            TEXT NOT NULL,
       placed           INTEGER NOT NULL DEFAULT 0
+    );
+    -- A phone's push address for one organization, found by the hash of the handle its server has.
+    CREATE TABLE IF NOT EXISTS phones (
+      hash     TEXT PRIMARY KEY,
+      platform TEXT NOT NULL,
+      token    TEXT NOT NULL,
+      route    TEXT,
+      used_at  INTEGER NOT NULL DEFAULT (unixepoch())
     )`);
   // Backward-compatible additive columns (no-ops on a fresh DB).
   addColumnIfMissing(raw, 'tenants', 'version', "version TEXT NOT NULL DEFAULT '1.0.0'");

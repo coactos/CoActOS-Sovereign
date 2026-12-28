@@ -37,7 +37,6 @@ import { VoteService } from './decisions/vote-service.js';
 import { TensionService } from './decisions/tension-service.js';
 import { AgreementService } from './agreements/agreement-service.js';
 import { ChatService } from './chat/chat-service.js';
-import { ApnsFcmPushSender, type PushConfig } from './push/apns-fcm.js';
 import type { PushSender } from './push/push.js';
 import { NotificationContentBox } from './notifications/content-box.js';
 import { EventBus } from './events/event-bus.js';
@@ -67,7 +66,7 @@ import { registerConnectRoutes } from './agents/connect-routes.js';
 import { AgentHostingService } from './agents/agent-hosting.js';
 import { AgentTools, type CallNote } from './agents/agent-tools.js';
 import { answerMcp, mcpError } from './agents/mcp.js';
-import { VERSION } from '@coactos/client-core/version';
+import { OLDEST_APP, VERSION } from '@coactos/client-core/version';
 
 declare module 'fastify' {
   interface FastifyRequest {
@@ -104,10 +103,8 @@ export interface AppDeps {
   agentsToken?: string;
   /** Called when the founding admin claims the instance (push to the control plane). */
   onClaimed?: (info: { domain: string; vtnDid: string }) => void | Promise<void>;
-  /** Where content-free push notifications go (default: direct APNs/FCM). */
+  /** Tells phones whose app is closed that there is something new. Absent = they are not told. */
   push?: PushSender;
-  /** Credentials for a self-hosted push sender (APNs key + FCM service account). */
-  pushConfig?: PushConfig;
   /** A stand-in for Stripe, for tests only. There is no setting for it. */
   stripeApi?: string;
   /** Per-IP limit on API requests per minute (default 600), and per-member limit on changes (default 120). */
@@ -130,7 +127,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const devices = new DeviceService({ db: deps.db, publicUrl: deps.publicUrl, trust: deps.trust });
   const governance = new GovernanceService({ db: deps.db, registry });
   const bus = new EventBus();
-  const push = deps.push ?? new ApnsFcmPushSender(deps.pushConfig ?? {});
+  const push = deps.push;
   const notifications = new NotificationService({ db: deps.db, bus, push, box: new NotificationContentBox(readSecret(deps.secretsDir, 'notification_secret')), domain: deps.domain });
   const members = new MemberService({
     devices,
@@ -350,6 +347,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       service: 'coactos-instance',
       apiVersion: API_VERSION,
       version: VERSION,
+      oldestApp: OLDEST_APP,
       gitSha: BUILD_SHA,
       domain: deps.domain,
       publicUrl: deps.publicUrl,

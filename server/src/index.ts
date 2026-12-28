@@ -19,6 +19,7 @@ import { backfillOrgCredentials } from './trust/membership-credentials.js';
 import { createDatabase, migrate, waitForDatabase } from './db/index.js';
 import { openTrustDb } from './trust/trust-db.js';
 import { buildApp } from './app.js';
+import { PushServiceSender } from './push/push.js';
 import { computeUsageDigest, pushClaimed, pushUsage } from './control/control-plane.js';
 import { VERSION } from '@coactos/client-core/version';
 
@@ -89,7 +90,7 @@ async function main(command: string): Promise<void> {
     publicUrl: config.publicUrl,
     webDir: config.webDir,
     directoryUrl: config.directoryUrl,
-    pushConfig: config.push,
+    push: config.pushUrl ? new PushServiceSender(config.pushUrl) : undefined,
     agentsToken: config.agentsToken,
     onClaimed: async (info) => {
       await pushClaimed(controlCfg, info.domain, info.vtnDid);

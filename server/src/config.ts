@@ -6,7 +6,6 @@
  * local development and tests.
  */
 import { join, resolve } from 'node:path';
-import type { PushConfig } from './push/apns-fcm.js';
 
 export interface Config {
   /** Public DNS name of the instance, e.g. org.example.com. */
@@ -30,8 +29,8 @@ export interface Config {
   controlToken: string | undefined;
   /** What the agent service signs in with here. Unset = no hosted agents. */
   agentsToken: string | undefined;
-  /** Native push credentials (APNs key + FCM service account). Unset = no push. */
-  push: PushConfig;
+  /** The service that reaches phones whose app is closed (see push/push.ts). Unset = they are not told. */
+  pushUrl: string | undefined;
   /** The org's attached trust hub (utility server) — Option A. Unset = standalone. */
   trustHub: TrustHubConfig;
 }
@@ -56,6 +55,7 @@ function required(name: string): string {
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const domain = (env.COACTOS_DOMAIN?.trim() || required('COACTOS_DOMAIN')).toLowerCase();
+  const pushUrl = env.COACTOS_PUSH_URL?.trim() || 'https://control.coactos.com';
   const dataDir = resolve(env.COACTOS_DATA_DIR ?? '/data');
   return {
     domain,
@@ -70,14 +70,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     controlUrl: env.COACTOS_CONTROL_URL?.trim().replace(/\/+$/, '') || undefined,
     controlToken: env.COACTOS_CONTROL_TOKEN?.trim() || undefined,
     agentsToken: env.COACTOS_AGENTS_TOKEN?.trim() || undefined,
-    push: {
-      apns: env.COACTOS_APNS_KEY_PATH?.trim()
-        ? { keyPath: env.COACTOS_APNS_KEY_PATH.trim(), keyId: env.COACTOS_APNS_KEY_ID?.trim() ?? '', teamId: env.COACTOS_APNS_TEAM_ID?.trim() ?? '', bundleId: env.COACTOS_APNS_BUNDLE_ID?.trim() ?? '', environment: env.COACTOS_APNS_ENVIRONMENT?.trim() === 'sandbox' ? 'sandbox' : 'production' }
-        : undefined,
-      fcm: env.COACTOS_FCM_SERVICE_ACCOUNT_PATH?.trim()
-        ? { serviceAccountPath: env.COACTOS_FCM_SERVICE_ACCOUNT_PATH.trim(), projectId: env.COACTOS_FCM_PROJECT_ID?.trim() || undefined }
-        : undefined,
-    },
+    pushUrl: pushUrl === 'off' ? undefined : pushUrl.replace(/\/+$/, ''),
     trustHub: {
       url: env.COACTOS_TRUST_HUB_URL?.trim().replace(/\/+$/, '') || undefined,
       vtn: env.COACTOS_TRUST_HUB_VTN?.trim() || undefined,

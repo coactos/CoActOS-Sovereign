@@ -18,7 +18,7 @@ import { IdentityError, storedLog } from '../identity/member-identity.js';
 import { isPerson } from '../agents/agent-standing.js';
 import type { AuthedMember } from '../identity/member-service.js';
 import type { EventBus } from '../events/event-bus.js';
-import type { PushMessage, PushSender } from '../push/push.js';
+import { isPushHandle, type PushSender } from '../push/push.js';
 
 const MAX_PAYLOAD = 64 * 1024;
 
@@ -46,12 +46,10 @@ export class ChatService {
     return { deviceId: await this.#deviceOf(m) };
   }
 
-  async registerPush(m: AuthedMember, body: { token?: unknown; platform?: unknown }) {
+  async registerPush(m: AuthedMember, body: { token?: unknown }) {
     const deviceId = await this.#deviceOf(m);
-    const valid = typeof body.token === 'string' && body.token.length <= 300 && (body.platform === 'apns' || body.platform === 'fcm');
-    const token = valid ? (body.token as string) : null;
-    const platform = valid ? (body.platform as 'apns' | 'fcm') : null;
-    await this.#db.query('UPDATE app.chat_devices SET push_token = $2, push_platform = $3 WHERE id = $1', [deviceId, token, platform]);
+    const token = isPushHandle(body.token) ? body.token : null;
+    await this.#db.query('UPDATE app.chat_devices SET push_token = $2 WHERE id = $1', [deviceId, token]);
     return { deviceId, push: Boolean(token) };
   }
 
@@ -176,7 +174,7 @@ export class ChatService {
 
   /** Someone left the organization: they leave every conversation, new keys are made without them, and nothing is pushed to them. */
   async memberLeft(identityUuid: string) {
-    await this.#db.query('UPDATE app.chat_devices SET push_token = NULL, push_platform = NULL WHERE identity_uuid = $1', [identityUuid]);
+    await this.#db.query('UPDATE app.chat_devices SET push_token = NULL WHERE identity_uuid = $1', [identityUuid]);
     const convs = (await this.#db.query('SELECT conversation_id FROM app.conversation_members WHERE identity_uuid = $1 AND left_epoch IS NULL', [identityUuid])).rows;
     for (const c of convs) await this.#tx(async (q) => this.#setMembers(q, c.conversation_id, { remove: [identityUuid] }));
   }
@@ -419,20 +417,20 @@ export class ChatService {
     this.#bus.emit(identityUuids, { ...event, type: String(event.type) });
   }
 
-  async #offlineDevices(identityUuids: string[]): Promise<Array<{ id: string; push_token: string; push_platform: string }>> {
+  async #offlineDevices(identityUuids: string[]): Promise<Array<{ id: string; push_token: string }>> {
     if (!identityUuids.length) return [];
     return (await this.#db.query(
-      'SELECT id, push_token, push_platform FROM app.chat_devices WHERE identity_uuid = ANY($1) AND push_token IS NOT NULL AND push_platform IS NOT NULL AND revoked_at IS NULL', [identityUuids],
-    )).rows.filter((d) => !this.#bus.isOnline(d.id));
+      'SELECT id, push_token FROM app.chat_devices WHERE identity_uuid = ANY($1) AND push_token IS NOT NULL AND revoked_at IS NULL', [identityUuids],
+    )).rows.filter((d) => isPushHandle(d.push_token) && !this.#bus.isOnline(d.id));
   }
 
   /** Content-free push to devices that were not connected. */
-  async #pushNewMessage(devices: Array<{ id: string; push_token: string; push_platform: string }>, conversationId: string) {
+  async #pushNewMessage(devices: Array<{ id: string; push_token: string }>, conversationId: string) {
     if (!devices.length) return;
     const org = (await this.#db.query('SELECT org_name FROM app.instance WHERE id = 1')).rows[0]?.org_name ?? 'CoActOS';
-    await this.#push.send(devices.map((d) => ({
-      platform: d.push_platform === 'fcm' ? 'fcm' : 'apns',
-      to: d.push_token, title: org, body: 'You have a new message',
+    // Nobody waits for it.
+    void this.#push.send(devices.map((d) => ({
+      to: d.push_token, kind: 'message' as const, title: org,
       data: { conversationId, instance: this.#domain },
     })));
   }

@@ -1,8 +1,8 @@
 /**
  * Native push notifications (APNs on iOS, FCM on Android).
  *
- * The device shell receives pushes; the instance server sends content-free
- * wake-ups (see `server/src/push`). This module is the only place that names
+ * The device shell receives pushes; the organization's server has CoActOS's
+ * sending service say that there is something new (see `server/src/push`). This module is the only place that names
  * `@capacitor/push-notifications`, mirroring the biometric port (`biometric.ts`):
  * imported (so it registers on `Capacitor.Plugins`), gated on a native platform,
  * and a no-op in a browser or the plain web app.
@@ -23,6 +23,8 @@ export interface PushPort {
   requestPermissions(): Promise<unknown>;
   register(): Promise<unknown>;
   addListener(event: string, cb: (arg: unknown) => void): Promise<unknown>;
+  /** Android only: the kind of notification these are, which decides whether they pop up. */
+  createChannel?(channel: { id: string; name: string; importance: 4; visibility: 0 }): Promise<unknown>;
 }
 
 /** The push plugin when this is the native shell; null in a browser / web app. */
@@ -34,6 +36,7 @@ export function pushPort(): PushPort | null {
     requestPermissions: () => p.requestPermissions!(),
     register: () => p.register!(),
     addListener: (event, cb) => p.addListener!(event, cb),
+    ...(pushPlatform() === 'fcm' ? { createChannel: (c) => p.createChannel!(c) } : {}),
   };
 }
 
@@ -76,6 +79,8 @@ export function requestPushRegistration(
       void port.addListener('registrationError', () => finish(null)).catch(() => {});
       void Promise.resolve().then(() => port.requestPermissions()).then((answer) => {
         if ((answer as { receive?: string } | null)?.receive === 'denied') { finish(null); return undefined; }
+        // The same id as in control/src/push-gateway.ts. On a locked phone Android hides what these say if the person asked it to.
+        void port.createChannel?.({ id: 'news', name: 'Messages and news', importance: 4, visibility: 0 }).catch(() => {});
         if (!settled) timer = setTimeout(() => finish(null), timeoutMs);
         return port.register();
       }).catch(() => finish(null));

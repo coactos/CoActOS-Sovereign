@@ -1,4 +1,5 @@
 /** Leaving an organization, removing someone from it, and taking one you are no longer in off this phone. */
+import { forgetPush } from './org-push';
 import { useState } from 'react';
 import { useRouter } from 'expo-router';
 import type { DeparturePreview, MemberSummary } from '@coactos/client-core';
@@ -13,6 +14,7 @@ import { Body, Button, Card, CardTitle, ErrorText } from './ui';
 
 /** This phone no longer lists the organization. */
 export async function forgetOrg(url: string): Promise<void> {
+  void forgetPush(url);
   await (await getDevice()).instances.remove(url);
   if (currentOrg.get() === url) currentOrg.set((await knownOrgs())[0]?.url ?? PERSONAL_PLACE);
 }

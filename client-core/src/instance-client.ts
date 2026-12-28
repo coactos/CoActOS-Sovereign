@@ -51,6 +51,8 @@ export interface InstanceInfo {
   vtnDid: string | null;
   /** Build version (the repo-wide SemVer). */
   version?: string;
+  /** The oldest app it works with. Absent on servers from before 1.0.11. */
+  oldestApp?: string;
   /** Git commit the image was built from, when known. */
   gitSha?: string | null;
 }
@@ -1273,8 +1275,9 @@ export class InstanceClient {
   chatMe(token: string) {
     return this.#call<{ deviceId: string }>('GET', '/api/v1/chat/me', { token });
   }
-  registerPushToken(token: string, pushToken: string | null, platform?: 'apns' | 'fcm') {
-    return this.#call<{ deviceId: string; push: boolean }>('POST', '/api/v1/chat/push-token', { token, body: { token: pushToken, platform } });
+  /** Where to send word when this phone's app is closed: the handle `registerPhone` gave for this organization. */
+  registerPushToken(token: string, handle: string | null) {
+    return this.#call<{ deviceId: string; push: boolean }>('POST', '/api/v1/chat/push-token', { token, body: { token: handle } });
   }
   chatDirectory(token: string, dids: string[]) {
     return this.#call<{ members: import('./chat/directory.js').DirectoryEntry[] }>('GET', `/api/v1/chat/directory?dids=${encodeURIComponent(dids.join(','))}`, { token });

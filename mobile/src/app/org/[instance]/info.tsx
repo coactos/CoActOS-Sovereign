@@ -5,6 +5,7 @@ import { useOrg } from '../../../org-context';
 import { orgParam } from '../../../session';
 import { useLoad } from '../../../use-load';
 import { DocumentIcon, GroupsIcon, LockIcon, MembersIcon } from '../../../icons';
+import { useStanding } from '../../../version-notice';
 import { Body, Card, CardTitle, ErrorText, Identifier, Note, PageTitle, Row, Screen, SectionTitle, shortDid, useTheme } from '../../../ui';
 
 export default function OrgInfo() {
@@ -14,6 +15,7 @@ export default function OrgInfo() {
   // The page anyone can open says the rest: its description, picture and how many members it has.
   const page = useLoad((s, tok) => s.api.orgLanding(tok), []);
   const inside = useLoad(async (s, tok) => (await s.api.circles(tok)).circles.filter((c) => c.vtcDid && !c.archived), []);
+  const { server } = useStanding(session?.instance ?? null);
   const base = session ? `/org/${orgParam(session.instance)}` : '';
   const logo = page.data?.logoUrl ?? null;
   return (
@@ -26,7 +28,7 @@ export default function OrgInfo() {
             <PageTitle>{me.org.name}</PageTitle>
             {page.data?.description ? <Body>{page.data.description}</Body> : null}
             {page.data ? <Note>{`${page.data.memberCount} ${page.data.memberCount === 1 ? 'member' : 'members'}`}</Note> : null}
-            <Note>{me.org.domain}</Note>
+            <Note>{`${me.org.domain}${server ? ` · Server version ${server}` : ''}`}</Note>
           </Card>
 
           <SectionTitle>Identity</SectionTitle>

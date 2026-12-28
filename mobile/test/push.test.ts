@@ -1,6 +1,7 @@
 /** Native push (M2): the Capacitor port, platform choice, registration and tap-through. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { forgetPush, registerPush } from '../src/org-push.js';
 import { devicePushRegistration, onPushActionPerformed, pushAvailable, pushDestination, pushPort, requestPushRegistration, type PushPort } from '../src/push.js';
 
 test('the push port is wired only on the native shell', () => {
@@ -11,7 +12,7 @@ test('the push port is wired only on the native shell', () => {
   try {
     const port = pushPort();
     assert.ok(port, 'a native platform must produce a port');
-    assert.deepEqual(Object.keys(port).sort(), ['addListener', 'register', 'requestPermissions']);
+    assert.deepEqual(Object.keys(port).sort(), ['addListener', 'createChannel', 'register', 'requestPermissions']);
   } finally {
     delete g.androidBridge;
   }
@@ -72,4 +73,35 @@ test('a tapped message opens its conversation, on both kinds of phone', () => {
   assert.equal(pushDestination({ kind: 'notification', instance: 'coop.example.com' }, orgs), '/notifications');
   assert.equal(pushDestination({ ...data, instance: 'other.example.com' }, orgs), '/notifications');
   assert.equal(pushDestination({ ...data, conversationId: '../x' }, orgs), '/notifications');
+});
+
+test('each organization gets a handle of its own, never the phone’s address, and it stops working after leaving', async () => {
+  const kept = new Map<string, string>();
+  const g = globalThis as { localStorage?: unknown; fetch: typeof fetch };
+  const before = { localStorage: g.localStorage, fetch: g.fetch };
+  const asked: Array<{ method: string; body: Record<string, unknown> }> = [];
+  let up = false;
+  Object.defineProperty(g, 'localStorage', { configurable: true, value: { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => kept.set(k, v), removeItem: (k: string) => kept.delete(k) } });
+  g.fetch = (async (_url: string, init: RequestInit) => {
+    if (!up) throw new Error('offline');
+    const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+    asked.push({ method: init.method!, body });
+    return new Response(JSON.stringify({ handle: body.handle ?? `handle-${asked.length}` }));
+  }) as typeof fetch;
+  try {
+    const told: string[] = [];
+    const org = (instance: string) => ({ instance, token: async () => 't', api: { registerPushToken: async (_t: string, h: string) => { told.push(`${instance} ${h}`); } } }) as unknown as Parameters<typeof registerPush>[0];
+    const phone = async () => ({ token: 'real-address', platform: 'fcm' as const });
+    await registerPush(org('a'), phone);
+    assert.deepEqual(told, [], 'offline');
+    up = true;
+    await registerPush(org('a'), phone); await registerPush(org('a'), phone); await registerPush(org('b'), phone);
+    assert.deepEqual(told, ['a handle-1', 'b handle-2']);
+    await forgetPush('a');
+    assert.deepEqual(asked.at(-1), { method: 'DELETE', body: { handle: 'handle-1' } });
+    assert.equal(kept.size, 1);
+  } finally {
+    Object.defineProperty(g, 'localStorage', { configurable: true, value: before.localStorage });
+    g.fetch = before.fetch;
+  }
 });

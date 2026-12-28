@@ -13,6 +13,7 @@
  *   android/…/mipmap-{mdpi..xxxhdpi}/ic_launcher.png             48…192   legacy launcher icon
  *   android/…/mipmap-{mdpi..xxxhdpi}/ic_launcher_round.png       48…192   round launchers
  *   android/…/mipmap-{mdpi..xxxhdpi}/ic_launcher_foreground.png  108…432  108dp adaptive layer
+ *   android/…/drawable-{mdpi..xxxhdpi}/ic_stat_news.png         24…96    white mark, for notifications
  *   android/…/drawable{,-port-*,-land-*}/splash.png             white + mark launch background
  *   android/…/values/ic_launcher_background.xml                 adaptive background colour
  *   android/…/mipmap-anydpi-v26/ic_launcher{,_round}.xml        adaptive icon wiring
@@ -503,6 +504,8 @@ function android(icon, mark) {
     const roundBox = Math.round(legacy * 0.74);
     const round = circleMask(centeredMark(mark, legacy, legacy, roundBox, roundBox, [...WHITE, 255]));
     written.push(write(join(dir, 'ic_launcher_round.png'), encodePng(round)));
+    // Android draws a notification's icon as a flat white shape; a full icon would be a white square.
+    written.push(write(join(ANDROID_RES, `drawable-${bucket}`, 'ic_stat_news.png'), encodePng(silhouette(mark, Math.round(24 * scale)))));
     written.push(write(join(dir, 'ic_launcher_foreground.png'), encodePng(centeredMark(mark, layer, layer, ink, ink))));
   }
   for (const name of ['ic_launcher.xml', 'ic_launcher_round.xml']) {

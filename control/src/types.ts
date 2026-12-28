@@ -1,4 +1,5 @@
 import type { TenantRow } from './db.js';
+import type { PushGateway } from './push-gateway.js';
 
 export class CtlError extends Error {
   statusCode: number;
@@ -74,6 +75,8 @@ export interface ControlOpts {
   /** Public base URL for building verification links (e.g. https://sovereign.coactos.com). */
   publicUrl?: string;
   adminToken?: string;
+  /** Sends to phones. Absent = phones can register, and nothing is sent. */
+  push?: PushGateway;
   /** The page that says what CoActOS is, for people who end up here by mistake. */
   landingUrl?: string;
 }

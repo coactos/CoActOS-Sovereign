@@ -49,6 +49,10 @@ if (!manifest.includes('android:dataExtractionRules=')) {
       '<application\n        android:allowBackup="true"\n        android:dataExtractionRules="@xml/data_extraction_rules"\n        android:fullBackupContent="@xml/backup_rules"',
     );
   }
-  writeFileSync(manifestPath, manifest);
 }
+// Which icon a notification has (patch-icons.mjs draws it).
+if (!manifest.includes('default_notification_icon')) {
+  manifest = manifest.replace('</application>', '    <meta-data android:name="com.google.firebase.messaging.default_notification_icon" android:resource="@drawable/ic_stat_news" />\n    </application>');
+}
+writeFileSync(manifestPath, manifest);
 console.log('[patch-android-backup] Android Auto Backup rules applied.');

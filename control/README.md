@@ -16,6 +16,7 @@ plane only records the resulting `vtn_did`.
 - `src/app.ts` — REST API + HTML pages.
 - `src/auth.ts` — signing in: passkeys, sessions, the admin token.
 - `src/agents.ts` — which organizations may have hosted agents, and the connection to the agent server.
+- `src/push.ts`, `src/push-gateway.ts` — notifications on phones whose app is closed.
 - `src/render.ts` — sign-in, dashboard, wizard, verified and claim pages.
 
 ## Signing in
@@ -39,6 +40,23 @@ and says what its agents cost. Nothing connects to it, and its own ceiling can't
 restarts it. For one that is not, you get the line to put there. Setting the number to 0 stops its
 agents, and so does suspending the organization. Lines added to an organization's `.env` by hand are
 kept when it is upgraded.
+
+## Notifications on phones
+
+A notification for a closed app has to be signed with the app's own Apple and Google keys, so only this
+service has them. A phone registers here and gets a random handle for each organization; the
+organization's server sends with that handle and never sees the phone's real address. Any server may
+send, hosted here or not. What arrives is the organization's name and one of two fixed texts. Nothing
+that is sent is stored, only the phone's address, under the hash of its handle.
+
+Put the keys in one folder that only root can read, outside the repository, and nothing else in it:
+
+- Apple's `.p8` keys as they were downloaded (`AuthKey_<key id>.p8`), one or more. Which of them fits a
+  phone, and whether its app came from the store or a computer, is found by trying.
+- Google's service account key, any name ending in `.json` (Firebase console → Project settings →
+  Service accounts). This is not the app's `google-services.json`.
+
+At the start the log says `notifications: iPhone on, Android on`.
 
 ## Tokens
 
@@ -77,6 +95,8 @@ instance/VTA.
 | POST | `/api/v1/agent-orgs/token` | admin | A new token for its server. |
 | POST | `/api/v1/agent-host/code` | admin | A code to connect the agent server. |
 | POST | `/api/v1/agent-host/link` · `/sync` | code · agent server | Used by the agent server. |
+| POST · DELETE | `/api/v1/push/phones` | public | A phone registers, or takes itself off. |
+| POST | `/api/v1/push/send` | handle | Tell phones that there is something new. |
 | GET | `/admin` | admin | Dashboard. |
 | GET | `/healthz` | public | Health + version. |
 
@@ -96,6 +116,8 @@ instance/VTA.
 | `CONTROL_WORK_DIR` | Working dir for `docker compose`. |
 | `CONTROL_EDGE_CADDYFILE` | Edge Caddyfile to regenerate. |
 | `CONTROL_EDGE_COMPOSE` | Path to `deploy/edge/docker-compose.yml`. |
+| `CONTROL_PUSH_KEYS` | Folder with the Apple and Google keys. Unset = no notifications to closed apps. |
+| `CONTROL_APNS_TEAM_ID` · `CONTROL_APNS_BUNDLE_ID` | The Apple team of the app, and its id (default `org.coactos.sovereign`). |
 | `HOST` / `PORT` | Listen address / port (default `127.0.0.1:8789`). |
 
 ## Email

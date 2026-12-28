@@ -14,6 +14,7 @@ let alan: Dev;
 let joinUrl: string;
 let kitchen: string;
 const pushed: PushMessage[] = [];
+const PHONE = 'a'.repeat(43);
 
 const api = () => new InstanceClient(inst.url);
 const tok = (d: Dev) => d.client.accessToken(inst.url);
@@ -136,7 +137,7 @@ test('read and unread; live wake-up; push only to devices that are not connected
   assert.equal((await api().notifications(await tok(alan))).notifications[0].read, true);
   assert.equal((await api().markNotificationsRead(await tok(alan), { all: true })).unread, 0);
 
-  await api().registerPushToken(await tok(alan), 'alan-token', 'fcm');
+  await api().registerPushToken(await tok(alan), PHONE);
   pushed.length = 0;
   // While Alan's phone waits on the live channel it is connected: it wakes up, and gets no push.
   const start = await api().events(await tok(alan), { since: 0, notificationsSince: (await api().notifications(await tok(alan))).notifications[0].id }, 0);
@@ -151,7 +152,7 @@ test('read and unread; live wake-up; push only to devices that are not connected
   // Not connected: a push that says nothing about what happened.
   await api().createVote(await tok(grace), { circleId: kitchen, title: 'Secret menu item', voteType: 'yes_no' });
   assert.equal(pushed.length, 1);
-  assert.deepEqual(pushed[0], { platform: 'fcm', to: 'alan-token', title: 'Acme Co-op', body: 'You have something new to look at', data: { kind: 'notification', instance: 'notify.example.com' } });
+  assert.deepEqual(pushed[0], { to: PHONE, kind: 'notification', title: 'Acme Co-op', data: { instance: 'notify.example.com' } });
 });
 
 test('the database holds no plaintext notification content', async () => {

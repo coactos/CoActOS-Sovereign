@@ -1,8 +1,7 @@
 /** The current organization's session and signed-in member, shared by all org pages. */
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import type { Me } from '@coactos/client-core';
 import { knownOrgs, openOrg, type OrgSession } from './session';
-import { devicePushRegistration } from './push';
 import { syncProfiles } from './profile-sync';
 import { syncSkills } from './skill-sync';
 
@@ -27,7 +26,6 @@ export function OrgProvider({ instance, children }: { instance: string; children
   const [error, setError] = useState<string | null>(null);
   const [signedOut, setSignedOut] = useState(false);
   const [known, setKnown] = useState<string | null>(null);
-  const registeredPush = useRef(false);
   const signOut = useCallback(() => setSignedOut(true), []);
 
   const reload = useCallback(async () => {
@@ -40,15 +38,6 @@ export function OrgProvider({ instance, children }: { instance: string; children
       // Opening an organization (which joining one ends with) brings its copy of your skills and profile up to date.
       void syncSkills(instance);
       void syncProfiles(instance);
-      // Register this device for native push with this instance (once per mount).
-      if (!registeredPush.current) {
-        registeredPush.current = true;
-        void (async () => {
-          const reg = await devicePushRegistration();
-          if (!reg) return;
-          try { await s.api.registerPushToken(await s.token(), reg.token, reg.platform); } catch { /* best effort */ }
-        })().catch(() => { /* never let push registration reject the session */ });
-      }
     } catch (e) {
       setError((e as Error).message);
       if ((e as { status?: number }).status === 401 || /not linked/i.test((e as Error).message)) setSignedOut(true);

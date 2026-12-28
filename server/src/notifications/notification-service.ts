@@ -13,7 +13,7 @@ import type { Db } from '../db/sqlite.js';
 import { IdentityError } from '../identity/member-identity.js';
 import type { AuthedMember } from '../identity/member-service.js';
 import type { EventBus } from '../events/event-bus.js';
-import type { PushSender } from '../push/push.js';
+import { isPushHandle, type PushSender } from '../push/push.js';
 import type { NotificationContentBox } from './content-box.js';
 
 export type NotificationKind =
@@ -123,20 +123,20 @@ export class NotificationService {
   }
 
   /** Recipients' devices with push tokens that are not connected now. */
-  async #offlineDevices(identityUuids: string[]): Promise<Array<{ id: string; push_token: string; push_platform: string }>> {
+  async #offlineDevices(identityUuids: string[]): Promise<Array<{ id: string; push_token: string }>> {
     return (await this.#db.query(
-      'SELECT id, push_token, push_platform FROM app.chat_devices WHERE identity_uuid = ANY($1) AND push_token IS NOT NULL AND push_platform IS NOT NULL AND revoked_at IS NULL', [identityUuids],
-    )).rows.filter((d) => !this.#bus.isOnline(d.id));
+      'SELECT id, push_token FROM app.chat_devices WHERE identity_uuid = ANY($1) AND push_token IS NOT NULL AND revoked_at IS NULL', [identityUuids],
+    )).rows.filter((d) => isPushHandle(d.push_token) && !this.#bus.isOnline(d.id));
   }
 
   /** A generic push to devices that were not connected (never the content). */
-  async #pushTo(devices: Array<{ id: string; push_token: string; push_platform: string }>) {
+  async #pushTo(devices: Array<{ id: string; push_token: string }>) {
     if (!devices.length) return;
     const org = (await this.#db.query('SELECT org_name FROM app.instance WHERE id = 1')).rows[0]?.org_name ?? 'CoActOS';
-    await this.#push.send(devices.map((d) => ({
-      platform: d.push_platform === 'fcm' ? 'fcm' : 'apns',
-      to: d.push_token, title: org, body: 'You have something new to look at',
-      data: { kind: 'notification', instance: this.#domain },
+    // Nobody waits for it.
+    void this.#push.send(devices.map((d) => ({
+      to: d.push_token, kind: 'notification' as const, title: org,
+      data: { instance: this.#domain },
     })));
   }
 }

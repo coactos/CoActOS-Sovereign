@@ -17,6 +17,7 @@ let alan: Dev;
 let joinUrl: string;
 let kitchen: string;
 const pushed: PushMessage[] = [];
+const PHONE = 'a'.repeat(43);
 
 const api = () => new InstanceClient(inst.url);
 const tok = (d: Dev) => d.client.accessToken(inst.url);
@@ -46,13 +47,13 @@ test('an offline member gets a content-free push and decrypts the backlog when b
   const conv = await kitchenConversation(grace);
   assert.equal(conv.title, 'Kitchen');
   // Alan's phone registered for push, then went offline.
-  await api().registerPushToken(await tok(alan), 'alan-phone-token', 'apns');
+  await api().registerPushToken(await tok(alan), PHONE);
 
   const g = await chat(grace);
   await g.send(conv.id, { t: 'text', body: 'Delivery comes at 7 tomorrow' });
   await g.send(conv.id, { t: 'text', body: 'Can someone open up?' });
   assert.equal(pushed.length, 2);
-  assert.deepEqual(pushed[0], { platform: 'apns', to: 'alan-phone-token', title: 'Acme Co-op', body: 'You have a new message', data: { conversationId: conv.id, instance: 'chat.example.com' } });
+  assert.deepEqual(pushed[0], { to: PHONE, kind: 'message', title: 'Acme Co-op', data: { conversationId: conv.id, instance: 'chat.example.com' } });
   assert.ok(pushed.every((p) => !JSON.stringify(p).includes('Delivery')), 'no content in push');
 
   // Alan comes back: unread count, then the backlog decrypts on his phone.
@@ -174,7 +175,7 @@ test('unread messages are counted per device, and reading them says so at once',
 
 test('a phone that hangs up gets a push for the next message', async () => {
   const conv = await api().startConversation(await tok(grace), { kind: 'direct', did: alan.did });
-  await api().registerPushToken(await tok(alan), 'alan-phone', 'fcm');
+  await api().registerPushToken(await tok(alan), PHONE);
   const { latestSeq } = await api().chatEvents(await tok(alan), 0, 0);
   const app = new AbortController();
   const waiting = api().chatEvents(await tok(alan), latestSeq, 20, app.signal).catch(() => null);
@@ -184,7 +185,7 @@ test('a phone that hangs up gets a push for the next message', async () => {
   await new Promise((r) => setTimeout(r, 150));
   const had = pushed.length;
   await (await chat(grace)).send(conv.id, { t: 'text', body: 'are you there?' });
-  assert.deepEqual(pushed.slice(had).map((p) => p.to), ['alan-phone']);
+  assert.deepEqual(pushed.slice(had).map((p) => p.to), [PHONE]);
 });
 
 test('people in a private conversation may vote there; nobody else sees it, and organization votes stay for admins', async () => {
