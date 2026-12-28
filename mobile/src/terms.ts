@@ -3,6 +3,8 @@ export const TERMS_DATE = '2026-12-28';
 /** Both app stores ask for a way to reach us. */
 export const CONTACT = 'Marble Valley Collective, LLC, doing business as CoActOS: team@coactos.com';
 
+export const PRIVACY_URL = 'https://sovereign.coactos.com/privacy';
+
 const KEY = 'coactos.terms';
 let accepted = (() => { try { return globalThis.localStorage?.getItem(KEY) ?? null; } catch { return null; } })();
 const listeners = new Set<() => void>();

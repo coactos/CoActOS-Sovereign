@@ -46,6 +46,8 @@ const WORDS: Array<[RegExp, string]> = [
   [/\/org\/admins\/changes\/:id\/withdraw$/, 'Withdrew a change of admins'],
   [/circles\/:id\/admins$/, 'Changed admins'],
   [/circles\/:id\/formalize$/, 'Made a group formal'],
+  [/\/org\/members\/:did\/remove$/, 'Removed a member'],
+  [/\/org\/former-members\/:did\/erase$/, 'Deleted the data of someone who left'],
   [/\/roles/, 'Changed roles'],
   [/\/role-/, 'Answered about a role'],
   [/\/agreements/, 'Worked on an agreement'],

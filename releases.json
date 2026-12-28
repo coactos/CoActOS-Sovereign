@@ -1,5 +1,14 @@
 [
   {
+    "version": "1.0.15",
+    "date": "2026-12-28",
+    "security": false,
+    "notes": [
+      "Admins can delete the name and chat messages of someone who left and no longer has the app, when that person asks for it.",
+      "The app links to the privacy policy, under Profile and in the terms of use."
+    ]
+  },
+  {
     "version": "1.0.14",
     "date": "2026-12-28",
     "security": false,

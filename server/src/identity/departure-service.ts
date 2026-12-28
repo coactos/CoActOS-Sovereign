@@ -7,8 +7,9 @@
  * happens, and it is tried again every hour and before they can join again.
  * What they did stays on record under their name, unless they delete their identity: then their name goes too,
  * with everything they wrote in chats and kept here for themselves. What they signed can't be changed.
+ * Someone who no longer has the app can ask an admin for the same, once they are out.
  */
-import type { DeparturePreview } from '@coactos/client-core';
+import type { DeparturePreview, FormerMember } from '@coactos/client-core';
 import type { Db } from '../db/sqlite.js';
 import type { MembershipRegistry } from '../trust/membership-registry.js';
 import { canAccessCircle } from '../circles/circle-access.js';
@@ -80,6 +81,41 @@ export class DepartureService {
   async leave(m: AuthedMember, erase = false) {
     if (m.deviceId) throw new IdentityError('Leave the organization from your phone.', 403);
     return this.#go(m, m.did, erase);
+  }
+
+  /** Those who left or were removed and still have their name here, latest first. */
+  async former(m: AuthedMember): Promise<{ former: FormerMember[] }> {
+    this.#admin(m);
+    const rows = (await this.#d.db.query(
+      `SELECT m.did, m.display_name, m.left_at, m.left_by = m.identity_uuid AS own, b.display_name AS by_name
+         FROM app.members m LEFT JOIN app.members b ON b.identity_uuid = m.left_by
+        WHERE m.kind = 'former' AND m.erased_at IS NULL ORDER BY m.left_at DESC`,
+    )).rows;
+    return { former: rows.map((r) => ({ did: r.did, displayName: r.display_name, leftAt: r.left_at, removedBy: r.own ? null : r.by_name ?? null })) };
+  }
+
+  /** What deleting their identity would have done, for someone who can't do it in the app any more. */
+  async erase(m: AuthedMember, did: string) {
+    this.#admin(m);
+    const { db } = this.#d;
+    const find = async () => (await db.query("SELECT identity_uuid, did, display_name, left_by FROM app.members WHERE did = $1 AND kind = 'former' AND erased_at IS NULL", [did])).rows[0];
+    const r = await find();
+    if (!r) throw new IdentityError('Only someone who left or was removed can be deleted, and only once.', 404);
+    // What is still ending must not count as done before the rest is deleted.
+    await this.#running.get(r.identity_uuid);
+    const done = await db.query("UPDATE app.members SET erased_at = now(), left_done_at = NULL WHERE identity_uuid = $1 AND kind = 'former' AND erased_at IS NULL", [r.identity_uuid]);
+    if (!done.rowCount) throw new IdentityError('Only someone who left or was removed can be deleted, and only once.', 404);
+    const complete = await this.#finish({
+      identityUuid: r.identity_uuid, did: r.did, displayName: r.display_name, by: r.left_by,
+      reason: r.left_by === r.identity_uuid ? 'left the organization' : 'removed from the organization',
+    });
+    const admins = (await db.query('SELECT identity_uuid FROM app.members WHERE is_org_admin')).rows.map((x) => x.identity_uuid as string);
+    await this.#d.notifications.notify(admins, { kind: 'org.left', title: `${m.displayName} deleted a former member’s data`, body: 'Their name and what they wrote in chats are gone.', link: 'members', actor: m.identityUuid });
+    return { erased: true, complete };
+  }
+
+  #admin(m: AuthedMember): void {
+    if (!m.isOrgAdmin) throw new IdentityError('Only organization admins can do this.', 403);
   }
 
   async #target(m: AuthedMember, did: string): Promise<Leaver> {

@@ -1,5 +1,6 @@
 /** Profile (P4): your card in the organization selected at the top, your profiles, your identity and the settings of this device. */
 import { useCallback, useState } from 'react';
+import { Linking } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { VERSION } from '@coactos/client-core';
 import { biometricSupport, enrolledAgent, forgetBiometric, type BiometricSupport } from '../biometric';
@@ -12,6 +13,7 @@ import { ProfilesSection } from '../profiles-section';
 import { IS_WEB, knownOrgs, orgParam, WEB_INSTANCE } from '../session';
 import { currentOrg } from '../shell-client';
 import { TabScreen } from '../tabs';
+import { PRIVACY_URL } from '../terms';
 import { appearance, useAppearance, type Appearance } from '../theme';
 import { Body, Button, Card, CardTitle, ErrorText, Identifier, Note, Row, SectionTitle, Segmented, useTheme } from '../ui';
 
@@ -57,6 +59,7 @@ export default function Profile() {
           <Row icon={<ScanIcon color={t.accent} size={20} />} title="Scan a code" onPress={() => router.push('/add')} />
           <Row icon={<InfoIcon color={t.accent} size={20} />} title="Diagnostics" onPress={() => router.push('/diagnostics')} />
           <Row icon={<DocumentIcon color={t.accent} size={20} />} title="Terms of use" onPress={() => router.push('/terms' as never)} />
+          <Row icon={<DocumentIcon color={t.accent} size={20} />} title="Privacy policy" subtitle="Opens in your browser" onPress={() => void Linking.openURL(PRIVACY_URL)} />
           <Row icon={<CloseIcon color={t.danger} size={20} />} title="Delete my identity" subtitle="From this phone and from every organization" onPress={() => router.push('/delete-identity' as never)} />
         </>
       )}

@@ -227,7 +227,7 @@ export default function Shell() {
         <Words muted>By creating it you agree to the terms of use, which ask you to treat others well.</Words>
         <ErrorText error={error} />
         <Choices>
-          <Button full label="Read the terms of use" kind="link" onPress={() => router.push('/terms' as never)} />
+          <Button full label="Terms of use and privacy" kind="link" onPress={() => router.push('/terms' as never)} />
           <Button full label="Create my identity" icon={<SparkIcon color={t.onAccent} size={18} />} onPress={create} busy={busy} disabled={!name.trim() || !passphrase} /></Choices>
       </Opening>
     );

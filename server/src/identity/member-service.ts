@@ -559,6 +559,7 @@ export class MemberService {
       can: await this.deps.governance.permissions(m, null),
       payments: await this.#payments(m),
       adminRule: await adminRule(this.deps.db),
+      ...(m.isOrgAdmin ? { former: (await this.deps.db.query("SELECT count(*)::int AS n FROM app.members WHERE kind = 'former' AND erased_at IS NULL")).rows[0].n as number } : {}),
       safety: {
         /** Reports waiting for this admin. */
         reports: m.isOrgAdmin ? (await this.deps.db.query('SELECT count(*)::int AS n FROM app.reports WHERE closed_at IS NULL AND about <> $1', [m.identityUuid])).rows[0].n as number : 0,

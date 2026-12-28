@@ -564,6 +564,9 @@ document.addEventListener('click', function (e) {
     departures.preview(req.member!, req.params.did));
   app.post<{ Params: { did: string } }>(`${API}/org/members/:did/remove`, { preHandler: requireMember }, async (req) =>
     departures.remove(req.member!, req.params.did));
+  app.get(`${API}/org/former-members`, { preHandler: requireMember }, async (req) => departures.former(req.member!));
+  app.post<{ Params: { did: string } }>(`${API}/org/former-members/:did/erase`, { preHandler: requireMember }, async (req) =>
+    departures.erase(req.member!, req.params.did));
   app.post<{ Body: { erase?: unknown } | null }>(`${API}/me/leave`, { preHandler: requireMember }, async (req) => departures.leave(req.member!, req.body?.erase === true));
   // Recognizing what someone did for finished work.
   app.get(`${API}/recognition`, { preHandler: requireMember }, async (req) => recognition.desk(req.member!));

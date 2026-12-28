@@ -126,3 +126,27 @@ test('deleting an identity takes the name and everything written in chats; leavi
   assert.equal((await db().query('SELECT display_name FROM app.members WHERE did = $1', [alan.did])).rows[0].display_name, 'Alan');
   assert.notEqual((await db().query('SELECT payload FROM app.chat_messages WHERE seq = $1', [his])).rows[0].payload, '');
 });
+
+test('an admin can delete the rest of someone who is out and no longer has the app, once, and the other admins hear of it', async () => {
+  const removed = () => db().query('SELECT payload FROM app.chat_messages WHERE identity_uuid = (SELECT identity_uuid FROM app.members WHERE did = $1) AND payload <> \'\'', [alan.did]);
+  assert.ok((await removed()).rowCount);
+  await db().query("INSERT INTO app.documents (id, title, created_by) SELECT 'd-alan', 'Diary', identity_uuid FROM app.members WHERE did = $1", [alan.did]);
+
+  await assert.rejects(api().formerMembers(await tok(grace)), { status: 403 });
+  await assert.rejects(api().eraseFormerMember(await tok(grace), alan.did), { status: 403 });
+  await assert.rejects(api().eraseFormerMember(await tok(ada), grace.did), { status: 404 }, 'not a member who is still here');
+  assert.equal((await api().me(await tok(grace))).former, undefined);
+  assert.equal((await api().me(await tok(ada))).former, 1, 'Eve’s name is gone already');
+  const { former } = await api().formerMembers(await tok(ada));
+  assert.deepEqual(former.map((f) => [f.did, f.displayName, f.removedBy]), [[alan.did, 'Alan', null]]);
+
+  await db().query("UPDATE app.members SET is_org_admin = true WHERE did = $1", [grace.did]);
+  assert.deepEqual(await api().eraseFormerMember(await tok(ada), alan.did), { erased: true, complete: true });
+  const row = (await db().query('SELECT * FROM app.members WHERE did = $1', [alan.did])).rows[0];
+  assert.deepEqual([row.display_name, row.kind, Boolean(row.erased_at), Boolean(row.left_done_at), row.left_by === row.identity_uuid], ['Deleted member', 'former', true, true, true]);
+  assert.equal((await removed()).rowCount, 0);
+  assert.equal((await db().query("SELECT 1 FROM app.documents WHERE id = 'd-alan'")).rowCount, 0);
+  assert.equal((await feed(grace))[0].title, 'Ada deleted a former member’s data');
+  assert.deepEqual((await api().formerMembers(await tok(ada))).former, []);
+  await assert.rejects(api().eraseFormerMember(await tok(ada), alan.did), { status: 404 });
+});

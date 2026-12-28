@@ -32,6 +32,7 @@ export default function Members() {
           onPress={() => router.push(`${base}/member/${encodeURIComponent(m.did)}` as never)} />
       ))}
       {found.length > parts * PART ? <Button label={`Show more (${found.length - parts * PART})`} kind="secondary" onPress={() => setParts(parts + 1)} /> : null}
+      {data && me?.former ? <Button label={`People who left (${me.former})`} kind="link" onPress={() => router.push(`${base}/former-members` as never)} /> : null}
       {data ? <Body muted>Each card shows the profile and skills that person chose for {me?.org.name}.</Body> : null}
     </Screen>
   );

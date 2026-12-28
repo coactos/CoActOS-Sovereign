@@ -1,12 +1,14 @@
 /** Nothing can be written or sent on a phone where the terms of use were not accepted. */
-import { StyleSheet, View } from 'react-native';
-import { CONTACT, TERMS, TERMS_DATE, terms } from './terms';
+import { Linking, StyleSheet, View } from 'react-native';
+import { CONTACT, PRIVACY_URL, TERMS, TERMS_DATE, terms } from './terms';
 import { Body, Button, Note, Screen, SectionTitle, useTheme } from './ui';
 
 export function TermsText() {
   return (
     <>
       {TERMS.map(([title, text]) => <View key={title}><SectionTitle>{title}</SectionTitle><Body>{text}</Body></View>)}
+      <SectionTitle>Your data</SectionTitle><Body>The privacy policy says what is kept about you, who can see it, and how to have it deleted.</Body>
+      <Button label="Read the privacy policy" kind="link" onPress={() => void Linking.openURL(PRIVACY_URL)} />
       <SectionTitle>Contact</SectionTitle><Body>{CONTACT}</Body>
       <Note>{`From ${new Date(`${TERMS_DATE}T12:00:00`).toLocaleDateString(undefined, { dateStyle: 'long' })}`}</Note>
     </>

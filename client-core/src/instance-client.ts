@@ -105,6 +105,8 @@ export interface Me {
   safety?: { reports: number };
   /** `waiting`: recognitions of others this member can agree with. Absent on servers from before 1.0.14. */
   recognition?: { waiting: number };
+  /** For admins: how many left or were removed and still have their name here. Absent on servers from before 1.0.15. */
+  former?: number;
 }
 
 export interface CircleSummary {
@@ -646,6 +648,9 @@ export interface MemberSummary {
 }
 
 /** What ends when someone leaves the organization. */
+/** Someone who left or was removed, and whose name is still on what they did. */
+export interface FormerMember { did: string; displayName: string; leftAt: string; /** Null when they left themselves. */ removedBy: string | null }
+
 export interface DeparturePreview {
   did: string;
   displayName: string;
@@ -784,6 +789,14 @@ export class InstanceClient {
   }
   removeMember(token: string, did: string) {
     return this.#call<{ left: true; complete: boolean }>('POST', `/api/v1/org/members/${encodeURIComponent(did)}/remove`, { token, body: {} });
+  }
+  /** For admins: those who left or were removed. */
+  formerMembers(token: string) {
+    return this.#call<{ former: FormerMember[] }>('GET', '/api/v1/org/former-members', { token });
+  }
+  /** For admins: delete the name, chat messages and own documents of someone who is out already. */
+  eraseFormerMember(token: string, did: string) {
+    return this.#call<{ erased: true; complete: boolean }>('POST', `/api/v1/org/former-members/${encodeURIComponent(did)}/erase`, { token, body: {} });
   }
   // ── admins and the membership record ────────────────────────────────────
   orgAdmins(token: string) {
