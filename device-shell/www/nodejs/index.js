@@ -10,7 +10,7 @@ import { createRequire } from 'node:module';
 // (resolved through its runtime, not from node_modules).
 const require = createRequire(import.meta.url);
 const { channel, app } = require('bridge');
-import { closeVtaLayer, createVtaLayer, registerVtaOps } from './vta.js';
+import { closeVtaLayer, createVtaLayer, keyVault, registerVtaOps } from './vta.js';
 import { closeAppDb, openAppDb, registerAppOps } from './app.js';
 import { registerBackupOps } from './backup.js';
 import { passphraseKeys } from './passphrase-key.js';
@@ -42,6 +42,7 @@ function checkPassphrase(passphrase) {
   if (!openedWith || !timingSafeEqual(openedWith.hash, passphraseHash(passphrase, openedWith.salt))) throw new Error('Wrong passphrase.');
 }
 
+const vault = () => keyVault(process.env.P2PTS_HOME);
 const nodeHost = async () => (await import('@p2p-trust-stack/app-api')).createNodeHost({ home: process.env.P2PTS_HOME });
 
 /** Create (or unlock) the device agent and start it. Idempotent. */
@@ -64,6 +65,7 @@ async function openStack(passphrase, name) {
 async function closeStack() {
   const [s, h] = [stack, handle];
   stack = null; handle = null; started = false; openedWith = null;
+  (await vault()).close();
   if (s) await s.stop();
   else if (h) await h.stop();
 }
@@ -79,6 +81,11 @@ async function open(passphrase, name = AGENT_NAME, create = false) {
   if (!known && !create) throw new Error('There is no identity on this phone yet.');
   if (await layer.needsWords()) throw new Error('This phone needs your 24 words before it can be unlocked.');
   await openStack(passphrase, name);
+  const v = await vault();
+  if (!v.isOpen) {
+    // Not open for good while the key is not: the next try starts over.
+    try { await v.open(passphrase); } catch (e) { await closeStack(); throw e; }
+  }
   if (!known) await layer.createVta(String(name || AGENT_NAME));
   return stack;
 }
@@ -312,6 +319,7 @@ const backup = registerBackupOps(channel, run, send, {
     close: closeStack,
     remove: async (name) => (await nodeHost()).deleteAgent(name),
   },
+  sealSecrets: async (passphrase, secrets) => (await vault()).seal(passphrase, secrets),
   profiles: () => { if (!stack) throw new Error('Unlock the app first.'); return stack.profiles; },
   layer: () => openLayer(),
   store: () => openAppDb(process.env.P2PTS_HOME),

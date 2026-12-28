@@ -299,6 +299,7 @@ export function buildApp(db: ControlDb, opts: ControlOpts = {}): FastifyInstance
   app.get('/admin', async (req, reply) => {
     reply.type('text/html').header('cache-control', 'no-store');
     if (!authed(req)) return renderLogin(opts.landingUrl);
+    await updates.fresh();
     return renderDashboard({
       tenants: all().map((t) => ({ ...toView(t), update: updates.view(t), claimUrl: t.status === 'pending_claim' ? claimUrlOf(t) : null })),
       signups: pendingSignups().map((s) => ({ id: s.id, orgName: s.org_name, domain: domainFor(s.slug, base), email: s.email, emailVerified: s.email_verified === 1 })),

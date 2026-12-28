@@ -5,6 +5,7 @@ import { useOrg } from '../../../../org-context';
 import { AdminActions } from '../../../../admin-change';
 import { LeaveOrRemove } from '../../../../leaving';
 import { ReportOrBlock } from '../../../../report';
+import { MemberRecognition } from '../../../../member-recognition';
 import { MemberCard } from '../../../../member-card';
 import { orgParam } from '../../../../session';
 import { useLoad } from '../../../../use-load';
@@ -41,6 +42,7 @@ export default function MemberProfile() {
               <Button label="Connect" kind="secondary" onPress={() => router.push(`${base}/connect-member` as never)} />
             </Actions>
           )}
+          <MemberRecognition did={member.did} name={member.displayName} you={you} />
           <Card>
             <CardTitle>Identity</CardTitle>
             <Note>It proves that messages and signatures here are really {you ? 'yours' : member.agent ? 'its own' : `from ${member.displayName}`}.</Note>

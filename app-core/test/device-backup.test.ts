@@ -4,11 +4,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, randomUUID, scryptSync } from 'node:crypto';
 import { SqliteDataSource } from '@p2p-trust-stack/core/db/sqlite-data-source.js';
 import { artifactDigest, EmbeddedVtaLayer, encodeRotationLogEntry, openBackup, sealBackup, seedFromMnemonic, type HandshakeMessage } from '@coactos/vta-core';
 import {
-  APP_SCHEMA_VERSION, AppStore, backupStatus, checkRestoreWords, proveRestoreWords, createBackup, recoverInterruptedRestore, restoreFromBackup, restoreFromWords,
+  APP_SCHEMA_VERSION, AppStore, KeyVault, backupStatus, checkRestoreWords, proveRestoreWords, createBackup, recoverInterruptedRestore, restoreFromBackup, restoreFromWords,
   setLockedDataAside, unlockWithWords,
   type RestoreDeps, type SavedOrg,
 } from '../src/index.ts';
@@ -48,20 +48,20 @@ function phone(home = fs.mkdtempSync(path.join(root, 'phone-'))) {
   };
   const db = (f: string) => { fs.mkdirSync(path.dirname(path.join(home, f)), { recursive: true }); const d = new SqliteDataSource(path.join(home, f)); files.push(d); return d; };
   const secrets = path.join(home, 'coactos-secrets.json');
-  const read = () => { try { return JSON.parse(fs.readFileSync(secrets, 'utf8')) as Record<string, string>; } catch { return {}; } };
+  const vault = new KeyVault(secrets, async (p, salt) => scryptSync(p, salt, 32, { N: 2 }));
   const deps: RestoreDeps = {
     home,
     stack: {
       exists: async (n) => agents.has(n),
       open: async (n) => { if (!agents.has(n)) agents.set(n, []); open = agents.get(n)!; return profiles; },
-      close: async () => { open = null; },
+      close: async () => { open = null; vault.close(); },
       remove: async (n) => { agents.delete(n); },
     },
-    layer: () => (vta ??= EmbeddedVtaLayer.open(db('coactos-vta.db'), {
-      get: async (k) => read()[k] ?? null,
-      set: async (k, v) => fs.writeFileSync(secrets, JSON.stringify({ ...read(), [k]: v })),
-      delete: async () => {},
-    })),
+    layer: () => (vta ??= (async () => {
+      if (!vault.isOpen && !fs.existsSync(secrets)) await vault.open('pass-1');
+      return EmbeddedVtaLayer.open(db('coactos-vta.db'), vault.store());
+    })()),
+    sealSecrets: (p, s) => vault.seal(p, s),
     store: () => (app ??= AppStore.open(db('trust-apps/coactos/coactos.db'))),
     closeStores: async () => { vta = null; app = null; for (const f of files) await f.close(); files = []; },
   };
@@ -153,6 +153,8 @@ test('a backup brings everything of the person’s back to a new phone, and the 
   const out = await restoreFromBackup(next.deps, { file, mnemonic: `  ${old.mnemonic.toUpperCase().replaceAll(' ', '\n')} `, passphrase: 'pass-2' });
   assert.deepEqual([out.did, out.name, out.madeAt, out.orgs], [old.did, 'Pat', madeAt, ORGS]);
   assert.deepEqual(await seen(next), before);
+  const kept = fs.readFileSync(path.join(next.home, 'coactos-secrets.json'), 'utf8');
+  assert.ok(kept.includes('"locked":1') && !kept.includes(seed.toString('base64')), 'the key is locked with the new passphrase from the start');
   const state = (await (await next.deps.store()).restoreState())!;
   assert.deepEqual([state.source, state.backupAt, state.orgs, state.settled], ['backup', madeAt, ORGS, []]);
   assert.deepEqual(files(next.home), ['coactos-secrets.json', 'coactos-vta.db', 'trust-apps/coactos/coactos.db'], 'nothing is left lying around');

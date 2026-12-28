@@ -9,7 +9,8 @@
  */
 /** In the agent's data folder, `p2pts`. A name ending in `/` is a whole folder. */
 export const AGENT_DATA = [
-  'coactos-secrets.json', // the key itself
+  'coactos-secrets.json', // the key itself, locked with the passphrase
+  'coactos-secrets.json.new', // the same, while it is being saved
   'vta/', // the trust stack's agent: its encrypted keys, and with them the profiles
   'contexts/', // keys the trust stack makes for other apps; empty so far
   'coactos-restore/', // a restore being put together

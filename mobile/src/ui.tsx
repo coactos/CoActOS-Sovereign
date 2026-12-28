@@ -440,3 +440,6 @@ export function ago(when: string, now = Date.now()): string {
   if (d.toDateString() === new Date(now - 86_400_000).toDateString()) return `Yesterday, ${time}`;
   return `${d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', ...(d.getFullYear() === new Date(now).getFullYear() ? {} : { year: 'numeric' }) })}, ${time}`;
 }
+
+/** The same, inside a sentence. */
+export const agoWithin = (when: string) => ago(when).replace(/^(Just|Today|Yesterday)/, (w) => w.toLowerCase());

@@ -8,7 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const SHELL = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'device-shell');
-const SECRET = ['p2pts/coactos-secrets.json', 'p2pts/vta/', 'p2pts/contexts/', 'p2pts/coactos-restore/', 'p2pts/coactos-before-restore/', 'p2pts/coactos-backup.tmp'];
+const SECRET = ['p2pts/coactos-secrets.json', 'p2pts/coactos-secrets.json.new', 'p2pts/vta/', 'p2pts/contexts/', 'p2pts/coactos-restore/', 'p2pts/coactos-before-restore/', 'p2pts/coactos-backup.tmp'];
 
 function inCopy(files: Record<string, string>, script: string): (f: string) => string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'exclusions-'));

@@ -15,7 +15,7 @@ import { useLoad } from '../../../use-load';
 import { requestWords } from '../../../role-words';
 import { MemberCard } from '../../../member-card';
 import { Actions, Body, Button, Card, ErrorText, Row, Screen, SectionTitle, useTheme } from '../../../ui';
-import { AgreementsIcon, DecisionsIcon, ConnectionsIcon, LinkIcon, MeetingsIcon, PencilIcon, ProfileIcon, RolesIcon } from '../../../icons';
+import { AgreementsIcon, AwardIcon, DecisionsIcon, ConnectionsIcon, LinkIcon, MeetingsIcon, PencilIcon, ProfileIcon, RolesIcon } from '../../../icons';
 
 export default function OrgHome() {
   const t = useTheme();
@@ -70,7 +70,7 @@ export default function OrgHome() {
     }
   };
 
-  const nothing = !adminChanges.data?.length && !toAnswer.data?.length && !toSign.data?.requests.length && !agreementsToSign.data?.agreements.length && !applications.data?.requests.length && !roleRequests.data?.requests.length;
+  const nothing = !me?.recognition?.waiting && !adminChanges.data?.length && !toAnswer.data?.length && !toSign.data?.requests.length && !agreementsToSign.data?.agreements.length && !applications.data?.requests.length && !roleRequests.data?.requests.length;
   return (
     <Screen title="For you" onBack={() => router.replace('/spaces')}>
       <ErrorText error={error} />
@@ -86,6 +86,9 @@ export default function OrgHome() {
 
       <SectionTitle>Waiting for you</SectionTitle>
       {nothing && toAnswer.data && toSign.data && agreementsToSign.data ? <Body muted>Nothing right now.</Body> : null}
+      {me?.recognition?.waiting ? (
+        <Row strong icon={<AwardIcon color={t.accent} />} title="Recognition" subtitle={me.recognition.waiting === 1 ? 'Someone was recognized. Do you agree?' : `${me.recognition.waiting} wait for people to agree`} onPress={() => router.push(`${base}/recognition` as never)} />
+      ) : null}
       {toAnswer.data?.map((x) => (
         <Row key={x.key} icon={<DecisionsIcon color={t.accent} size={20} />} title={x.title} subtitle={[x.kind, x.where].filter(Boolean).join(' · ')} onPress={() => router.push(`${base}/${x.to}` as never)} />
       ))}

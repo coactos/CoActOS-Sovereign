@@ -76,6 +76,8 @@ export class CircleService {
   onMemberRemoved: (circleId: string, identityUuid: string, by: string) => Promise<void> = async () => {};
   /** Set by the app: someone joined a group (its conversation follows). */
   onMemberAdded: (circleId: string, identityUuid: string, by: string) => Promise<void> = async () => {};
+  /** Set by the app: a project was just finished. */
+  onCompleted: (circleId: string, by: string) => Promise<void> = async () => {};
   /** Set by the app: this person became a group's admin because its only one left the organization. */
   onAdminInherited: (circleId: string, identityUuid: string, by: string) => Promise<void> = async () => {};
 
@@ -207,6 +209,7 @@ export class CircleService {
     if (body.status !== undefined) {
       if (!STATUSES.has(String(body.status))) throw new IdentityError('invalid status');
       set('status', String(body.status));
+      if ((body.status === 'completed') !== (c.status === 'completed')) set('completed_at', body.status === 'completed' ? new Date() : null);
     }
     if (body.startDate !== undefined) set('start_date', optionalDate(body.startDate, 'startDate'));
     if (body.endDate !== undefined) set('end_date', optionalDate(body.endDate, 'endDate'));
@@ -216,6 +219,7 @@ export class CircleService {
     if (!sets.length) return this.get(m, id);
     await this.#db.query(`UPDATE app.circles SET ${sets.join(', ')}, updated_at = now() WHERE id = $1`, [id, ...vals]);
     await event(this.#db, id, m.identityUuid, 'updated', Object.fromEntries(Object.entries(body).filter(([, v]) => v !== undefined)));
+    if (body.status === 'completed' && c.status !== 'completed' && c.kind === 'project') await this.onCompleted(id, m.identityUuid);
     return this.get(m, id);
   }
 

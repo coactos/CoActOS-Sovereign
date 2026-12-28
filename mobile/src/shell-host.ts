@@ -11,6 +11,7 @@
  *
  * Every method is one request/response op over the Capacitor bridge.
  */
+import { ChatVault } from './chat-vault';
 import type {
   AgentHost,
   AgentKeys,
@@ -166,12 +167,7 @@ export function shellAgentHost(): ShellAgentHost {
   return host;
 }
 
-/** Chat state for one organization, kept in the shell's localStorage (no expo-sqlite). */
-export function shellChatStore(instance: string): ChatStore {
-  const key = (k: string) => `coactos-shell:chat:${instance}:${k}`;
-  return {
-    get: async (k) => { try { return localStorage.getItem(key(k)); } catch { return null; } },
-    set: async (k, v) => { try { localStorage.setItem(key(k), v); } catch { /* ignore */ } },
-  };
-}
+const chatVault = new ChatVault(() => request<string>('vault.chatKey', {}));
+/** Chat state for one organization, kept locked in the shell's localStorage (no expo-sqlite). */
+export const shellChatStore = (instance: string): ChatStore => chatVault.store(instance);
 

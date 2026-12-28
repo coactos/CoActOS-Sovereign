@@ -1,5 +1,6 @@
 /** Typed HTTP client for one CoActOS instance. Pure fetch; runs on devices and in Node. */
 import type { ServerUpdate } from './server-update.js';
+import type { MemberRecognition, NewRecognition, RecognitionDesk } from './recognition.js';
 import type { NewReport, ReportOutcome, Safety } from './safety.js';
 import type { AdminChangeView, AdminRule, AdminsView, MembershipLogPage } from './admins.js';
 import type { GovernedAction, GroupNoun, RuleCondition, RuleSource } from './governance.js';
@@ -102,6 +103,8 @@ export interface Me {
   adminRule?: AdminRule;
   /** `reports`: how many wait for this admin. Absent on servers from before 1.0.13. */
   safety?: { reports: number };
+  /** `waiting`: recognitions of others this member can agree with. Absent on servers from before 1.0.14. */
+  recognition?: { waiting: number };
 }
 
 export interface CircleSummary {
@@ -812,6 +815,25 @@ export class InstanceClient {
     return this.#call<{ left: true; complete: boolean }>('POST', '/api/v1/me/leave', { token, body: erase ? { erase } : {} });
   }
   /** Whom you blocked and, for admins, what was reported. 404 on servers from before 1.0.13. */
+  /** What waits for you to agree, and finished work you can recognize people for. */
+  recognition(token: string) {
+    return this.#call<RecognitionDesk>('GET', '/api/v1/recognition', { token });
+  }
+  recognize(token: string, body: NewRecognition) {
+    return this.#call<RecognitionDesk>('POST', '/api/v1/recognition', { token, body });
+  }
+  agreeWithRecognition(token: string, id: string) {
+    return this.#call<{ ok: true }>('POST', `/api/v1/recognition/${encodeURIComponent(id)}/agree`, { token, body: {} });
+  }
+  removeRecognition(token: string, id: string) {
+    return this.#call<{ ok: true }>('DELETE', `/api/v1/recognition/${encodeURIComponent(id)}`, { token });
+  }
+  hideRecognition(token: string, id: string, hidden: boolean) {
+    return this.#call<{ ok: true }>('PUT', `/api/v1/recognition/${encodeURIComponent(id)}/hidden`, { token, body: { hidden } });
+  }
+  memberRecognition(token: string, did: string) {
+    return this.#call<MemberRecognition>('GET', `/api/v1/org/members/${encodeURIComponent(did)}/recognition`, { token });
+  }
   safety(token: string) {
     return this.#call<Safety>('GET', '/api/v1/safety', { token });
   }

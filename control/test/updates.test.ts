@@ -65,6 +65,30 @@ test('an organization’s server sees what is new and starts its own update, and
   await app.close();
 });
 
+test('a release that has just come out is offered to whoever opens the page, without waiting for the next check', async (t) => {
+  let asked = 0;
+  let newest = '1.0.0';
+  const db = openDb(':memory:');
+  const app = buildApp(db, { adminToken: 'admin', currentVersion: '1.0.0', updateHost: pretend().host, releases: async () => { asked += 1; return { newest, list: NEWS.list }; } });
+  const { domain } = (await app.inject({ method: 'POST', url: '/api/v1/tenants', headers: admin, payload: { orgName: 'Alpha', email: 'a@a.dev' } })).json();
+  db.raw.prepare("UPDATE tenants SET version = '1.0.0', status = 'active'").run();
+  const { token } = db.raw.prepare('SELECT token FROM tenants').get() as { token: string };
+  const see = async () => (await app.inject({ url: `/api/v1/tenants/${domain}/update`, headers: { authorization: `Bearer ${token}` } })).json().newest;
+  assert.equal(await see(), null);
+  newest = '1.2.0';
+  assert.equal(await see(), null, 'GitHub is not asked again and again');
+  // One replacement only: with two, the clock would stay as the first left it.
+  const now = Date.now();
+  let minutes = 3;
+  t.mock.method(Date, 'now', () => now + minutes * 60_000);
+  assert.deepEqual(await Promise.all([see(), see()]), ['1.2.0', '1.2.0']);
+  assert.equal(asked, 2);
+  minutes = 6;
+  assert.match((await app.inject({ url: '/admin', headers: admin })).body, /Version 1\.2\.0 is out/);
+  assert.equal(asked, 3);
+  await app.close();
+});
+
 test('a server still reports with its own token, or with the one that all had before', async () => {
   const { app, made: [a, b], own } = await setUp(pretend().host);
   const report = (headers: Record<string, string>) => app.inject({ method: 'POST', url: '/api/v1/tenant-usage', headers, payload: { domain: a.domain, digest: {} } });

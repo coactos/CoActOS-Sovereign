@@ -30,6 +30,7 @@ export type NotificationKind =
   | 'purpose.changed'
   | 'payment.requested' | 'payment.answered' | 'payment.paid' | 'payment.failed' | 'payment.refunded' | 'payment.renewal' | 'payment.settings' | 'payment.link_changed'
   | 'decision.final_review' | 'decision.final_review_done'
+  | 'work.finished' | 'recognition.asked' | 'recognition.received'
   | 'report.made' | 'report.answered'
   | 'relationship.requested' | 'relationship.accepted' | 'relationship.completed'
   | 'meeting.invited' | 'meeting.changed' | 'meeting.cancelled' | 'meeting.reminder' | 'meeting.rsvp' | 'meeting.minutes';

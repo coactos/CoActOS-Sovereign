@@ -1,6 +1,6 @@
 /** Apps and servers are updated at different times. This says so, quietly, and only asks when something stops working. */
-import { useEffect, useState } from 'react';
-import { useRouter } from 'expo-router';
+import { useCallback, useEffect, useState } from 'react';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { standing, VERSION, type InstanceInfo, type ServerUpdate, type Standing } from '@coactos/client-core';
 import { IS_WEB, openOrg, orgParam } from './session';
 import { Actions, Body, Button, Card, CardTitle } from './ui';
@@ -26,7 +26,9 @@ export function useStanding(org: string | null): { standing: Standing; server: s
   return info?.org === org ? { standing: standing(info.info), server: info.info.version } : { standing: 'same', server: undefined };
 }
 
-const updates = new Map<string, Promise<ServerUpdate>>();
+/** What a host offers is asked again after this long. */
+const FRESH_MS = 2 * 60_000;
+const updates = new Map<string, { at: number; update: Promise<ServerUpdate> }>();
 const listeners = new Set<() => void>();
 function useRound() {
   const [round, setRound] = useState(0);
@@ -40,22 +42,31 @@ export function serverUpdated(org: string) {
   for (const l of listeners) l();
 }
 
-/** For admins: what its host offers for this organization's server, asked once per launch. Null when it can't be updated from here. */
+/** For admins: what its host offers for this organization's server, asked when the page is opened or the app comes back. Null when it can't be updated from here. */
 export function useServerUpdate(org: string | null, admin: boolean): ServerUpdate | null {
   const [found, setFound] = useState<{ org: string; update: ServerUpdate } | null>(null);
   const round = useRound();
+  const [back, setBack] = useState(0);
   useEffect(() => {
+    if (typeof document === 'undefined') return undefined;
+    const l = () => { if (!document.hidden) setBack((n) => n + 1); };
+    document.addEventListener('visibilitychange', l);
+    return () => document.removeEventListener('visibilitychange', l);
+  }, []);
+  useFocusEffect(useCallback(() => {
     if (org === null || !admin) return undefined;
     let here = true;
-    let p = updates.get(org);
+    const known = updates.get(org);
+    let p = known && Date.now() - known.at < FRESH_MS ? known.update : null;
     if (!p) {
       p = openOrg(org).then(async (s) => s.api.serverUpdate(await s.token()));
       p.catch(() => updates.delete(org));
-      updates.set(org, p);
+      updates.set(org, { at: Date.now(), update: p });
     }
     p.then((u) => { if (here) setFound({ org, update: u }); }).catch(() => { /* a server from before 1.0.12, or away */ });
     return () => { here = false; };
-  }, [org, admin, round]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [org, admin, round, back]));
   return admin && found?.org === org && found.update.hosted ? found.update : null;
 }
 

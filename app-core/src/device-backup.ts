@@ -20,6 +20,7 @@ import {
   openBackup, requireSeedControls, rotationKeyPair, seedFromMnemonic, type SecretStore,
 } from '@coactos/vta-core';
 import { APP_SCHEMA_VERSION } from './migrations.js';
+import { holdsKey } from './key-vault.js';
 import { AppStore } from './store.js';
 
 export interface BackupProfile {
@@ -53,6 +54,8 @@ export interface RestoreDeps {
   layer(): Promise<EmbeddedVtaLayer>;
   store(): Promise<AppStore>;
   closeStores(): Promise<void>;
+  /** The file with the key, locked with the passphrase (`KeyVault.seal`). */
+  sealSecrets(passphrase: string, secrets: Record<string, string>): Promise<Uint8Array>;
   /** For tests: called after each step; throwing stands for a failure there. */
   step?(name: string): void;
 }
@@ -232,7 +235,7 @@ export async function unlockWithWords(deps: RestoreDeps, input: { mnemonic: stri
     await deps.closeStores();
     // The key last: until it is there, the phone keeps asking for the words.
     const tmp = join(home, STAGING, SECRETS);
-    write(tmp, new TextEncoder().encode(JSON.stringify({ [ROOT_SEED_KEY]: b64(seed) })));
+    write(tmp, await deps.sealSecrets(input.passphrase, { [ROOT_SEED_KEY]: b64(seed) }));
     move(tmp, join(home, SECRETS));
     rmSync(join(home, STAGING), { recursive: true, force: true });
     return { did: vta.did, name: vta.name, madeAt: null, orgs };
@@ -320,7 +323,7 @@ async function restore(deps: RestoreDeps, name: string, passphrase: string, seed
     const profiles = await stack.open(name, passphrase);
     deps.step?.('agent');
     const out = await build(staging, profiles, fresh);
-    write(join(staging, SECRETS), new TextEncoder().encode(JSON.stringify({ [ROOT_SEED_KEY]: b64(seed) })));
+    write(join(staging, SECRETS), await deps.sealSecrets(passphrase, { [ROOT_SEED_KEY]: b64(seed) }));
     deps.step?.('built');
 
     await deps.closeStores();
@@ -371,9 +374,7 @@ async function holdsIdentity(home: string): Promise<boolean> {
 /** Whether a phone without an identity still has something of someone's on it. It is moved aside, never deleted. */
 async function hasContent(deps: RestoreDeps): Promise<boolean> {
   const [documents, skills, , assets, , , agents] = await (await deps.store()).contentMark() as unknown[][];
-  let seed = false;
-  try { seed = Boolean((JSON.parse(readFileSync(join(deps.home, SECRETS), 'utf8')) as Record<string, string>)[ROOT_SEED_KEY]); } catch { /* none */ }
-  return Boolean(documents.length || skills.length || assets.length || agents?.length || seed);
+  return Boolean(documents.length || skills.length || assets.length || agents?.length || holdsKey(join(deps.home, SECRETS)));
 }
 
 function finish(home: string, keepPrevious: boolean): void {

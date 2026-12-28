@@ -67,6 +67,7 @@ import { AgentHostingService } from './agents/agent-hosting.js';
 import { AgentTools, type CallNote } from './agents/agent-tools.js';
 import type { ControlPlaneConfig } from './control/control-plane.js';
 import { HATEFUL, isHateful } from '@coactos/client-core/safety';
+import { RecognitionService } from './recognition/recognition-service.js';
 import { SafetyService } from './safety/safety-service.js';
 import { ServerUpdateService } from './control/server-update.js';
 import { answerMcp, mcpError } from './agents/mcp.js';
@@ -226,6 +227,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   decisions.setFinalizeGuard((m, id) => assistant.finalizeGuard(m, id));
   const conversations = new ConversationService({ db: deps.db, ai, governance, purpose });
   const admins = new AdminService({ db: deps.db, trust: deps.trust, registry, signatures, notifications });
+  const recognition = new RecognitionService({ db: deps.db, notifications });
+  circles.onCompleted = (circle, by) => recognition.projectFinished(circle, by);
   const safety = new SafetyService({ db: deps.db, box, chat, notifications, readable: (m, id) => documents.get(m, id) });
   // Leaving, or being removed: what ends, in this order. A group's new admin is found before the rest looks for one.
   const departures = new DepartureService({
@@ -244,7 +247,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       ['groups', (w) => circles.removeEverywhere(w.identityUuid, w.by, w.reason)],
       ['agreements', () => agreements.recheckAll()],
     ],
-    erase: [['messages', (w) => chat.erase(w.identityUuid)], ['reports', (w) => safety.erase(w.identityUuid)]],
+    erase: [['messages', (w) => chat.erase(w.identityUuid)], ['reports', (w) => safety.erase(w.identityUuid)], ['recognition', (w) => recognition.erase(w.identityUuid)]],
   });
   members.beforeReturn = (who) => departures.tick(who);
   const departureTimer = setInterval(() => { void Promise.all([departures.tick(), admins.tick()]).catch((err) => app.log.error(err)); }, 3_600_000);
@@ -543,7 +546,7 @@ document.addEventListener('click', function (e) {
   app.post<{ Params: { id: string } }>(`${API}/org/join-requests/:id/meeting`, { preHandler: requireMember }, async (req) => members.requestMeeting(req.member!, req.params.id));
 
   // ── members (signed in) ─────────────────────────────────────────────────
-  app.get(`${API}/me`, { preHandler: requireMember }, async (req) => members.me(req.member!));
+  app.get(`${API}/me`, { preHandler: requireMember }, async (req) => ({ ...await members.me(req.member!), recognition: { waiting: await recognition.count(req.member!) } }));
   app.get(`${API}/org/members`, { preHandler: requireMember }, async () => members.members());
   app.post<{ Body: { maxUses?: number; expiresInDays?: number } }>(`${API}/invites`, { preHandler: requireMember }, async (req) =>
     members.createInvite(req.member!, req.body ?? {}));
@@ -562,6 +565,13 @@ document.addEventListener('click', function (e) {
   app.post<{ Params: { did: string } }>(`${API}/org/members/:did/remove`, { preHandler: requireMember }, async (req) =>
     departures.remove(req.member!, req.params.did));
   app.post<{ Body: { erase?: unknown } | null }>(`${API}/me/leave`, { preHandler: requireMember }, async (req) => departures.leave(req.member!, req.body?.erase === true));
+  // Recognizing what someone did for finished work.
+  app.get(`${API}/recognition`, { preHandler: requireMember }, async (req) => recognition.desk(req.member!));
+  app.post<{ Body: Record<string, unknown> }>(`${API}/recognition`, { preHandler: requireMember }, async (req) => recognition.recognize(req.member!, req.body ?? {}));
+  app.post<{ Params: { id: string } }>(`${API}/recognition/:id/agree`, { preHandler: requireMember }, async (req) => { await recognition.agree(req.member!, req.params.id); return { ok: true }; });
+  app.put<{ Params: { id: string }; Body: { hidden?: unknown } | null }>(`${API}/recognition/:id/hidden`, { preHandler: requireMember }, async (req) => { await recognition.setHidden(req.member!, req.params.id, req.body?.hidden === true); return { ok: true }; });
+  app.delete<{ Params: { id: string } }>(`${API}/recognition/:id`, { preHandler: requireMember }, async (req) => { await recognition.remove(req.member!, req.params.id); return { ok: true }; });
+  app.get<{ Params: { did: string } }>(`${API}/org/members/:did/recognition`, { preHandler: requireMember }, async (req) => recognition.of(req.member!, req.params.did));
   // Blocking someone, and reports to the admins.
   app.get(`${API}/safety`, { preHandler: requireMember }, async (req) => safety.view(req.member!));
   app.put<{ Params: { did: string } }>(`${API}/safety/blocked/:did`, { preHandler: requireMember }, async (req) => { req.auditNote = null; return safety.setBlocked(req.member!, req.params.did, true); });

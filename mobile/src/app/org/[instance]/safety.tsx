@@ -6,7 +6,7 @@ import { REPORT_REASONS, type Report, type ReportOutcome } from '@coactos/client
 import { useOrg } from '../../../org-context';
 import { orgParam } from '../../../session';
 import { useLoad } from '../../../use-load';
-import { Actions, ago, Badge, Body, Button, Card, CardTitle, ErrorText, Field, Note, Row, Screen, SectionTitle } from '../../../ui';
+import { Actions, agoWithin, Badge, Body, Button, Card, CardTitle, ErrorText, Field, Note, Row, Screen, SectionTitle } from '../../../ui';
 
 const OUTCOME: Record<ReportOutcome, string> = { removed: 'Message removed', handled: 'Dealt with', nothing: 'Nothing changed' };
 
@@ -53,14 +53,14 @@ function ReportCard({ r, base, onClose }: { r: Report; base: string; onClose?: (
   return (
     <Card>
       <CardTitle>{REPORT_REASONS[r.reason] ?? r.reason}</CardTitle>
-      <Note>{`${r.reporter.displayName} reported ${r.subject === 'person' ? r.about.displayName : `a ${r.subject} by ${r.about.displayName}`}, ${ago(r.createdAt)}`}</Note>
+      <Note>{`${r.reporter.displayName} reported ${r.subject === 'person' ? r.about.displayName : `a ${r.subject} by ${r.about.displayName}`}, ${agoWithin(r.createdAt)}`}</Note>
       {r.quote ? <><Body style={{ marginTop: 10, marginBottom: 2 }}>{`“${r.quote}”`}</Body><Note>{`As ${r.reporter.displayName}’s app showed it. The server can’t read messages, so it can’t confirm the words.`}</Note></> : null}
       {doc ? <Button label={`Open “${doc.title}”`} kind="link" onPress={() => router.push(`${base}/document/${doc.id}${doc.circleId ? `?circleId=${encodeURIComponent(doc.circleId)}` : ''}` as never)} /> : null}
       {r.note ? <Body style={{ marginTop: 10 }}>{r.note}</Body> : null}
       {r.closed ? (
         <>
           <View style={{ flexDirection: 'row', marginTop: 10 }}><Badge label={OUTCOME[r.closed.outcome]} tone={r.closed.outcome === 'nothing' ? 'muted' : 'ok'} /></View>
-          <Note>{`${r.closed.by}, ${ago(r.closed.at)}${r.closed.answer ? `: ${r.closed.answer}` : ''}`}</Note>
+          <Note>{`${r.closed.by}, ${agoWithin(r.closed.at)}${r.closed.answer ? `: ${r.closed.answer}` : ''}`}</Note>
         </>
       ) : (
         <>

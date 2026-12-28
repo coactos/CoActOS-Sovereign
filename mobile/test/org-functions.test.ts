@@ -33,8 +33,13 @@ test('payments stay out of sight until they are switched on; their settings are 
   assert.deepEqual(keys({ ...viewer(false, ['payments.manage']), payments: off }).filter((k) => /payment/.test(k)), ['paymentSettings']);
 });
 
+test('recognition is there once the server has it', () => {
+  assert.ok(!keys(viewer(false)).includes('recognition'));
+  assert.ok(keys({ ...viewer(false), recognition: { waiting: 0 } }).includes('recognition'));
+});
+
 test('every entry leads to a screen', () => {
-  for (const { path } of orgFunctions({ ...viewer(true), adminRule: { admins: 1, members: 0, connection: false }, payments: { members: true, org: true, mine: false } }).flatMap((g) => g.items)) {
+  for (const { path } of orgFunctions({ ...viewer(true), recognition: { waiting: 1 }, adminRule: { admins: 1, members: 0, connection: false }, payments: { members: true, org: true, mine: false } }).flatMap((g) => g.items)) {
     assert.ok(existsSync(new URL(`../src/app/org/[instance]/${path || 'index'}.tsx`, import.meta.url)), path);
   }
 });

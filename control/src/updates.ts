@@ -35,10 +35,15 @@ export interface UpdateHost {
 }
 
 const CHECK_EVERY_MS = 30 * 60_000;
+/** Someone who opens a page that offers updates gets news at most this old, and waits for it at most so long. */
+const FRESH_MS = 2 * 60_000;
+const PATIENCE_MS = 4000;
 interface JobRow { id: number; domain: string; from_version: string; to_version: string; state: UpdateJob['state']; step: UpdateStep; error: string | null; started_at: number; ended_at: number | null }
 
 export interface Updates {
   newest(): string;
+  /** Looks for a new release, unless that was done just now. */
+  fresh(): Promise<void>;
   view(t: TenantRow): UpdateView;
   /** Starts an update and returns without waiting for it. */
   begin(t: TenantRow, version?: string): UpdateJob;
@@ -58,11 +63,21 @@ export function addUpdates(app: FastifyInstance, db: ControlDb, deps: {
   let known: Releases = { newest: deps.atLeast, list: [] };
   const kept = db.raw.prepare("SELECT value FROM settings WHERE key = 'releases'").get() as { value: string } | undefined;
   if (kept) known = JSON.parse(kept.value) as Releases;
-  const look = async () => {
+  let lookedAt = 0;
+  let looking: Promise<void> | null = null;
+  const lookNow = async () => {
+    lookedAt = Date.now();
     try {
       known = await deps.releases!();
       db.raw.prepare("INSERT INTO settings (key, value) VALUES ('releases', ?) ON CONFLICT DO UPDATE SET value = excluded.value").run(JSON.stringify(known));
     } catch (e) { console.error('[control] could not look for a new release:', (e as Error).message); }
+  };
+  const look = () => (looking ??= lookNow().finally(() => { looking = null; }));
+  const fresh = async () => {
+    if (!deps.releases || (!looking && Date.now() - lookedAt < FRESH_MS)) return;
+    let timer: NodeJS.Timeout | undefined;
+    await Promise.race([look(), new Promise<void>((ok) => { timer = setTimeout(ok, PATIENCE_MS); })]);
+    clearTimeout(timer);
   };
   if (deps.releases) {
     const timer = setInterval(() => void look(), CHECK_EVERY_MS);
@@ -172,7 +187,7 @@ export function addUpdates(app: FastifyInstance, db: ControlDb, deps: {
     if (!t) throw new CtlError(404, 'No such tenant.');
     return t;
   };
-  app.get<{ Params: { domain: string } }>('/api/v1/tenants/:domain/update', { preHandler: deps.guard }, async (req) => view(find(req.params.domain)));
+  app.get<{ Params: { domain: string } }>('/api/v1/tenants/:domain/update', { preHandler: deps.guard }, async (req) => { await fresh(); return view(find(req.params.domain)); });
   // The version is the one the admin saw and read about: if there is a newer one by now, they see that first.
   app.post<{ Params: { domain: string }; Body: { version?: unknown } | null }>('/api/v1/tenants/:domain/update', { preHandler: deps.guard }, async (req) => {
     const t = find(req.params.domain);
@@ -181,5 +196,5 @@ export function addUpdates(app: FastifyInstance, db: ControlDb, deps: {
     return view(t);
   });
 
-  return { newest, view, begin, busy, exclusive, settled: async () => { await last; } };
+  return { newest, fresh, view, begin, busy, exclusive, settled: async () => { await last; } };
 }

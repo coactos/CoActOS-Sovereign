@@ -51,6 +51,8 @@ import {
 /** Platform secure storage (expo-secure-store on devices; in-memory in tests). */
 export interface SecretStore {
   get(key: string): Promise<string | null>;
+  /** Whether it is there, for a store that has to be unlocked before it can be read. */
+  has?(key: string): Promise<boolean>;
   set(key: string, value: string): Promise<void>;
   delete(key: string): Promise<void>;
 }
@@ -266,7 +268,7 @@ export class EmbeddedVtaLayer implements AgentHost {
    * back, and never holds the key. The 24 words are the only way to it.
    */
   async needsWords(): Promise<boolean> {
-    return Boolean(await this.#self()) && !await this.#secrets.get(ROOT_SEED_KEY);
+    return Boolean(await this.#self()) && !await (this.#secrets.has?.(ROOT_SEED_KEY) ?? this.#secrets.get(ROOT_SEED_KEY));
   }
 
   async getVta(): Promise<VtaSummary | null> {

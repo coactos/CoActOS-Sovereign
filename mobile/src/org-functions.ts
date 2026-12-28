@@ -2,14 +2,14 @@
 import type { Me } from '@coactos/client-core';
 
 export type OrgFunctionKey =
-  | 'info' | 'members' | 'agents' | 'profile' | 'skills' | 'chats' | 'meetings' | 'membership' | 'devices' | 'payments'
+  | 'info' | 'members' | 'agents' | 'profile' | 'skills' | 'recognition' | 'chats' | 'meetings' | 'membership' | 'devices' | 'payments'
   | 'purpose' | 'roles' | 'decisions' | 'decisionLog' | 'votes' | 'tensions' | 'agreements' | 'rules' | 'admins' | 'metrics' | 'finances'
   | 'applications' | 'landing' | 'paymentSettings' | 'ai' | 'audit' | 'safety';
 
 export interface OrgFunction { key: OrgFunctionKey; label: string; /** Under `/org/<instance>`. */ path: string }
 export type OrgFunctionGroup = 'Organization' | 'Governance' | 'Admin';
 
-type Viewer = Pick<Me, 'isOrgAdmin' | 'can' | 'payments' | 'adminRule' | 'safety'>;
+type Viewer = Pick<Me, 'isOrgAdmin' | 'can' | 'payments' | 'adminRule' | 'safety' | 'recognition'>;
 type Entry = OrgFunction & { shown?: (me: Viewer) => boolean };
 
 const admin = (me: Viewer) => me.isOrgAdmin;
@@ -22,6 +22,8 @@ const ENTRIES: Record<OrgFunctionGroup, Entry[]> = {
     { key: 'agents', label: 'AI agents', path: 'agents', shown: (me) => me.can['agent.sponsor'] !== undefined },
     { key: 'profile', label: 'My card', path: 'my-profile' },
     { key: 'skills', label: 'My skills', path: 'skills' },
+    // Absent on servers from before 1.0.14.
+    { key: 'recognition', label: 'Recognition', path: 'recognition', shown: (me) => me.recognition !== undefined },
     { key: 'chats', label: 'Chat', path: 'chats' },
     { key: 'meetings', label: 'Meetings', path: 'meetings' },
     { key: 'payments', label: 'Payments', path: 'payments', shown: (me) => Boolean(me.payments?.members || me.payments?.org || me.payments?.mine) },

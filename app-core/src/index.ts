@@ -16,6 +16,7 @@ export type {
   NewSkill, Skill, SkillLevel, SkillOffer, SkillSuggestion, SkillSyncState,
 } from './store.js';
 export { APP_MIGRATIONS, APP_SCHEMA_VERSION } from './migrations.js';
+export { KeyVault, type DeriveKey } from './key-vault.js';
 export {
   backupStatus, checkRestoreWords, createBackup, proveRestoreWords, recoverInterruptedRestore, restoreFromBackup, restoreFromWords,
   setLockedDataAside, unlockWithWords,

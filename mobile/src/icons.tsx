@@ -356,6 +356,16 @@ export function PencilIcon({ color, size = 24 }: { color: string; size?: number 
   return icon(color, size, <Path d="M17 3a2.828 2.828 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z" />);
 }
 
+/** Recognition — a medal. */
+export function AwardIcon({ color, size = 24 }: { color: string; size?: number }) {
+  return icon(color, size, (
+    <>
+      <Circle cx="12" cy="8" r="6" />
+      <Path d="M8.2 13.2L7 22l5-3 5 3-1.2-8.8" />
+    </>
+  ));
+}
+
 /** Notifications — a bell. */
 export function BellIcon({ color, size = 24 }: { color: string; size?: number }) {
   return icon(color, size, (

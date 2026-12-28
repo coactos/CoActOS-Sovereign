@@ -15,7 +15,8 @@
  * Everything crossing the bridge is JSON; the only raw bytes are the context key
  * pairs, which are base64-encoded here.
  */
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 const b64 = (u) => Buffer.from(u).toString('base64');
@@ -31,23 +32,22 @@ function encodeBundle(b) {
   };
 }
 
-/**
- * Open (or create) the CoActOS VTA layer under `home`. The root seed lives in a
- * small JSON secret file next to the trust database (the app sandbox protects it,
- * as the OS keychain does on a phone).
- */
+let vault = null;
+
+/** The file with the root seed, next to the trust database. It is locked with the passphrase: see app-core's key-vault.ts. */
+export async function keyVault(home) {
+  const { KeyVault } = await import('./vta.bundle.mjs');
+  const { hashRaw } = await import('@node-rs/argon2');
+  // The same strength as the trust stack's own key store.
+  return (vault ??= new KeyVault(join(home, 'coactos-secrets.json'), async (passphrase, salt) =>
+    new Uint8Array(await hashRaw(passphrase, { salt: new Uint8Array(salt), outputLen: 32, algorithm: 2, memoryCost: 19456, timeCost: 2, parallelism: 1 }))));
+}
+
+/** Open (or create) the CoActOS VTA layer under `home`. What needs the root seed fails until the vault is open. */
 export async function createVtaLayer(home) {
   const { EmbeddedVtaLayer, SqliteDataSource } = await import('./vta.bundle.mjs');
   mkdirSync(home, { recursive: true });
-  const secretsPath = join(home, 'coactos-secrets.json');
-  let secrets = {};
-  try { secrets = JSON.parse(readFileSync(secretsPath, 'utf8')); } catch { /* first run */ }
-  const flush = () => writeFileSync(secretsPath, JSON.stringify(secrets));
-  const store = {
-    get: async (k) => (k in secrets ? secrets[k] : null),
-    set: async (k, v) => { secrets[k] = v; flush(); },
-    delete: async (k) => { delete secrets[k]; flush(); },
-  };
+  const store = (await keyVault(home)).store();
   const dbPath = join(home, 'coactos-vta.db');
   // Recover any uncommitted WAL data (e.g. after an abrupt kill during an update)
   // before the VTA layer opens the DB, so the identity is never hidden. Use a raw
@@ -99,6 +99,15 @@ export function registerVtaOps(channel, run, send, getLayer) {
       catch (e) { send(op, { id, ok: false, error: String((e && e.message) || e) }); }
     });
   });
+
+  // What the WebView locks chat with. Made once, kept beside the root seed, given only while the app is unlocked.
+  let chatKey = null;
+  von('vault.chatKey', () => (chatKey ??= (async () => {
+    const store = (await keyVault()).store();
+    let key = await store.get('chat.key');
+    if (!key) await store.set('chat.key', key = randomBytes(32).toString('base64'));
+    return key;
+  })().finally(() => { chatKey = null; })));
 
   von('vta.get', (l) => l.getVta());
   von('vta.list', (l) => l.listCredentials());

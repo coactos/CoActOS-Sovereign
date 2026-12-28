@@ -1,5 +1,15 @@
 [
   {
+    "version": "1.0.14",
+    "date": "2026-12-28",
+    "security": false,
+    "notes": [
+      "The key to your identity is now locked on your phone with your passphrase, and so is what chat keeps there.",
+      "When work is finished, people can recognize each other for it. It shows on someone’s card, with badges, once someone else who was part of it agrees.",
+      "The Update button appears within minutes of a new version."
+    ]
+  },
+  {
     "version": "1.0.13",
     "date": "2026-12-28",
     "security": false,
