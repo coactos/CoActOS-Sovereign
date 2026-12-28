@@ -23,6 +23,8 @@ export interface TenantRow {
   last_usage_at: number | null;
   /** Part of the claim link, so that knowing the address is not enough. */
   claim_key: string;
+  /** What its own server signs in with here. */
+  token: string;
 }
 
 export interface SignupRow {
@@ -107,6 +109,18 @@ export function openDb(path: string): ControlDb {
       token            TEXT NOT NULL,
       placed           INTEGER NOT NULL DEFAULT 0
     );
+    -- The latest update of each organization's server.
+    CREATE TABLE IF NOT EXISTS updates (
+      domain       TEXT PRIMARY KEY,
+      id           INTEGER NOT NULL DEFAULT 1,
+      from_version TEXT NOT NULL,
+      to_version   TEXT NOT NULL,
+      state        TEXT NOT NULL DEFAULT 'running',
+      step         TEXT NOT NULL DEFAULT 'waiting',
+      error        TEXT,
+      started_at   INTEGER NOT NULL DEFAULT (unixepoch()),
+      ended_at     INTEGER
+    );
     -- A phone's push address for one organization, found by the hash of the handle its server has.
     CREATE TABLE IF NOT EXISTS phones (
       hash     TEXT PRIMARY KEY,
@@ -121,9 +135,11 @@ export function openDb(path: string): ControlDb {
   addColumnIfMissing(raw, 'tenants', 'upgraded_at', 'upgraded_at INTEGER');
   addColumnIfMissing(raw, 'tenants', 'claim_key', 'claim_key TEXT');
   raw.exec("UPDATE tenants SET claim_key = lower(hex(randomblob(16))) WHERE claim_key IS NULL");
+  addColumnIfMissing(raw, 'tenants', 'token', 'token TEXT');
+  raw.exec("UPDATE tenants SET token = lower(hex(randomblob(32))) WHERE token IS NULL");
   return { raw, close: () => raw.close() };
 }
 
-export const TENANT_COLUMNS = 'domain, project, port, org_name, owner_email, email_verified, status, vtn_did, claimed_at, version, pinned, upgraded_at, created_at, last_usage, last_usage_at, claim_key';
+export const TENANT_COLUMNS = 'domain, project, port, org_name, owner_email, email_verified, status, vtn_did, claimed_at, version, pinned, upgraded_at, created_at, last_usage, last_usage_at, claim_key, token';
 
 export const SIGNUP_COLUMNS = 'id, org_name, slug, email, verify_token_hash, email_verified, status, tenant_domain, requested_at, decided_at';

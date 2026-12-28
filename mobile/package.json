@@ -14,6 +14,7 @@
     "@coactos/vta-core": "*",
     "@expo/metro-runtime": "~57.0.16",
     "@noble/curves": "2.2.0",
+    "@noble/hashes": "2.2.0",
     "expo": "~57.0.25",
     "expo-camera": "~57.0.5",
     "expo-clipboard": "~57.0.2",

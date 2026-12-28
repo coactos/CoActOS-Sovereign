@@ -13,6 +13,7 @@ const { channel, app } = require('bridge');
 import { closeVtaLayer, createVtaLayer, registerVtaOps } from './vta.js';
 import { closeAppDb, openAppDb, registerAppOps } from './app.js';
 import { registerBackupOps } from './backup.js';
+import { passphraseKeys } from './passphrase-key.js';
 
 // CRITICAL: set P2PTS_HOME to a writable path BEFORE importing the stack. The
 // app-api has a module-level side effect (AgentRegistry -> ensureP2ptsHome mkdir)
@@ -82,6 +83,8 @@ async function open(passphrase, name = AGENT_NAME, create = false) {
   return stack;
 }
 
+const withPassphrase = passphraseKeys(channel, send);
+
 const run = (step, fn) => { void fn().catch((e) => fail(step, e)); };
 
 // ---------------------------------------------------------------------------
@@ -90,7 +93,7 @@ const run = (step, fn) => { void fn().catch((e) => fail(step, e)); };
 channel.on('open', ({ id, name, passphrase, create } = {}) => run('open', async () => {
   try {
     await backup.ready();
-    await open(String(passphrase ?? ''), String(name ?? ''), create === true);
+    await withPassphrase(String(passphrase ?? ''), () => open(String(passphrase ?? ''), String(name ?? ''), create === true));
     const me = await (await getVtaLayer()).getVta();
     send('open', { id, ok: true, result: { did: me?.did ?? null, name: me?.name ?? null } });
   } catch (e) {

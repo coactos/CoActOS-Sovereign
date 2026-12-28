@@ -65,6 +65,8 @@ import { AgentService } from './agents/agent-service.js';
 import { registerConnectRoutes } from './agents/connect-routes.js';
 import { AgentHostingService } from './agents/agent-hosting.js';
 import { AgentTools, type CallNote } from './agents/agent-tools.js';
+import type { ControlPlaneConfig } from './control/control-plane.js';
+import { ServerUpdateService } from './control/server-update.js';
 import { answerMcp, mcpError } from './agents/mcp.js';
 import { OLDEST_APP, VERSION } from '@coactos/client-core/version';
 
@@ -101,6 +103,8 @@ export interface AppDeps {
   directoryUrl?: string;
   /** What the agent service that runs agents for this organization signs in with (COACTOS_AGENTS_TOKEN). */
   agentsToken?: string;
+  /** The host of this server, through which its admins update it. */
+  control?: ControlPlaneConfig;
   /** Called when the founding admin claims the instance (push to the control plane). */
   onClaimed?: (info: { domain: string; vtnDid: string }) => void | Promise<void>;
   /** Tells phones whose app is closed that there is something new. Absent = they are not told. */
@@ -891,6 +895,14 @@ document.addEventListener('click', function (e) {
   app.post<Id>(`${API}/decisions/:id/finalize-check`, auth, async (req) => assistant.check(req.member!, req.params.id));
   app.post<Id>(`${API}/decisions/:id/final-review`, auth, async (req) => assistant.requestFinalReview(req.member!, req.params.id));
   app.post<Id & Body>(`${API}/decisions/:id/final-review/respond`, auth, async (req) => assistant.respondFinalReview(req.member!, req.params.id, req.body ?? {}));
+
+  const serverUpdate = new ServerUpdateService(deps.control ?? { url: undefined, token: undefined }, deps.domain);
+  app.get(`${API}/org/server-update`, auth, async (req) => serverUpdate.view(req.member!));
+  app.post<Body>(`${API}/org/server-update`, auth, async (req) => {
+    const started = await serverUpdate.start(req.member!, req.body?.version);
+    req.auditNote = { params: { version: String(req.body?.version) }, status: 200 };
+    return started;
+  });
 
   app.get<{ Querystring: { before?: string; did?: string; failures?: string } }>(`${API}/audit`, auth, async (req) =>
     audit.list(req.member!, { before: req.query.before, did: req.query.did, failures: req.query.failures === '1' }));

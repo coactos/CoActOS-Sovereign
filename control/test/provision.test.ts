@@ -7,7 +7,7 @@ const tenant: TenantRow = {
   domain: 'acme.coactos.com', project: 'coactos-acme', port: 3001, org_name: 'Acme Co-op',
   owner_email: 'a@acme.dev', email_verified: 0, status: 'active', vtn_did: null,
   claimed_at: null, version: '1.0.0', pinned: 0, upgraded_at: null,
-  created_at: 0, last_usage: null, last_usage_at: null,
+  created_at: 0, last_usage: null, last_usage_at: null, claim_key: 'k', token: 'own-token',
 };
 
 test('tenantEnvContent has every compose-consumed value', () => {

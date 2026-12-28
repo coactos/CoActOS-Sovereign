@@ -41,12 +41,17 @@ const STASH = path.join(ROOT, '.nodejs-stash');
 fs.rmSync(STASH, { recursive: true, force: true });
 if (fs.existsSync(NODEJS)) fs.renameSync(NODEJS, STASH);
 
+// From an empty cache, and without the setting that points a trial at another sending service:
+// the cache keeps such an address from an earlier export, and an app built with it can't register.
+const env = { ...process.env, CI: '1', EXPO_OFFLINE: '1', EXPO_NO_TELEMETRY: '1' };
+delete env.EXPO_PUBLIC_PUSH_SERVICE;
+
 console.log('[build:web] exporting the Expo web app ->', path.relative(REPO, OUT));
 try {
-  execFileSync('npx', ['expo', 'export', '--platform', 'web', '--output-dir', path.relative(MOBILE, OUT)], {
+  execFileSync('npx', ['expo', 'export', '--platform', 'web', '--output-dir', path.relative(MOBILE, OUT), '--clear'], {
     cwd: MOBILE,
     stdio: 'inherit',
-    env: { ...process.env, CI: '1', EXPO_OFFLINE: '1', EXPO_NO_TELEMETRY: '1' },
+    env,
   });
 } finally {
   if (fs.existsSync(STASH)) fs.renameSync(STASH, NODEJS);
@@ -54,5 +59,11 @@ try {
 
 const index = path.join(OUT, 'index.html');
 if (!fs.existsSync(index)) throw new Error('expo export produced no index.html');
+// 11434 is the example for a model on the organization's own computer.
+const JS = path.join(OUT, '_expo/static/js/web');
+for (const f of fs.readdirSync(JS)) {
+  const own = fs.readFileSync(path.join(JS, f), 'utf8').match(/https?:\/\/(?:localhost|127\.0\.0\.1):(?!11434\b)\d+/);
+  if (own) throw new Error(`the app would talk to ${own[0]}, an address on this computer (${f})`);
+}
 writeStamp(REPO, OUT, sources);
 console.log('[build:web] done — www/ holds the Expo app + www/nodejs/ (the agent). Rebuild: npm run android:build');

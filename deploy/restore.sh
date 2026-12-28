@@ -9,6 +9,13 @@
 set -eu
 cd "$(dirname "$0")"
 PROJECT="${COMPOSE_PROJECT_NAME:-coactos}"
+# A hosted instance has its settings in ../instances/<domain>/.env; one on a computer of its own in ./.env.
+if [ -z "${ENV_FILE:-}" ]; then
+  for e in ../instances/*/.env; do
+    if [ -f "$e" ] && grep -qx "COMPOSE_PROJECT_NAME=$PROJECT" "$e"; then ENV_FILE="$e"; fi
+  done
+fi
+compose() { docker compose ${ENV_FILE:+--env-file "$ENV_FILE"} -p "$PROJECT" "$@"; }
 src=${1:?usage: ./restore.sh <backup directory>}
 for f in app.sqlite trust.db secrets.tar SHA256SUMS; do
   [ -f "$src/$f" ] || { echo "missing $src/$f" >&2; exit 1; }
@@ -20,19 +27,19 @@ read answer
 [ "$answer" = "restore" ] || { echo "Nothing changed."; exit 1; }
 
 echo "→ stopping the app"
-docker compose -p "$PROJECT" stop app caddy
+compose stop app
 
 echo "→ secrets"
-docker compose -p "$PROJECT" run --rm --no-deps --entrypoint sh app -c 'rm -rf /secrets/* && tar -C /secrets -xf -' < "$src/secrets.tar"
+compose run --rm --no-deps -T --entrypoint sh app -c 'rm -rf /secrets/* && tar -C /secrets -xf -' < "$src/secrets.tar"
 
 echo "→ app database"
 # Drop the WAL/SHM sidecars too: a restored snapshot must not be paired with a
 # journal from the database it is replacing.
-docker compose -p "$PROJECT" run --rm --no-deps --entrypoint sh app -c 'mkdir -p /data && rm -f /data/app.sqlite /data/app.sqlite-wal /data/app.sqlite-shm && cat > /data/app.sqlite' < "$src/app.sqlite"
+compose run --rm --no-deps -T --entrypoint sh app -c 'mkdir -p /data && rm -f /data/app.sqlite /data/app.sqlite-wal /data/app.sqlite-shm && cat > /data/app.sqlite' < "$src/app.sqlite"
 
 echo "→ trust database"
-docker compose -p "$PROJECT" run --rm --no-deps --entrypoint sh app -c 'mkdir -p /data/trust && rm -f /data/trust/instance-trust.db* && cat > /data/trust/instance-trust.db' < "$src/trust.db"
+compose run --rm --no-deps -T --entrypoint sh app -c 'mkdir -p /data/trust && rm -f /data/trust/instance-trust.db* && cat > /data/trust/instance-trust.db' < "$src/trust.db"
 
 echo "→ starting"
-docker compose -p "$PROJECT" up -d
+compose up -d init app
 echo "Restored from $src. Check: docker compose -p $PROJECT logs app"

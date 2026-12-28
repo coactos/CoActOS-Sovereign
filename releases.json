@@ -1,0 +1,41 @@
+[
+  {
+    "version": "1.0.12",
+    "date": "2026-12-28",
+    "security": false,
+    "notes": [
+      "Admins can update their organization’s server from the app, with a copy to go back to if something goes wrong.",
+      "The app opens much faster on iPhone and iPad.",
+      "Phones sign up for notifications by themselves after a server update."
+    ]
+  },
+  {
+    "version": "1.0.11",
+    "date": "2026-12-27",
+    "security": false,
+    "notes": [
+      "Notifications arrive when the app is closed.",
+      "The app says when it or the server is behind."
+    ]
+  },
+  {
+    "version": "1.0.10",
+    "date": "2026-12-27",
+    "security": false,
+    "notes": [
+      "New chat messages are announced in the app.",
+      "Organizations have an info page, a name and a picture, and there is a dark mode.",
+      "Profile and Space pages are clearer."
+    ]
+  },
+  {
+    "version": "1.0.9",
+    "date": "2026-12-27",
+    "security": false,
+    "notes": [
+      "Members can leave, and admins can remove a member.",
+      "Rules decide how admins are added or removed, and every change is on a signed record.",
+      "People can connect AI agents of their own."
+    ]
+  }
+]

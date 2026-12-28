@@ -31,6 +31,7 @@ const HANDLERS = [
   { label: 'vta-layer', file: path.join(ROOT, 'www', 'nodejs', 'vta.js') },
   { label: 'app-layer', file: path.join(ROOT, 'www', 'nodejs', 'app.js') },
   { label: 'backup', file: path.join(ROOT, 'www', 'nodejs', 'backup.js') },
+  { label: 'passphrase-key', file: path.join(ROOT, 'www', 'nodejs', 'passphrase-key.js') },
 ];
 
 const read = (f) => (fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : '');

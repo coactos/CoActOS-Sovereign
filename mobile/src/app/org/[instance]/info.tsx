@@ -4,8 +4,8 @@ import { useRouter } from 'expo-router';
 import { useOrg } from '../../../org-context';
 import { orgParam } from '../../../session';
 import { useLoad } from '../../../use-load';
-import { DocumentIcon, GroupsIcon, LockIcon, MembersIcon } from '../../../icons';
-import { useStanding } from '../../../version-notice';
+import { DocumentIcon, GroupsIcon, LockIcon, MembersIcon, ServerIcon } from '../../../icons';
+import { useServerUpdate, useStanding } from '../../../version-notice';
 import { Body, Card, CardTitle, ErrorText, Identifier, Note, PageTitle, Row, Screen, SectionTitle, shortDid, useTheme } from '../../../ui';
 
 export default function OrgInfo() {
@@ -16,6 +16,7 @@ export default function OrgInfo() {
   const page = useLoad((s, tok) => s.api.orgLanding(tok), []);
   const inside = useLoad(async (s, tok) => (await s.api.circles(tok)).circles.filter((c) => c.vtcDid && !c.archived), []);
   const { server } = useStanding(session?.instance ?? null);
+  const update = useServerUpdate(session?.instance ?? null, me?.isOrgAdmin ?? false);
   const base = session ? `/org/${orgParam(session.instance)}` : '';
   const logo = page.data?.logoUrl ?? null;
   return (
@@ -53,6 +54,7 @@ export default function OrgInfo() {
           <SectionTitle>More</SectionTitle>
           <Row icon={<MembersIcon color={t.accent} size={20} />} title="Members" onPress={() => router.push(`${base}/members` as never)} />
           {me.adminRule ? <Row icon={<LockIcon color={t.accent} size={20} />} title="Admins" subtitle="Who they are and how that is decided" onPress={() => router.push(`${base}/admins` as never)} /> : null}
+          {me.isOrgAdmin ? <Row icon={<ServerIcon color={t.accent} size={20} />} title="Server update" subtitle={update?.newest ? `Version ${update.newest} is out` : 'Which version it runs, and what is new'} onPress={() => router.push(`${base}/update` as never)} /> : null}
           {session ? <Row icon={<DocumentIcon color={t.accent} size={20} />} title="Public page" subtitle="What anyone sees at its address" onPress={() => void Linking.openURL(`${session.instance}/`)} /> : null}
         </>
       ) : null}

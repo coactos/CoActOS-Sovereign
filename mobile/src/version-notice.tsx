@@ -1,7 +1,8 @@
 /** Apps and servers are updated at different times. This says so, quietly, and only asks when something stops working. */
 import { useEffect, useState } from 'react';
-import { standing, VERSION, type InstanceInfo, type Standing } from '@coactos/client-core';
-import { IS_WEB, openOrg } from './session';
+import { useRouter } from 'expo-router';
+import { standing, VERSION, type InstanceInfo, type ServerUpdate, type Standing } from '@coactos/client-core';
+import { IS_WEB, openOrg, orgParam } from './session';
 import { Actions, Body, Button, Card, CardTitle } from './ui';
 
 const asked = new Map<string, Promise<InstanceInfo>>();
@@ -9,6 +10,7 @@ const asked = new Map<string, Promise<InstanceInfo>>();
 /** What an organization's server says about itself, asked once per launch. A browser gets its app from the server, so they always match. */
 export function useStanding(org: string | null): { standing: Standing; server: string | undefined } {
   const [info, setInfo] = useState<{ org: string; info: InstanceInfo } | null>(null);
+  const round = useRound();
   useEffect(() => {
     if (!org || IS_WEB) return undefined;
     let here = true;
@@ -20,16 +22,65 @@ export function useStanding(org: string | null): { standing: Standing; server: s
     }
     p.then((i) => { if (here) setInfo({ org, info: i }); }).catch(() => { /* the page itself says it can't be reached */ });
     return () => { here = false; };
-  }, [org]);
+  }, [org, round]);
   return info?.org === org ? { standing: standing(info.info), server: info.info.version } : { standing: 'same', server: undefined };
+}
+
+const updates = new Map<string, Promise<ServerUpdate>>();
+const listeners = new Set<() => void>();
+function useRound() {
+  const [round, setRound] = useState(0);
+  useEffect(() => { const l = () => setRound((r) => r + 1); listeners.add(l); return () => { listeners.delete(l); }; }, []);
+  return round;
+}
+
+/** After an update: ask the server again, everywhere it is shown. */
+export function serverUpdated(org: string) {
+  asked.delete(org); updates.delete(org);
+  for (const l of listeners) l();
+}
+
+/** For admins: what its host offers for this organization's server, asked once per launch. Null when it can't be updated from here. */
+export function useServerUpdate(org: string | null, admin: boolean): ServerUpdate | null {
+  const [found, setFound] = useState<{ org: string; update: ServerUpdate } | null>(null);
+  const round = useRound();
+  useEffect(() => {
+    if (org === null || !admin) return undefined;
+    let here = true;
+    let p = updates.get(org);
+    if (!p) {
+      p = openOrg(org).then(async (s) => s.api.serverUpdate(await s.token()));
+      p.catch(() => updates.delete(org));
+      updates.set(org, p);
+    }
+    p.then((u) => { if (here) setFound({ org, update: u }); }).catch(() => { /* a server from before 1.0.12, or away */ });
+    return () => { here = false; };
+  }, [org, admin, round]);
+  return admin && found?.org === org && found.update.hosted ? found.update : null;
 }
 
 const KEY = (org: string) => `coactos-shell:update-seen:${org}`;
 
 export function VersionNotice({ org, name, admin }: { org: string; name: string; admin: boolean }) {
   const { standing: s, server } = useStanding(org);
-  const pair = `${VERSION} ${server}`;
+  const router = useRouter();
+  const update = useServerUpdate(org, admin);
+  const offered = s !== 'app-too-old' && update?.newest ? update : null;
+  const pair = offered ? `offer ${offered.newest}` : `${VERSION} ${server}`;
   const [closed, setClosed] = useState<string | null>(null);
+  if (offered) {
+    if (!offered.security && s !== 'server-too-old' && (closed === pair || localStorage.getItem(KEY(org)) === pair)) return null;
+    return (
+      <Card>
+        <CardTitle>{offered.security ? `Security update for ${name}` : `An update for ${name}`}</CardTitle>
+        <Body muted>{offered.security ? `Version ${offered.newest} closes a security problem. Install it as soon as you can.` : `Version ${offered.newest} is out, and its server is on ${offered.version}.`}</Body>
+        <Actions>
+          <Button label="See what is new" onPress={() => router.push(`/org/${orgParam(org)}/update` as never)} />
+          {offered.security || s === 'server-too-old' ? null : <Button label="Not now" kind="secondary" onPress={() => { localStorage.setItem(KEY(org), pair); setClosed(pair); }} />}
+        </Actions>
+      </Card>
+    );
+  }
   if (s === 'same' || (s === 'server-older' && !admin)) return null;
   const must = s === 'app-too-old' || s === 'server-too-old';
   if (!must && (closed === pair || localStorage.getItem(KEY(org)) === pair)) return null;

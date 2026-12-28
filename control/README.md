@@ -11,11 +11,12 @@ plane only records the resulting `vtn_did`.
 - `src/db.ts` — SQLite (`tenants` + `signups` tables).
 - `src/alloc.ts` — pure subdomain/port/project allocation.
 - `src/provision.ts` — tenant `.env` + edge-Caddyfile generation; `makeProvisioner`
-  (`docker compose up`), `makeUpgrader` (`pull && up`), `makeEdgeSyncer` (regenerate the
+  (`docker compose up`), `makeUpgrader` (`pull && up` on the same version), `makeUpdateHost` (the steps of an update), `makeEdgeSyncer` (regenerate the
   edge Caddyfile + reload). `index.ts` wires real host I/O when `CONTROL_INSTANCES_DIR` is set.
 - `src/app.ts` — REST API + HTML pages.
 - `src/auth.ts` — signing in: passkeys, sessions, the admin token.
 - `src/agents.ts` — which organizations may have hosted agents, and the connection to the agent server.
+- `src/updates.ts`, `src/releases.ts` — updating servers, and which release is the newest.
 - `src/push.ts`, `src/push-gateway.ts` — notifications on phones whose app is closed.
 - `src/render.ts` — sign-in, dashboard, wizard, verified and claim pages.
 
@@ -41,6 +42,20 @@ restarts it. For one that is not, you get the line to put there. Setting the num
 agents, and so does suspending the organization. Lines added to an organization's `.env` by hand are
 kept when it is upgraded.
 
+## Updates
+
+Every half hour this looks at the latest release of the repository on GitHub. A release is made there only
+once its server package is published, with the notes in `releases.json`. An organization's admins then see
+**Update** in their app, and you see it on the dashboard. `CONTROL_CURRENT_VERSION` no longer needs changing: the
+newer of the two counts. `CONTROL_RELEASES=off` goes by that setting alone.
+
+An update gets the new version, stops the server, copies its data and keys, starts the new version, and
+waits up to five minutes for it to answer. If it does not, the copy and the old version are put back. Updates
+run one after another. If this service stops in the middle, it finishes or undoes the update when it starts again.
+
+The last three copies are in `instances/<domain>/backups`, readable by root only. They hold the
+organization's keys, and they are on the same disk: they don't replace backups elsewhere (`deploy/offsite-backup.sh`).
+
 ## Notifications on phones
 
 A notification for a closed app has to be signed with the app's own Apple and Google keys, so only this
@@ -62,9 +77,10 @@ At the start the log says `notifications: iPhone on, Android on`.
 
 - **`CONTROL_ADMIN_TOKEN`** — the operator, for everything (provision, lifecycle,
   upgrades, the signup queue, `/admin`, edge sync).
-- **`CONTROL_PUSH_TOKEN`** — narrow, for **instances only**: authorizes just
-  `POST …/claimed` and `POST /api/v1/tenant-usage`. Falls back to the admin token
-  when unset.
+- **Each instance's own token** — made here and put in its `.env` as `COACTOS_CONTROL_TOKEN`: its reports
+  (`POST …/claimed`, `POST /api/v1/tenant-usage`) and its own updates, nothing of anyone else.
+- **`CONTROL_PUSH_TOKEN`** — the one token that all instances had before 1.0.12. It still authorizes the two
+  reports, for instances that have not been updated. Falls back to the admin token when unset.
 
 These are plain tokens — a control plane is an operator service, not a CoActOS
 instance/VTA.
@@ -79,8 +95,10 @@ instance/VTA.
 | POST | `/api/v1/tenants/:domain/claimed` | push | Record the org's `vtn_did` after device claim. |
 | POST | `/api/v1/tenants/:domain/suspend` · `/resume` | admin | Lifecycle. |
 | DELETE | `/api/v1/tenants/:domain` | admin | Remove. |
-| POST | `/api/v1/tenants/:domain/upgrade` | admin | Upgrade one tenant; `{version}` pins it, no body un-pins to current. |
-| POST | `/api/v1/upgrades` | admin | Rolling upgrade of non-pinned tenants to `{version}`. |
+| GET | `/api/v1/tenants/:domain/update` | instance, admin | What is new, and how an update goes. |
+| POST | `/api/v1/tenants/:domain/update` | instance, admin | Start an update to `{version}`, which must be the newest. |
+| POST | `/api/v1/tenants/:domain/upgrade` | admin | Start an update of one tenant; `{version}` pins it, no body un-pins to the newest. |
+| POST | `/api/v1/upgrades` | admin | Update all tenants that are not pinned, one after another. |
 | POST | `/api/v1/tenant-usage` | push | Ingest a usage digest (`memberCount`, `adminCount`, …). |
 | POST | `/api/v1/edge/sync` | admin | Regenerate the edge Caddyfile + reload. |
 | POST | `/api/v1/signups` | public | Request access (rate-limited, no auth) → verify link. |

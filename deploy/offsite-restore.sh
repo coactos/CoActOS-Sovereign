@@ -1,30 +1,47 @@
 #!/bin/sh
-# Download, decrypt and restore a tenant backup from R2.
+# Look at the encrypted backups elsewhere, check one, or restore one.
 #
-#   AGE_IDENTITY=/path/to/age-key.txt COMPOSE_PROJECT_NAME=coactos-<tenant> ./offsite-restore.sh <stamp>
+#   ./offsite-restore.sh <project>                    which backups there are
+#   ./offsite-restore.sh <project> <backup> --check   fetch it, decrypt it and look whether it is whole; changes nothing
+#   ./offsite-restore.sh <project> <backup>           put it in place of what the instance has now (asks first)
 #
-# Env:
-#   AGE_IDENTITY    path to the age private key              [required]
-#   RCLONE_REMOTE   rclone remote name for the R2 bucket     [required]
-#   RCLONE_PREFIX   bucket path prefix (default backups/<project>)
+# <backup> may be "latest". AGE_IDENTITY is the file with the private key (default ~/coactos-backup-key.txt).
 set -eu
 cd "$(dirname "$0")"
-PROJECT="${COMPOSE_PROJECT_NAME:-coactos}"
-: "${AGE_IDENTITY:?Set AGE_IDENTITY (path to the age private key)}"
-: "${RCLONE_REMOTE:?Set RCLONE_REMOTE (the rclone R2 remote name)}"
-command -v age >/dev/null 2>&1 || { echo "offsite-restore: age is not installed" >&2; exit 1; }
-command -v rclone >/dev/null 2>&1 || { echo "offsite-restore: rclone is not installed" >&2; exit 1; }
-
-prefix="${RCLONE_PREFIX:-backups/$PROJECT}"
-stamp="${1:?usage: ./offsite-restore.sh <stamp>}"
+OFFSITE_CONF="${OFFSITE_CONF:-$HOME/.config/coactos/offsite.env}"
+[ -f "$OFFSITE_CONF" ] || { echo "Run ./offsite-setup.sh first." >&2; exit 1; }
+. "$OFFSITE_CONF"
+project="${1:?Say which instance: ./offsite-restore.sh <project>}"
+from="coactos:${OFFSITE_BUCKET:?}/$project"
+stamp="${2:-}"
+[ -n "$stamp" ] || { rclone lsf --files-only "$from/" | sed 's/\.tar\.gz\.age$//' | sort; exit 0; }
+[ "$stamp" != latest ] || stamp="$(rclone lsf --files-only "$from/" | sed -n 's/\.tar\.gz\.age$//p' | sort | tail -n 1)"
+[ -n "$stamp" ] || { echo "There are no backups of $project." >&2; exit 1; }
+AGE_IDENTITY="${AGE_IDENTITY:-$HOME/coactos-backup-key.txt}"
+[ -f "$AGE_IDENTITY" ] || { echo "The private key is needed: put it in $AGE_IDENTITY, or name its file in AGE_IDENTITY." >&2; exit 1; }
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT INT TERM
+umask 077
+rclone copyto "$from/$stamp.tar.gz.age" "$work/sealed"
+age -d -i "$AGE_IDENTITY" -o "$work/plain.tar.gz" "$work/sealed"
+mkdir "$work/plain"
+tar -xzf "$work/plain.tar.gz" -C "$work/plain"
 
-rclone copyto "$RCLONE_REMOTE:$prefix/$stamp.tar.gz.age" "$work/backup.tar.gz.age"
-age -d -i "$AGE_IDENTITY" -o "$work/backup.tar.gz" "$work/backup.tar.gz.age"
-mkdir -p "$work/plain"
-tar xzf "$work/backup.tar.gz" -C "$work/plain"
-
-./restore.sh "$work/plain"
-echo "Restored $stamp from $RCLONE_REMOTE"
+if [ "${3:-}" = --check ]; then
+  ( cd "$work/plain" && (sha256sum -c SHA256SUMS 2>/dev/null || shasum -a 256 -c SHA256SUMS) )
+  env="${ENV_FILE:-}"
+  [ -n "$env" ] || for e in ../instances/*/.env ./.env; do
+    if [ -f "$e" ] && [ "$(sed -n 's/^COMPOSE_PROJECT_NAME=//p' "$e" | tail -n 1 | tr -d "\"'")" = "$project" ]; then env="$e"; fi
+  done
+  for db in app.sqlite trust.db; do
+    docker compose ${env:+--env-file "$env"} -p "$project" run --rm --no-deps -T --entrypoint sh app -c \
+      'cat > /tmp/x.db && node --no-warnings -e "const d=new (require(\"node:sqlite\").DatabaseSync)(\"/tmp/x.db\");const r=d.prepare(\"PRAGMA integrity_check\").get().integrity_check;if(r!==\"ok\"){console.error(r);process.exit(1)}"' < "$work/plain/$db"
+    echo "$db: whole"
+  done
+  tar -tf "$work/plain/secrets.tar" | grep -q community_key_secret
+  echo "secrets: there"
+  echo "The backup of $project from $stamp can be restored. Nothing was changed."
+  exit 0
+fi
+COMPOSE_PROJECT_NAME="$project" ./restore.sh "$work/plain"

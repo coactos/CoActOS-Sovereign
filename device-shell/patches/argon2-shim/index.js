@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only OR LicenseRef-TrustStackers-Commercial
 // Copyright (C) 2026 Trust Stackers
 //
-// Copied verbatim from TrustStackers/agent-app-mobile (patches/argon2-shim/index.js)
+// Copied from TrustStackers/agent-app-mobile (patches/argon2-shim/index.js)
 // for the CoActOS device shell (S3). Licence-compatible with CoActOS (AGPL-3.0).
 
 /**
@@ -44,10 +44,12 @@ export async function hashRaw(password, options = {}) {
     throw new Error('@node-rs/argon2 shim: `salt` must be a non-empty Uint8Array.');
   }
 
-  return argon2idAsync(password, salt, {
+  const params = {
     m: memoryCost, // both APIs express the memory cost in KiB
     t: timeCost,
     p: parallelism,
     dkLen: outputLen,
-  });
+  };
+  // CoActOS: on iOS the WebView is much faster at this (www/nodejs/passphrase-key.js).
+  return (await globalThis.coactosDeriveKey?.(password, salt, params)) ?? argon2idAsync(password, salt, params);
 }

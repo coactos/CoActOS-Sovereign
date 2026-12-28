@@ -5,6 +5,8 @@ import { SIGNUP_COLUMNS, TENANT_COLUMNS, type ControlDb, type SignupRow, type Te
 import { domainFor, nextPort, projectFor, slugify, validateSlug } from './alloc.js';
 import { addAgents } from './agents.js';
 import { addPush } from './push.js';
+import { addUpdates } from './updates.js';
+import { isVersion } from './releases.js';
 import { addAuth, limiter, same } from './auth.js';
 import { esc, renderClaim, renderDashboard, renderLogin, renderVerified, renderWizard } from './render.js';
 import { CtlError, toView, type ControlOpts, type Provisioner, type Upgrader } from './types.js';
@@ -33,14 +35,23 @@ export function buildApp(db: ControlDb, opts: ControlOpts = {}): FastifyInstance
   const { authed, guard } = auth;
   const claimUrlOf = (t: TenantRow) => `${publicBaseUrl}/claim?domain=${encodeURIComponent(t.domain)}&key=${t.claim_key}`;
 
-  // A scoped token for instance pushes (claimed/usage). Falls back to the admin
-  // token when unset, so a tenant never needs full control-plane admin rights.
+  const bearer = (req: FastifyRequest) => (req.headers.authorization ?? '').replace(/^Bearer\s+/i, '');
+  /** Is this the server of that organization itself? Each has a token of its own. */
+  const isServerOf = (req: FastifyRequest, domain: string): boolean => {
+    const t = get(domain);
+    return Boolean(t && bearer(req) && same(bearer(req), t.token));
+  };
+  // Servers from before 1.0.12 report (claimed/usage) with one token for all, or the admin token when that is unset.
   const pushEffective = opts.pushToken || secret;
   const guardPush = async (req: FastifyRequest): Promise<void> => {
-    if (!pushEffective) return;
-    const provided = (req.headers.authorization ?? '').replace(/^Bearer\s+/i, '');
-    if (!same(provided, pushEffective)) throw new CtlError(401, 'Unauthorized');
+    const domain = (req.params as { domain?: string }).domain ?? String((req.body as { domain?: unknown } | null)?.domain ?? '');
+    if (!pushEffective || isServerOf(req, domain)) return;
+    if (!same(bearer(req), pushEffective)) throw new CtlError(401, 'Unauthorized');
   };
+  const updates = addUpdates(app, db, {
+    host: opts.updateHost, releases: opts.releases, atLeast: isVersion(currentVersion) ? currentVersion : '1.0.0', tenant: get,
+    guard: async (req) => { if (!isServerOf(req, (req.params as { domain: string }).domain)) await guard(req); },
+  });
 
   const liveTenants = () => all().filter((t) => t.status !== 'suspended');
   const syncEdgeNow = async () => { if (opts.edgeSync) await opts.edgeSync(liveTenants()); };
@@ -71,8 +82,8 @@ export function buildApp(db: ControlDb, opts: ControlOpts = {}): FastifyInstance
     const domain = domainFor(slug, base);
     if (get(domain)) throw new CtlError(409, 'That subdomain is already taken.');
     const taken = new Set((db.raw.prepare('SELECT port FROM tenants').all() as unknown as Array<{ port: number }>).map((r) => r.port));
-    db.raw.prepare('INSERT INTO tenants (domain, project, port, org_name, owner_email, status, version, claim_key) VALUES (?, ?, ?, ?, ?, \'provisioning\', ?, ?)')
-      .run(domain, projectFor(slug), nextPort(taken), orgName, email, currentVersion, randomBytes(16).toString('hex'));
+    db.raw.prepare('INSERT INTO tenants (domain, project, port, org_name, owner_email, status, version, claim_key, token) VALUES (?, ?, ?, ?, ?, \'provisioning\', ?, ?, ?)')
+      .run(domain, projectFor(slug), nextPort(taken), orgName, email, updates.newest(), randomBytes(16).toString('hex'), randomBytes(32).toString('hex'));
     await provisioner(get(domain)!);
     // The claim link is stable (no token baked in); a fresh short-lived session is
     // opened on demand when the founding admin visits /claim.
@@ -135,6 +146,7 @@ export function buildApp(db: ControlDb, opts: ControlOpts = {}): FastifyInstance
   app.delete<{ Params: { domain: string } }>('/api/v1/tenants/:domain', { preHandler: guard }, async (req) => {
     const r = get(req.params.domain);
     if (!r) throw new CtlError(404, 'No such tenant.');
+    if (updates.busy(r.domain)) throw new CtlError(409, 'Its server is being updated. Wait until that is done.');
     if (opts.destroyer) {
       try { await opts.destroyer(r); } catch (e) { console.error('[control] destroy failed', e); }
     }
@@ -142,37 +154,31 @@ export function buildApp(db: ControlDb, opts: ControlOpts = {}): FastifyInstance
       try { await opts.dns.remove(req.params.domain); } catch (e) { console.error('[control] dns remove failed', e); }
     }
     db.raw.prepare('DELETE FROM tenants WHERE domain = ?').run(req.params.domain);
+    db.raw.prepare('DELETE FROM updates WHERE domain = ?').run(req.params.domain);
     db.raw.prepare('DELETE FROM signups WHERE tenant_domain = ?').run(req.params.domain);
     db.raw.prepare('DELETE FROM agent_orgs WHERE address = ?').run(`https://${req.params.domain}`);
     await syncEdgeNow();
     return { domain: req.params.domain, deleted: true };
   });
 
-  app.post<{ Params: { domain: string }; Body: Record<string, unknown> }>('/api/v1/tenants/:domain/upgrade', { preHandler: guard }, async (req) => {
+  // Both start updates and return at once: GET /api/v1/tenants/:domain/update says how they go.
+  app.post<{ Params: { domain: string }; Body: Record<string, unknown> | null }>('/api/v1/tenants/:domain/upgrade', { preHandler: guard }, async (req) => {
     const r = get(req.params.domain);
     if (!r) throw new CtlError(404, 'No such tenant.');
     const explicit = typeof req.body?.version === 'string' && req.body.version.trim() !== '';
-    const target = explicit ? (req.body.version as string).trim() : currentVersion;
-    await upgrader(r, target);
-    db.raw.prepare('UPDATE tenants SET version = ?, pinned = ?, upgraded_at = unixepoch() WHERE domain = ?')
-      .run(target, explicit ? 1 : 0, req.params.domain);
-    return toView(get(req.params.domain)!);
+    const update = updates.begin(r, explicit ? (req.body!.version as string).trim() : undefined);
+    // With a version of its own it stays out of the updates of all, until it is updated without one.
+    db.raw.prepare('UPDATE tenants SET pinned = ? WHERE domain = ?').run(explicit ? 1 : 0, r.domain);
+    return { ...toView(get(r.domain)!), update };
   });
 
-  app.post<{ Body: Record<string, unknown> }>('/api/v1/upgrades', { preHandler: guard }, async (req) => {
-    const target = (typeof req.body?.version === 'string' && req.body.version.trim()) ? req.body.version.trim() : currentVersion;
-    const candidates = all().filter((t) => t.status !== 'suspended' && t.pinned === 0 && t.version !== target);
-    const upgraded: Array<{ domain: string; ok: boolean; error?: string }> = [];
-    for (const t of candidates) {
-      try {
-        await upgrader(t, target);
-        db.raw.prepare('UPDATE tenants SET version = ?, upgraded_at = unixepoch() WHERE domain = ?').run(target, t.domain);
-        upgraded.push({ domain: t.domain, ok: true });
-      } catch (e) {
-        upgraded.push({ domain: t.domain, ok: false, error: (e as Error).message });
-      }
+  app.post<{ Body: Record<string, unknown> | null }>('/api/v1/upgrades', { preHandler: guard }, async (req) => {
+    const target = (typeof req.body?.version === 'string' && req.body.version.trim()) ? req.body.version.trim() : updates.newest();
+    const started: Array<{ domain: string; ok: boolean; error?: string }> = [];
+    for (const t of all().filter((x) => x.status !== 'suspended' && x.pinned === 0 && x.version !== target)) {
+      try { updates.begin(t, target); started.push({ domain: t.domain, ok: true }); } catch (e) { started.push({ domain: t.domain, ok: false, error: (e as Error).message }); }
     }
-    return { target, upgraded };
+    return { target, started };
   });
 
   app.post<{ Body: Record<string, unknown> }>('/api/v1/tenant-usage', { preHandler: guardPush }, async (req) => {
@@ -286,13 +292,15 @@ export function buildApp(db: ControlDb, opts: ControlOpts = {}): FastifyInstance
     return renderWizard();
   });
 
-  const agents = addAgents(app, db, auth, { publicUrl: publicBaseUrl, restart: upgrader, tenant: get });
+  const agents = addAgents(app, db, auth, { publicUrl: publicBaseUrl,
+    // Its version may have changed while this waited for an update.
+    restart: (t) => updates.exclusive(async () => { const now = get(t.domain); if (now) await upgrader(now, now.version); }), tenant: get });
 
   app.get('/admin', async (req, reply) => {
     reply.type('text/html').header('cache-control', 'no-store');
     if (!authed(req)) return renderLogin(opts.landingUrl);
     return renderDashboard({
-      tenants: all().map((t) => ({ ...toView(t), claimUrl: t.status === 'pending_claim' ? claimUrlOf(t) : null })),
+      tenants: all().map((t) => ({ ...toView(t), update: updates.view(t), claimUrl: t.status === 'pending_claim' ? claimUrlOf(t) : null })),
       signups: pendingSignups().map((s) => ({ id: s.id, orgName: s.org_name, domain: domainFor(s.slug, base), email: s.email, emailVerified: s.email_verified === 1 })),
       agents: agents.view(), passkeys: auth.passkeys(),
     });

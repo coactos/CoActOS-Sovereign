@@ -1,6 +1,7 @@
 /** The control plane's pages, in the look of the CoActOS app. */
 import type { AgentLimits, AgentOrg, AgentsView, ReportedAgent } from './agents.js';
 import type { PasskeyView } from './auth.js';
+import type { UpdateStep, UpdateView } from './updates.js';
 import type { TenantView } from './types.js';
 
 export function esc(s: string): string {
@@ -88,7 +89,7 @@ byId('f').addEventListener('submit', function (e) {
 }
 
 export interface DashboardData {
-  tenants: Array<TenantView & { claimUrl: string | null }>;
+  tenants: Array<TenantView & { claimUrl: string | null; update: UpdateView }>;
   signups: Array<{ id: string; orgName: string; domain: string; email: string; emailVerified: boolean }>;
   agents: AgentsView;
   passkeys: PasskeyView[];
@@ -133,6 +134,19 @@ function agentPart(address: string, o: AgentOrg | undefined, view: AgentsView, h
 ${notes.map((n) => `<p class="small muted">${esc(n)}</p>`).join('')}${agentRows(now?.agents ?? [])}`;
 }
 
+const STEPS: Record<UpdateStep, string> = { waiting: 'Waiting for another update', fetch: 'Getting the new version', copy: 'Making a copy', start: 'Starting the new version', back: 'Putting everything back' };
+
+function updatePart(t: TenantView & { update: UpdateView }): string {
+  const { newest, security, releases, job } = t.update;
+  if (job?.state === 'running') return `<div class="row" data-under-way><span class="grow"><strong>Updating to ${esc(job.to)}.</strong> <span class="muted">${STEPS[job.step]}…</span></span></div>`;
+  const failed = job?.state === 'failed' ? `<p class="small err">${esc(job.error ?? 'The last update did not work.')}</p>` : '';
+  if (!newest || t.status === 'suspended' || t.status === 'provisioning') return failed;
+  const news = releases.map((r) => `<p class="small muted"><strong>${esc(r.version)}</strong>${r.security ? ' (security)' : ''}: ${esc(r.notes.join(' '))}</p>`).join('');
+  return `<div class="row"><span class="grow">Version ${esc(newest)} is out. ${security ? badge('Security', 'danger') : ''}</span>
+<button class="sm" type="button" data-do="POST" data-path="/api/v1/tenants/${encodeURIComponent(t.domain)}/upgrade" data-ask="Update ${esc(t.org_name)} to ${esc(newest)}? Its server is away for about a minute. A copy is made first, and put back if the new version does not start.">Update</button></div>
+${news ? `<details><summary class="small">What is new</summary>${news}</details>` : ''}${failed}`;
+}
+
 export function renderDashboard({ tenants, signups, agents, passkeys }: DashboardData): string {
   const agentsAt = (address: string) => agents.orgs.find((o) => o.address === address);
   const elsewhere = agents.orgs.filter((o) => !tenants.some((t) => `https://${t.domain}` === o.address));
@@ -149,6 +163,7 @@ export function renderDashboard({ tenants, signups, agents, passkeys }: Dashboar
     return `<div class="card"><div class="top"><h3>${esc(t.org_name)}</h3>${badge(label, tone)}</div>
 <p class="muted small"><a href="https://${esc(t.domain)}">${esc(t.domain)}</a> · version ${esc(t.version)}${members} · ${esc(t.owner_email)}</p>
 ${t.claimUrl ? `<p class="small">Only the person who should claim it may have this link: <a href="${esc(t.claimUrl)}">claim link</a></p>` : ''}
+${updatePart(t)}
 ${t.status === 'suspended' ? '' : agentPart(`https://${t.domain}`, agentsAt(`https://${t.domain}`), agents, true)}
 <details><summary class="small">More</summary><p class="small muted">Port ${t.port}</p>
 ${identity(t.vtn_did)}
@@ -173,7 +188,7 @@ ${agents.ceilingCents === null ? '<p class="small muted">It has no ceiling of it
 <div class="top"><h1>CoActOS hosting</h1><button class="sm quiet" type="button" data-do="POST" data-path="/admin/logout">Sign out</button></div>
 ${passkeys.length ? '' : `<div class="card"><h3>Sign in without the token next time</h3><p class="muted">Add a passkey, and you sign in here with Touch ID, your phone or your computer’s password.</p><button class="main" type="button" data-passkey>Add a passkey</button></div>`}
 ${signups.length ? `<h2>Requests</h2>${requests}` : ''}
-<h2>Organizations</h2>${cards || '<p class="muted">There are none yet.</p>'}
+<div class="top"><h2>Organizations</h2>${tenants.filter((t) => t.update.newest && !t.pinned && t.update.job?.state !== 'running').length > 1 ? '<button class="sm" type="button" data-do="POST" data-path="/api/v1/upgrades" data-ask="Update every organization to the newest version? They are done one after another.">Update all</button>' : ''}</div>${cards || '<p class="muted">There are none yet.</p>'}
 <h2>AI agents</h2>${server}
 ${elsewhere.map((o) => `<div class="card"><h3>${esc(o.address.replace(/^https:\/\//, ''))}</h3><p class="muted small">Not one of the organizations above</p>${agentPart(o.address, o, agents, false)}</div>`).join('')}
 ${agents.others.length ? `<div class="card"><h3>Other agents at the agent server</h3>${agentRows(agents.others)}</div>` : ''}
@@ -239,6 +254,7 @@ form.addEventListener('submit', function (e) {
       show('One more step', 'Put this line in the .env file of that organization’s server, in place of any line there that begins the same way, and restart it. It is secret, and is not shown again.', r.line);
     }, function (x) { form.querySelector('.err').textContent = why(x); });
 });
+if (document.querySelector('[data-under-way]')) setTimeout(function again() { if (document.querySelector('dialog[open]')) setTimeout(again, 4000); else reload(); }, 4000);
 byId('connect').addEventListener('click', function () {
   busy(byId('connect'), call('POST', '/api/v1/agent-host/code')).then(function (r) {
     show('Connect the agent server', 'On the agent server, go to /opt/coactos/agent-service and run this within 15 minutes. It works once. Then press Done.', r.command);

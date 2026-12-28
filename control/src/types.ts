@@ -1,5 +1,7 @@
 import type { TenantRow } from './db.js';
 import type { PushGateway } from './push-gateway.js';
+import type { Releases } from './releases.js';
+import type { UpdateHost } from './updates.js';
 
 export class CtlError extends Error {
   statusCode: number;
@@ -9,7 +11,7 @@ export class CtlError extends Error {
   }
 }
 
-export type TenantView = Omit<TenantRow, 'last_usage' | 'last_usage_at' | 'claim_key'> & {
+export type TenantView = Omit<TenantRow, 'last_usage' | 'last_usage_at' | 'claim_key' | 'token'> & {
   usage: Record<string, unknown> | null;
   usage_at: number | null;
 };
@@ -41,7 +43,7 @@ export type SetupOpener = (project: string, orgName: string, port: number) => Pr
 
 export type EdgeSyncer = (tenants: Array<Pick<TenantRow, 'domain' | 'port'>>) => Promise<void>;
 
-/** Upgrade one tenant to a target version (rewrite .env → pull → up). */
+/** Recreate a tenant's server with a freshly written `.env` (rewrite .env → pull → up). An update goes through updates.ts. */
 export type Upgrader = (t: TenantRow, version: string) => Promise<void>;
 
 /** Creates/removes a tenant's public DNS record (e.g. a proxied Cloudflare A record). */
@@ -60,13 +62,17 @@ export interface ControlOpts {
   /** Opens a fresh enrollment session (used by /claim and re-send). */
   setupOpener?: SetupOpener;
   upgrader?: Upgrader;
+  /** Updates servers, with a copy to go back to. Absent = no updates. */
+  updateHost?: UpdateHost;
+  /** Looks for the newest release. Absent = `currentVersion` is the newest. */
+  releases?: () => Promise<Releases>;
   /** Tears a tenant down (containers, volumes, files) on delete. */
   destroyer?: Destroyer;
   /** Creates/removes a tenant's public DNS record. */
   dns?: DnsProvider;
-  /** The latest stable image new tenants get; also the default upgrade target. */
+  /** The version new tenants get and others are offered, unless a newer release is found. */
   currentVersion?: string;
-  /** Scoped token for instance pushes (claimed/usage). Falls back to adminToken. */
+  /** What servers from before 1.0.12 report with: one token for all. Falls back to adminToken. */
   pushToken?: string;
   /** Sends email (verification, claim links, operator notices). Absent = no-op. */
   mailer?: (to: string, subject: string, html: string) => Promise<void>;

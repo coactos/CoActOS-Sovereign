@@ -17,4 +17,11 @@ if (match[1] !== rootPkg.version) {
   process.exit(1);
 }
 
+// Admins read this before they update, and it says whether that is urgent.
+const entry = JSON.parse(readFileSync(new URL('../releases.json', import.meta.url), 'utf8')).find((r) => r.version === match[1]);
+if (!entry || !entry.date || typeof entry.security !== 'boolean' || !entry.notes?.length) {
+  console.error(`check-version: releases.json needs an entry for ${match[1]} with date, security and notes`);
+  process.exit(1);
+}
+
 console.log(`check-version: ${match[1]} OK`);

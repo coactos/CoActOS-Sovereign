@@ -6,8 +6,9 @@ import { dirname } from 'node:path';
 import { openDb } from './db.js';
 import { buildApp } from './app.js';
 import { agentsTokenFor } from './agents.js';
-import { makeDestroyer, makeEdgeSyncer, makeProvisioner, makeUpgrader, type ProvisionerIO } from './provision.js';
+import { makeDestroyer, makeEdgeSyncer, makeProvisioner, makeUpdateHost, makeUpgrader, type ProvisionerIO } from './provision.js';
 import { makeCloudflareDns } from './dns.js';
+import { fetchReleases } from './releases.js';
 import { PushGateway, readPushKeys } from './push-gateway.js';
 
 const execP = promisify(execFile);
@@ -26,7 +27,7 @@ const realIo: ProvisionerIO = {
     }
   },
   async run(cmd, cwd) {
-    const { stdout } = await execP('sh', ['-c', cmd], { cwd });
+    const { stdout } = await execP('sh', ['-c', cmd], { cwd, maxBuffer: 64 * 1024 * 1024 });
     return stdout;
   },
   async readSetupCode(project) {
@@ -111,7 +112,6 @@ const provisioner = process.env.CONTROL_INSTANCES_DIR
       workDir: process.env.CONTROL_WORK_DIR ?? '..',
       directoryUrl: process.env.CONTROL_DIRECTORY_URL,
       controlUrl: process.env.CONTROL_PUBLIC_URL,
-      controlToken: process.env.CONTROL_PUSH_TOKEN,
     })
   : undefined;
 
@@ -126,17 +126,25 @@ const edgeSync = process.env.CONTROL_EDGE_CADDYFILE
     })
   : undefined;
 
-const upgrader = process.env.CONTROL_INSTANCES_DIR
-  ? makeUpgrader(realIo, {
+const tenantHost = process.env.CONTROL_INSTANCES_DIR
+  ? {
       instancesDir: process.env.CONTROL_INSTANCES_DIR,
       composeFile: process.env.CONTROL_COMPOSE_FILE ?? '../deploy/docker-compose.yml',
       workDir: process.env.CONTROL_WORK_DIR ?? '..',
       directoryUrl: process.env.CONTROL_DIRECTORY_URL,
       controlUrl: process.env.CONTROL_PUBLIC_URL,
-      controlToken: process.env.CONTROL_PUSH_TOKEN,
-      agentsTokenFor: (domain) => agentsTokenFor(db, domain),
-    })
+      agentsTokenFor: (domain: string) => agentsTokenFor(db, domain),
+    }
   : undefined;
+const upgrader = tenantHost && makeUpgrader(realIo, tenantHost);
+/** The version a tenant's server says it runs, or null when it does not answer. */
+const health = async (tenantPort: number): Promise<string | null> => {
+  try {
+    const res = await fetch(`http://127.0.0.1:${tenantPort}/healthz`, { signal: AbortSignal.timeout(5000) });
+    return res.ok ? ((await res.json()) as { version?: string }).version ?? null : null;
+  } catch { return null; }
+};
+const updateHost = tenantHost && makeUpdateHost(realIo, tenantHost, health);
 
 const destroyer = process.env.CONTROL_INSTANCES_DIR
   ? makeDestroyer(realIo, {
@@ -148,7 +156,7 @@ const destroyer = process.env.CONTROL_INSTANCES_DIR
 
 // Without a token everything here is open to anyone, which is only for trying it out on one's own computer.
 if (process.env.CONTROL_PUBLIC_URL?.startsWith('https:') && !process.env.CONTROL_ADMIN_TOKEN) throw new Error('CONTROL_ADMIN_TOKEN is not set.');
-const app = buildApp(db, { push, provisioner, edgeSync, setupOpener: openSetup, mailer, notifyEmail, upgrader, destroyer, dns, currentVersion: process.env.CONTROL_CURRENT_VERSION, publicUrl: process.env.CONTROL_PUBLIC_URL, pushToken: process.env.CONTROL_PUSH_TOKEN, adminToken: process.env.CONTROL_ADMIN_TOKEN ?? undefined, landingUrl: process.env.CONTROL_LANDING_URL?.trim() || undefined });
+const app = buildApp(db, { push, provisioner, edgeSync, setupOpener: openSetup, mailer, notifyEmail, upgrader, updateHost, releases: process.env.CONTROL_RELEASES === 'off' ? undefined : () => fetchReleases(), destroyer, dns, currentVersion: process.env.CONTROL_CURRENT_VERSION, publicUrl: process.env.CONTROL_PUBLIC_URL, pushToken: process.env.CONTROL_PUSH_TOKEN, adminToken: process.env.CONTROL_ADMIN_TOKEN ?? undefined, landingUrl: process.env.CONTROL_LANDING_URL?.trim() || undefined });
 
 const shutdown = (signal: string) => {
   console.log(`[control] ${signal}: shutting down`);

@@ -86,31 +86,27 @@ before overwriting anything):
 
 ### Offsite (encrypted) backups
 
-`./offsite-backup.sh` tar+gzips a per-tenant backup, encrypts it with `age` to a
-public key, uploads the ciphertext to **Cloudflare R2** (via `rclone`), then wipes
-the plaintext and prunes to the newest N. The `age` **private key stays off the
-host**, so R2 — and anyone else — holds only unreadable ciphertext.
+Every night, each instance on this computer is backed up, encrypted with `age`, and sent to a private
+**Cloudflare R2** bucket. The key that opens the backups is not kept on this computer: Cloudflare, or whoever
+gets into this computer, can't read them.
+
+Make the bucket and an API token ("Object Read & Write", for that bucket only) on the R2 page of the
+Cloudflare dashboard. Then run this once. It asks for the rest, makes the first backup, reads it back, and
+runs every night from then on (systemd on Linux, launchd on a Mac):
 
 ```bash
-# once: create an age keypair; publish the public key, keep the private key off-host
-age-keygen -o /safe/place/coactos-backup.key.txt        # prints the public key
-
-# once: rclone remote for R2 (S3-compatible)
-rclone config create coactos-r2 s3 provider=Cloudflare \
-  access_key_id=… secret_access_key=… \
-  endpoint=https://<account-id>.r2.cloudflarestorage.com
-
-# per instance, daily (cron)
-AGE_RECIPIENT=age1… RCLONE_REMOTE=coactos-r2 \
-  COMPOSE_PROJECT_NAME=coactos-<tenant> ./offsite-backup.sh
-
-# restore (the private key at the path below)
-AGE_IDENTITY=/safe/place/coactos-backup.key.txt RCLONE_REMOTE=coactos-r2 \
-  COMPOSE_PROJECT_NAME=coactos-<tenant> ./offsite-restore.sh <stamp>
+./offsite-setup.sh
 ```
 
-Env: `AGE_RECIPIENT`, `RCLONE_REMOTE`, `RCLONE_PREFIX` (default `backups/<project>`),
-`KEEP` (default 7). The host needs `age` and `rclone` installed.
+```bash
+./offsite-backup.sh                                # all of them now
+./offsite-restore.sh <project>                     # which backups there are
+./offsite-restore.sh <project> latest --check      # can the newest be restored? Changes nothing
+./offsite-restore.sh <project> latest              # restore it (asks first)
+```
+
+The last two need the private key in `~/coactos-backup-key.txt`. Take it from your password manager, and delete
+the file afterwards. The newest 30 backups are kept (`KEEP`). `<project>` is `COMPOSE_PROJECT_NAME` in the `.env`.
 
 People's own identities (VTAs), private keys and relationship credentials live
 on their phones, never on the instance: a backup cannot restore them, and

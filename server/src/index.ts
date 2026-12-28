@@ -92,6 +92,7 @@ async function main(command: string): Promise<void> {
     directoryUrl: config.directoryUrl,
     push: config.pushUrl ? new PushServiceSender(config.pushUrl) : undefined,
     agentsToken: config.agentsToken,
+    control: controlCfg,
     onClaimed: async (info) => {
       await pushClaimed(controlCfg, info.domain, info.vtnDid);
       try { await pushUsage(controlCfg, config.domain, await computeUsageDigest(db)); } catch { /* best effort */ }

@@ -90,13 +90,20 @@ test('each organization gets a handle of its own, never the phone’s address, a
   }) as typeof fetch;
   try {
     const told: string[] = [];
-    const org = (instance: string) => ({ instance, token: async () => 't', api: { registerPushToken: async (_t: string, h: string) => { told.push(`${instance} ${h}`); } } }) as unknown as Parameters<typeof registerPush>[0];
+    const org = (instance: string) => ({ instance, token: async () => 't', api: { registerPushToken: async (_t: string, h: string) => { told.push(`${instance} ${h}`); return { push: instance !== 'old' || told.length > 3 }; } } }) as unknown as Parameters<typeof registerPush>[0];
     const phone = async () => ({ token: 'real-address', platform: 'fcm' as const });
     await registerPush(org('a'), phone);
     assert.deepEqual(told, [], 'offline');
     up = true;
     await registerPush(org('a'), phone); await registerPush(org('a'), phone); await registerPush(org('b'), phone);
     assert.deepEqual(told, ['a handle-1', 'b handle-2']);
+    // A server from before this says no; it is asked again, and then it has been updated.
+    await registerPush(org('old'), phone, 10); await registerPush(org('old'), phone, 10);
+    assert.equal(told.length, 3);
+    await new Promise((ok) => setTimeout(ok, 30));
+    await registerPush(org('old'), phone, 10); await new Promise((ok) => setTimeout(ok, 30)); await registerPush(org('old'), phone, 10);
+    assert.deepEqual(told.slice(2), ['old handle-3', 'old handle-3']);
+    await forgetPush('old');
     await forgetPush('a');
     assert.deepEqual(asked.at(-1), { method: 'DELETE', body: { handle: 'handle-1' } });
     assert.equal(kept.size, 1);

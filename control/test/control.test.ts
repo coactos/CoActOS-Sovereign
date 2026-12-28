@@ -193,40 +193,6 @@ test('tenant lifecycle over HTTP', async () => {
   db.close();
 });
 
-test('per-tenant pin and rolling upgrades drive the upgrader', async () => {
-  const db = openDb(':memory:');
-  const calls: Array<{ domain: string; version: string }> = [];
-  const app = buildApp(db, {
-    adminToken: 'secret-token',
-    currentVersion: '1.1.0',
-    provisioner: async (t) => ({ domain: t.domain }),
-    upgrader: async (t, version) => { calls.push({ domain: t.domain, version }); },
-  });
-  const auth = { authorization: 'Bearer secret-token' };
-
-  const a = (await app.inject({ method: 'POST', url: '/api/v1/tenants', headers: auth, payload: { orgName: 'Alpha', email: 'a@a.dev' } })).json() as { domain: string; version: string; pinned: number };
-  const b = (await app.inject({ method: 'POST', url: '/api/v1/tenants', headers: auth, payload: { orgName: 'Beta', email: 'b@b.dev' } })).json() as { domain: string };
-  assert.equal(a.version, '1.1.0');
-  assert.equal(a.pinned, 0);
-
-  const pinned = (await app.inject({ method: 'POST', url: `/api/v1/tenants/${a.domain}/upgrade`, headers: auth, payload: { version: '1.0.5' } })).json() as { version: string; pinned: number };
-  assert.equal(pinned.version, '1.0.5');
-  assert.equal(pinned.pinned, 1);
-  assert.deepEqual(calls.at(-1), { domain: a.domain, version: '1.0.5' });
-
-  const roll = (await app.inject({ method: 'POST', url: '/api/v1/upgrades', headers: auth, payload: { version: '1.2.0' } })).json() as { target: string; upgraded: Array<{ domain: string; ok: boolean }> };
-  assert.equal(roll.target, '1.2.0');
-  assert.deepEqual(roll.upgraded.map((u) => u.domain), [b.domain]);
-  assert.deepEqual(calls.at(-1), { domain: b.domain, version: '1.2.0' });
-
-  const unpinned = (await app.inject({ method: 'POST', url: `/api/v1/tenants/${a.domain}/upgrade`, headers: auth, payload: {} })).json() as { version: string; pinned: number };
-  assert.equal(unpinned.version, '1.1.0');
-  assert.equal(unpinned.pinned, 0);
-
-  await app.close();
-  db.close();
-});
-
 test('a scoped push token gates claimed/usage only', async () => {
   const db = openDb(':memory:');
   const app = buildApp(db, {

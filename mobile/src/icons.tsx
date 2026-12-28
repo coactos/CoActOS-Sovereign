@@ -300,6 +300,18 @@ export function BoardIcon({ color, size = 24 }: { color: string; size?: number }
   ));
 }
 
+/** A server — two boxes in a rack. */
+export function ServerIcon({ color, size = 24 }: { color: string; size?: number }) {
+  return icon(color, size, (
+    <>
+      <Rect x="3" y="4" width="18" height="7" rx="2" />
+      <Rect x="3" y="13" width="18" height="7" rx="2" />
+      <Line x1="7" y1="7.5" x2="7.01" y2="7.5" />
+      <Line x1="7" y1="16.5" x2="7.01" y2="16.5" />
+    </>
+  ));
+}
+
 /** Documents — a page with lines of text. */
 export function DocumentIcon({ color, size = 24 }: { color: string; size?: number }) {
   return icon(color, size, (

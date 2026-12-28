@@ -1,50 +1,50 @@
 #!/bin/sh
-# Encrypt a tenant backup with `age` and upload it to R2 via rclone.
+# Encrypted copies of the instances on this computer, somewhere else (Cloudflare R2).
 #
-# The backup dir (app.sqlite, trust.db, secrets.tar from ./backup.sh) is tarred,
-# encrypted to an age public key, uploaded, and the plaintext is wiped. The age
-# PRIVATE key lives off-host: without it the R2 objects are unreadable ciphertext
-# for the storage provider and anyone else.
+#   ./offsite-backup.sh            every instance here; this is what runs each night
+#   ./offsite-backup.sh <project>  one of them
 #
-# Env:
-#   AGE_RECIPIENT   age public key (encryption)              [required]
-#   RCLONE_REMOTE   rclone remote name for the R2 bucket     [required]
-#   RCLONE_PREFIX   bucket path prefix (default backups/<project>)
-#   KEEP            encrypted backups to retain (default 7)
-#
-#   COMPOSE_PROJECT_NAME=coactos-<tenant> ./offsite-backup.sh
+# ./offsite-setup.sh asks for what this needs and keeps it in OFFSITE_CONF. A backup is encrypted to an
+# `age` public key before it leaves. The private key is not on this computer, so neither Cloudflare nor
+# whoever gets into this computer can read what is there.
 set -eu
 cd "$(dirname "$0")"
-PROJECT="${COMPOSE_PROJECT_NAME:-coactos}"
-: "${AGE_RECIPIENT:?Set AGE_RECIPIENT (the age public key)}"
-: "${RCLONE_REMOTE:?Set RCLONE_REMOTE (the rclone R2 remote name)}"
-command -v age >/dev/null 2>&1 || { echo "offsite-backup: age is not installed" >&2; exit 1; }
-command -v rclone >/dev/null 2>&1 || { echo "offsite-backup: rclone is not installed" >&2; exit 1; }
+OFFSITE_CONF="${OFFSITE_CONF:-$HOME/.config/coactos/offsite.env}"
+[ -f "$OFFSITE_CONF" ] || { echo "Run ./offsite-setup.sh first." >&2; exit 1; }
+. "$OFFSITE_CONF"
+: "${AGE_RECIPIENT:?}" "${OFFSITE_BUCKET:?}"
+keep="${KEEP:-30}"
+only="${1:-}"
 
-prefix="${RCLONE_PREFIX:-backups/$PROJECT}"
-keep="${KEEP:-7}"
-stamp="$(date -u +%Y%m%dT%H%M%SZ)"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT INT TERM
+umask 077
 
-# 1. Local backup (project-scoped, same as backup.sh).
-./backup.sh "$work/plain"
-
-# 2. Tar, then encrypt to the recipient public key.
-tar czf "$work/backup.tar.gz" -C "$work/plain" .
-age -r "$AGE_RECIPIENT" -o "$work/backup.tar.gz.age" "$work/backup.tar.gz"
-
-# 3. Upload the ciphertext to R2.
-rclone copyto "$work/backup.tar.gz.age" "$RCLONE_REMOTE:$prefix/$stamp.tar.gz.age"
-
-# 4. Retention: keep the newest $keep, delete the rest (filenames sort chronologically).
-rclone lsf --files-only "$RCLONE_REMOTE:$prefix/" 2>/dev/null | sort > "$work/list"
-total="$(wc -l < "$work/list" | awk '{print $1}')"
-to_delete="$(( total - keep ))"
-if [ "$to_delete" -gt 0 ]; then
-  head -n "$to_delete" "$work/list" | while IFS= read -r f; do
-    [ -n "$f" ] && rclone delete "$RCLONE_REMOTE:$prefix/$f"
-  done
-fi
-
-echo "Encrypted backup uploaded: $prefix/$stamp.tar.gz.age"
+# One hosted instance has one .env under ../instances; an instance on a computer of its own has ./.env.
+if ls ../instances/*/.env >/dev/null 2>&1; then set -- ../instances/*/.env; else set -- ./.env; fi
+done_any=; failed=
+for env in "$@"; do
+  project="$(sed -n 's/^COMPOSE_PROJECT_NAME=//p' "$env" | tail -n 1 | tr -d "\"'")"
+  project="${project:-coactos}"
+  [ -z "$only" ] || [ "$only" = "$project" ] || continue
+  done_any=1
+  stamp="$(date -u +%Y%m%dT%H%M%SZ)"
+  to="coactos:$OFFSITE_BUCKET/$project"
+  rm -rf "$work/one"; mkdir "$work/one"
+  if ENV_FILE="$env" COMPOSE_PROJECT_NAME="$project" ./backup.sh "$work/one/plain" >"$work/log" 2>&1 \
+    && tar -czf "$work/one/plain.tar.gz" -C "$work/one/plain" . \
+    && age -r "$AGE_RECIPIENT" -o "$work/one/sealed" "$work/one/plain.tar.gz" \
+    && rclone copyto "$work/one/sealed" "$to/$stamp.tar.gz.age" \
+    && rclone lsf --files-only "$to/" > "$work/list" && grep -qx "$stamp.tar.gz.age" "$work/list"
+  then
+    echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) $project: $stamp is safe ($(wc -c < "$work/one/sealed" | tr -d ' ') bytes)"
+    # Only after a new one arrived. The names sort by date.
+    grep '^[0-9TZ]*\.tar\.gz\.age$' "$work/list" | sort -r | tail -n "+$((keep + 1))" | while IFS= read -r old; do rclone deletefile "$to/$old"; done
+  else
+    failed=1
+    echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) $project: BACKUP FAILED" >&2
+    tail -n 5 "$work/log" >&2
+  fi
+done
+[ -n "$done_any" ] || { echo "There is no instance here${only:+ called $only}." >&2; exit 1; }
+[ -z "$failed" ]

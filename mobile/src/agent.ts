@@ -5,6 +5,7 @@
  */
 import { appLock } from './app-lock';
 import { deviceAgent, onAgentMessage, type AgentMessage } from './device-bridge';
+import { answer, type Ask } from './passphrase-key';
 
 let seq = 0;
 let subscribed = false;
@@ -12,7 +13,21 @@ const pending = new Map<string, { resolve: (v: unknown) => void; reject: (e: Err
 
 type Reply = { id?: string; ok?: boolean; result?: unknown; error?: string };
 
+/** The passphrase being unlocked with, for as long as that takes. */
+let unlocking: string | null = null;
+async function whileUnlocking<T>(passphrase: string, fn: () => Promise<T>): Promise<T> {
+  unlocking = passphrase;
+  try { return await fn(); } finally { unlocking = null; }
+}
+
+/** The agent on an iPhone or iPad asks for a key made from it, which is much faster here. */
+function makeKey(ask: Ask): void {
+  void answer(ask, unlocking).catch(() => ({ id: ask.id, key: null }))
+    .then((a) => deviceAgent()?.send({ eventName: 'derived', args: [a] }));
+}
+
 function handleMessage(msg: AgentMessage): void {
+  if (msg.eventName === 'derive') return makeKey(msg.args[0] as Ask);
   const data = (msg.args?.[0] ?? {}) as Reply;
   if (!data || typeof data.id !== 'string') return;
   const p = pending.get(data.id);
@@ -54,12 +69,12 @@ export function request<T = unknown>(op: string, payload: Record<string, unknown
 
 /** Unlock this phone's identity. Fails when there is none: see `createIdentity`, or restore one (backup.ts). */
 export function openAgent(name: string, passphrase: string): Promise<{ did: string | null; name: string | null }> {
-  return request<{ did: string | null; name: string | null }>('open', { name, passphrase });
+  return whileUnlocking(passphrase, () => request<{ did: string | null; name: string | null }>('open', { name, passphrase }));
 }
 
 /** Make a new identity on a phone that has none. */
 export function createIdentity(name: string, passphrase: string): Promise<{ did: string | null; name: string | null }> {
-  return request<{ did: string | null; name: string | null }>('open', { name, passphrase, create: true });
+  return whileUnlocking(passphrase, () => request<{ did: string | null; name: string | null }>('open', { name, passphrase, create: true }));
 }
 
 /** The active identity, when the agent is opened. */

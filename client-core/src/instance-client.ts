@@ -1,4 +1,5 @@
 /** Typed HTTP client for one CoActOS instance. Pure fetch; runs on devices and in Node. */
+import type { ServerUpdate } from './server-update.js';
 import type { AdminChangeView, AdminRule, AdminsView, MembershipLogPage } from './admins.js';
 import type { GovernedAction, GroupNoun, RuleCondition, RuleSource } from './governance.js';
 import type { AgreementKind, RatifyThreshold, SignerScope } from './agreements.js';
@@ -1526,6 +1527,15 @@ export class InstanceClient {
   }
   declineConnection(token: string, id: string) {
     return this.#call<{ session: ConnectionSession }>('POST', `/api/v1/relationships/${encodeURIComponent(id)}/decline`, { token, body: {} });
+  }
+
+  /** Organization admins: is there an update for the server, and how does one go? 404 on servers from before 1.0.12. */
+  serverUpdate(token: string) {
+    return this.#call<ServerUpdate>('GET', '/api/v1/org/server-update', { token });
+  }
+  /** Starts it. The server is away for a while after that. `version` is the one that was offered. */
+  startServerUpdate(token: string, version: string) {
+    return this.#call<ServerUpdate>('POST', '/api/v1/org/server-update', { token, body: { version } });
   }
 
   /** Organization admins: changes and sign-in attempts, newest first (100 at a time). */
