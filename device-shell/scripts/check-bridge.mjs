@@ -25,6 +25,7 @@ const SENDERS = [
   { label: 'connections', file: path.join(REPO, 'mobile', 'src', 'connections.ts') },
   { label: 'spaces', file: path.join(REPO, 'mobile', 'src', 'spaces.ts') },
   { label: 'backup', file: path.join(REPO, 'mobile', 'src', 'backup.ts') },
+  { label: 'delete-identity', file: path.join(REPO, 'mobile', 'src', 'delete-identity.ts') },
 ];
 const HANDLERS = [
   { label: 'agent-node', file: path.join(ROOT, 'www', 'nodejs', 'index.js') },

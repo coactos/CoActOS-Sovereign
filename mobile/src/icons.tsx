@@ -112,6 +112,11 @@ export function LockIcon({ color, size = 24 }: { color: string; size?: number })
   ));
 }
 
+/** Reporting something. */
+export function FlagIcon({ color, size = 24 }: { color: string; size?: number }) {
+  return icon(color, size, <Path d="M5 22V4c3-2 6-2 9 0s4 2 6 1v10c-2 1-4 1-6-1s-6-2-9 0" />);
+}
+
 /** A reference / link (assets, invitations by link). */
 export function LinkIcon({ color, size = 24 }: { color: string; size?: number }) {
   return icon(color, size, (

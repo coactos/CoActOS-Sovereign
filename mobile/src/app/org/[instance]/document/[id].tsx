@@ -9,6 +9,7 @@ import type { DocumentEvent } from '@coactos/client-core';
 import { DocumentEditor, DocumentHistory } from '../../../../document-editor';
 import { documentStore } from '../../../../personal-space';
 import { IS_WEB } from '../../../../session';
+import { useReport } from '../../../../report';
 import { useLoad } from '../../../../use-load';
 import { Body, Button, ErrorText, Markdown, Screen, useTheme } from '../../../../ui';
 
@@ -30,6 +31,7 @@ function SpaceDocument({ id, circleId }: { id: string; circleId: string }) {
     return { existing, events };
   }, [id, circleId]);
   const back = (ok: boolean) => { if (ok) router.back(); };
+  const report = useReport();
   return (
     <Screen title={isNew ? 'New document' : 'Document'} onBack={() => router.back()}>
       <ErrorText error={error} />
@@ -42,6 +44,7 @@ function SpaceDocument({ id, circleId }: { id: string; circleId: string }) {
           history={lines(data?.events ?? [])}
         />
       ) : null}
+      {report && data?.existing ? <Button label="Report this document" kind="link" onPress={() => report({ subject: 'document', documentId: id, what: data.existing!.title })} /> : null}
     </Screen>
   );
 }

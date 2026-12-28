@@ -5,6 +5,8 @@
  * nowhere else: they are not logged, stored or put in an error.
  */
 import { Buffer } from 'node:buffer';
+import { readdirSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
 
 export function registerBackupOps(channel, run, send, deps) {
   const core = () => import('./vta.bundle.mjs');
@@ -49,6 +51,15 @@ export function registerBackupOps(channel, run, send, deps) {
   bon('restore.needsWords', async () => (await deps.layer()).needsWords());
   bon('restore.unlock', (c, p) => alone(() => c.unlockWithWords(deps, { mnemonic: String(p.mnemonic ?? ''), passphrase: String(p.passphrase ?? '') })));
   bon('restore.setAside', (c) => alone(() => c.setLockedDataAside(deps)));
+
+  bon('identity.check', (_c, p) => deps.checkPassphrase(String(p.passphrase ?? '')));
+  // Deleting the identity: everything the app keeps goes, for good. Only for someone who has the passphrase.
+  bon('identity.delete', (_c, p) => alone(async () => {
+    deps.checkPassphrase(String(p.passphrase ?? ''));
+    await deps.stack.close();
+    await deps.closeStores();
+    for (const f of readdirSync(deps.home)) rmSync(join(deps.home, f), { recursive: true, force: true });
+  }));
 
   const ready = async () => { await recover(); await swap; };
   return { ready };

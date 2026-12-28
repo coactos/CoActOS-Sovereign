@@ -20,6 +20,7 @@ export default function UpdateServer() {
   const [seen, setSeen] = useState<ServerUpdate | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [tooOld, setTooOld] = useState(false);
   /** An update was seen under way here, so its end is news. */
   const [watched, setWatched] = useState(false);
   const running = seen?.job?.state === 'running';
@@ -36,6 +37,7 @@ export default function UpdateServer() {
     } catch (e) {
       // It is away for a while during its update.
       if (wasRunning.current && isAway(e)) setSeen((s) => (s ? whileAway(s) : s));
+      else if ((e as { status?: number }).status === 404) { setTooOld(true); setError(null); } // from before 1.0.12
       else setError((e as Error).message);
     }
   }, [session]);
@@ -64,7 +66,8 @@ export default function UpdateServer() {
   return (
     <Screen title="Server update" onBack={() => router.back()}>
       <ErrorText error={error} />
-      {!seen && !error ? <ActivityIndicator /> : null}
+      {!seen && !error && !tooOld ? <ActivityIndicator /> : null}
+      {!seen && tooOld ? <Card><CardTitle>Not from here yet</CardTitle><Note>{`${name}’s server is too old to be updated from the app. Whoever hosts it has to update it once. After that, the button is here.`}</Note></Card> : null}
       {seen && running && job ? (
         <Card>
           <CardTitle>{`Updating to version ${job.to}`}</CardTitle>

@@ -66,6 +66,8 @@ import { registerConnectRoutes } from './agents/connect-routes.js';
 import { AgentHostingService } from './agents/agent-hosting.js';
 import { AgentTools, type CallNote } from './agents/agent-tools.js';
 import type { ControlPlaneConfig } from './control/control-plane.js';
+import { HATEFUL, isHateful } from '@coactos/client-core/safety';
+import { SafetyService } from './safety/safety-service.js';
 import { ServerUpdateService } from './control/server-update.js';
 import { answerMcp, mcpError } from './agents/mcp.js';
 import { OLDEST_APP, VERSION } from '@coactos/client-core/version';
@@ -122,6 +124,14 @@ export interface AppDeps {
   trustProxy?: string;
 }
 
+/** The words someone wrote, wherever they are in a request. Keys, signatures and encrypted messages are not among them, nor are whole documents, which may have to quote. */
+const WRITTEN = new Set(['title', 'name', 'displayName', 'description', 'text', 'body', 'note', 'reason', 'purpose', 'about', 'label', 'question', 'comment', 'value', 'tags', 'options']);
+function writtenIn(v: unknown, key = '', depth = 0): string[] {
+  if (typeof v === 'string') return WRITTEN.has(key) ? [v] : [];
+  if (!v || typeof v !== 'object' || depth > 5) return [];
+  return Object.entries(v).flatMap(([k, x]) => writtenIn(x, Array.isArray(v) ? key : k, depth + 1));
+}
+
 export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   // The instance sits behind the stack's Caddy; only it (a private address) may set the client IP.
   const app = Fastify({ logger: deps.logger ?? false, trustProxy: deps.trustProxy ?? 'loopback, linklocal, uniquelocal', bodyLimit: 256 * 1024, maxParamLength: 4096 });
@@ -132,7 +142,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const governance = new GovernanceService({ db: deps.db, registry });
   const bus = new EventBus();
   const push = deps.push;
-  const notifications = new NotificationService({ db: deps.db, bus, push, box: new NotificationContentBox(readSecret(deps.secretsDir, 'notification_secret')), domain: deps.domain });
+  const box = new NotificationContentBox(readSecret(deps.secretsDir, 'notification_secret'));
+  const notifications = new NotificationService({ db: deps.db, bus, push, box, domain: deps.domain });
   const members = new MemberService({
     devices,
     governance,
@@ -215,6 +226,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   decisions.setFinalizeGuard((m, id) => assistant.finalizeGuard(m, id));
   const conversations = new ConversationService({ db: deps.db, ai, governance, purpose });
   const admins = new AdminService({ db: deps.db, trust: deps.trust, registry, signatures, notifications });
+  const safety = new SafetyService({ db: deps.db, box, chat, notifications, readable: (m, id) => documents.get(m, id) });
   // Leaving, or being removed: what ends, in this order. A group's new admin is found before the rest looks for one.
   const departures = new DepartureService({
     db: deps.db, registry, governance, notifications,
@@ -232,6 +244,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       ['groups', (w) => circles.removeEverywhere(w.identityUuid, w.by, w.reason)],
       ['agreements', () => agreements.recheckAll()],
     ],
+    erase: [['messages', (w) => chat.erase(w.identityUuid)], ['reports', (w) => safety.erase(w.identityUuid)]],
   });
   members.beforeReturn = (who) => departures.tick(who);
   const departureTimer = setInterval(() => { void Promise.all([departures.tick(), admins.tick()]).catch((err) => app.log.error(err)); }, 3_600_000);
@@ -293,11 +306,13 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const limit = (limiter: RateLimiter) => async (req: { ip: string }) => {
     if (!limiter.take(req.ip)) throw new IdentityError('Too many requests. Wait a minute and try again.', 429);
   };
-  const requireMember = async (req: { method: string; headers: { authorization?: string }; member?: AuthedMember }) => {
+  const requireMember = async (req: { method: string; url: string; body?: unknown; headers: { authorization?: string }; member?: AuthedMember }) => {
     req.member = await members.authenticate(req.headers.authorization);
     if (req.method !== 'GET' && !writeLimiter.take(req.member.identityUuid)) {
       throw new IdentityError('You are making changes very quickly. Wait a minute and try again.', 429);
     }
+    // What others will read. Reports have to be able to quote.
+    if (req.method !== 'GET' && !req.url.startsWith(`${API}/safety/`) && writtenIn(req.body).some(isHateful)) throw new IdentityError(HATEFUL, 422);
   };
   /** The agent door: only an AI agent's own token, and only while it may act. */
   const requireAgent = async (req: { method: string; headers: { authorization?: string }; member?: AuthedMember }) => {
@@ -546,7 +561,17 @@ document.addEventListener('click', function (e) {
     departures.preview(req.member!, req.params.did));
   app.post<{ Params: { did: string } }>(`${API}/org/members/:did/remove`, { preHandler: requireMember }, async (req) =>
     departures.remove(req.member!, req.params.did));
-  app.post(`${API}/me/leave`, { preHandler: requireMember }, async (req) => departures.leave(req.member!));
+  app.post<{ Body: { erase?: unknown } | null }>(`${API}/me/leave`, { preHandler: requireMember }, async (req) => departures.leave(req.member!, req.body?.erase === true));
+  // Blocking someone, and reports to the admins.
+  app.get(`${API}/safety`, { preHandler: requireMember }, async (req) => safety.view(req.member!));
+  app.put<{ Params: { did: string } }>(`${API}/safety/blocked/:did`, { preHandler: requireMember }, async (req) => { req.auditNote = null; return safety.setBlocked(req.member!, req.params.did, true); });
+  app.delete<{ Params: { did: string } }>(`${API}/safety/blocked/:did`, { preHandler: requireMember }, async (req) => { req.auditNote = null; return safety.setBlocked(req.member!, req.params.did, false); });
+  app.post<{ Body: Record<string, unknown> }>(`${API}/safety/reports`, { preHandler: requireMember }, async (req) => {
+    // The admin it is about can read the log too.
+    req.auditNote = null;
+    return safety.report(req.member!, req.body ?? {});
+  });
+  app.post<{ Params: { id: string }; Body: Record<string, unknown> }>(`${API}/safety/reports/:id/close`, { preHandler: requireMember }, async (req) => safety.close(req.member!, req.params.id, req.body ?? {}));
   // Who the admins are, proposed changes to that, and the record of memberships.
   app.get(`${API}/org/admins`, { preHandler: requireMember }, async (req) => admins.list(req.member!));
   app.post<{ Body: Record<string, unknown> }>(`${API}/org/admins/changes`, { preHandler: requireMember }, async (req) => admins.start(req.member!, req.body ?? {}));

@@ -99,7 +99,7 @@ export class ChatService {
                 WHERE x.conversation_id = v.id) AS others,
               (SELECT count(*)::int FROM app.chat_messages msg WHERE msg.conversation_id = v.id AND msg.epoch >= mem.joined_epoch
                   AND msg.seq > coalesce((SELECT read_seq FROM app.chat_cursors cu WHERE cu.device_id = $2 AND cu.conversation_id = v.id), 0)
-                  AND msg.identity_uuid <> $1) AS unread,
+                  AND msg.identity_uuid <> $1 AND NOT EXISTS (SELECT 1 FROM app.member_blocks b WHERE b.blocker = $1 AND b.blocked = msg.identity_uuid)) AS unread,
               (SELECT max(seq) FROM app.chat_messages msg WHERE msg.conversation_id = v.id AND msg.epoch >= mem.joined_epoch) AS last_seq
          FROM app.conversations v JOIN app.conversation_members mem ON mem.conversation_id = v.id AND mem.identity_uuid = $1 AND mem.left_epoch IS NULL
          LEFT JOIN app.circles c ON c.id = v.circle_id
@@ -127,6 +127,7 @@ export class ChatService {
         [m.identityUuid, other],
       )).rows[0];
       if (existing) return { id: existing.id as string };
+      await this.#notBlocked(m.identityUuid, other);
       return { id: await this.#createConversation('direct', null, '', m.identityUuid, [m.identityUuid, other]) };
     }
     if (body.kind === 'adhoc') {
@@ -258,6 +259,9 @@ export class ChatService {
       [body.senderKeyId, id, c.epoch, deviceId])).rows[0];
     if (!key) throw new IdentityError('Unknown sender key for this device and epoch.', 409);
     if (body.encoding !== 'sk1') throw new IdentityError('Unsupported encoding.');
+    if (c.kind === 'direct') {
+      for (const o of (await this.#db.query('SELECT identity_uuid FROM app.conversation_members WHERE conversation_id = $1 AND identity_uuid <> $2', [id, m.identityUuid])).rows) await this.#notBlocked(m.identityUuid, o.identity_uuid);
+    }
     if (typeof body.payload !== 'string' || !body.payload || body.payload.length > MAX_PAYLOAD) throw new IdentityError('payload is invalid or too large');
     const seq = Number((await this.#db.query(
       `INSERT INTO app.chat_messages (conversation_id, epoch, sender_key_id, identity_uuid, device_id, encoding, payload)
@@ -271,7 +275,8 @@ export class ChatService {
     const members = (await this.#db.query('SELECT identity_uuid FROM app.conversation_members WHERE conversation_id = $1 AND left_epoch IS NULL', [id]))
       .rows.map((r) => r.identity_uuid as string);
     // Decide who needs a push before waking connected devices (waking them ends their wait).
-    const offline = await this.#offlineDevices(members.filter((u) => u !== m.identityUuid));
+    const deaf = new Set((await this.#db.query('SELECT blocker FROM app.member_blocks WHERE blocked = $1', [m.identityUuid])).rows.map((r) => r.blocker as string));
+    const offline = await this.#offlineDevices(members.filter((u) => u !== m.identityUuid && !deaf.has(u)));
     this.#notify(members, { type: 'message', conversationId: id, seq });
     await this.#pushNewMessage(offline, id);
     return { seq };
@@ -284,7 +289,7 @@ export class ChatService {
     )).rows;
     if (!periods.length) throw new IdentityError('You are not in this conversation.', 403);
     const rows = (await this.#db.query(
-      `SELECT msg.seq, msg.epoch, msg.sender_key_id, msg.encoding, msg.payload, msg.created_at, mm.did, mm.display_name
+      `SELECT msg.seq, msg.epoch, msg.sender_key_id, msg.encoding, msg.payload, msg.removed_at, msg.created_at, mm.did, mm.display_name
          FROM app.chat_messages msg JOIN app.members mm ON mm.identity_uuid = msg.identity_uuid
         WHERE msg.conversation_id = $1 AND msg.seq > $2
           AND EXISTS (SELECT 1 FROM app.conversation_members p WHERE p.conversation_id = msg.conversation_id AND p.identity_uuid = $3
@@ -294,9 +299,38 @@ export class ChatService {
     return {
       messages: rows.map((r) => ({
         seq: Number(r.seq), epoch: r.epoch as number, senderKeyId: r.sender_key_id as string, encoding: r.encoding as string,
-        payload: r.payload as string, createdAt: r.created_at as Date, senderDid: r.did as string, senderName: r.display_name as string,
+        payload: r.payload as string, removed: Boolean(r.removed_at), createdAt: r.created_at as Date, senderDid: r.did as string, senderName: r.display_name as string,
       })),
     };
+  }
+
+  /** Who sent a message that this member can see. */
+  async senderOf(m: AuthedMember, id: string, seq: number): Promise<string> {
+    if (!Number.isInteger(seq)) throw new IdentityError('seq is invalid');
+    const r = (await this.#db.query(
+      `SELECT msg.identity_uuid FROM app.chat_messages msg JOIN app.conversation_members p ON p.conversation_id = msg.conversation_id AND p.identity_uuid = $3
+        WHERE msg.conversation_id = $1 AND msg.seq = $2 AND msg.removed_at IS NULL AND msg.epoch >= p.joined_epoch AND (p.left_epoch IS NULL OR msg.epoch < p.left_epoch)`,
+      [id, seq, m.identityUuid],
+    )).rows[0];
+    if (!r) throw new IdentityError('No such message.', 404);
+    return r.identity_uuid as string;
+  }
+
+  /** Its text goes for good; that there was a message stays. Open chats show it when they are opened again. */
+  async removeMessage(seq: number) {
+    await this.#db.query("UPDATE app.chat_messages SET payload = '', removed_at = now() WHERE seq = $1 AND removed_at IS NULL", [seq]);
+  }
+
+  /** Someone deleted their identity: everything they wrote goes. */
+  async erase(identityUuid: string) {
+    await this.#db.query("UPDATE app.chat_messages SET payload = '', removed_at = now() WHERE identity_uuid = $1 AND removed_at IS NULL", [identityUuid]);
+  }
+
+  /** The one who is blocked is not told so. */
+  async #notBlocked(me: string, other: string) {
+    const rows = (await this.#db.query('SELECT blocker FROM app.member_blocks WHERE (blocker = $1 AND blocked = $2) OR (blocker = $2 AND blocked = $1)', [me, other])).rows;
+    if (rows.some((r) => r.blocker === me)) throw new IdentityError('You blocked this person. Unblock them to write to them.', 403);
+    if (rows.length) throw new IdentityError('You can’t write to this person.', 403);
   }
 
   async markRead(m: AuthedMember, id: string, body: { seq?: unknown }) {
@@ -327,7 +361,7 @@ export class ChatService {
     return (await this.#db.query(
       `SELECT count(*)::int AS n FROM app.chat_messages msg JOIN app.conversation_members cm
          ON cm.conversation_id = msg.conversation_id AND cm.identity_uuid = $1 AND cm.left_epoch IS NULL AND msg.epoch >= cm.joined_epoch
-        WHERE msg.identity_uuid <> $1
+        WHERE msg.identity_uuid <> $1 AND NOT EXISTS (SELECT 1 FROM app.member_blocks b WHERE b.blocker = $1 AND b.blocked = msg.identity_uuid)
           AND msg.seq > coalesce((SELECT read_seq FROM app.chat_cursors cu WHERE cu.device_id = $2 AND cu.conversation_id = msg.conversation_id), 0)`,
       [m.identityUuid, m.deviceId ?? phoneId(m.identityUuid)],
     )).rows[0].n;

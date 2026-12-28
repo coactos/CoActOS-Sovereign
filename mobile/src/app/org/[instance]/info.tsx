@@ -4,7 +4,7 @@ import { useRouter } from 'expo-router';
 import { useOrg } from '../../../org-context';
 import { orgParam } from '../../../session';
 import { useLoad } from '../../../use-load';
-import { DocumentIcon, GroupsIcon, LockIcon, MembersIcon, ServerIcon } from '../../../icons';
+import { DocumentIcon, GroupsIcon, FlagIcon, LockIcon, MembersIcon, ServerIcon } from '../../../icons';
 import { useServerUpdate, useStanding } from '../../../version-notice';
 import { Body, Card, CardTitle, ErrorText, Identifier, Note, PageTitle, Row, Screen, SectionTitle, shortDid, useTheme } from '../../../ui';
 
@@ -54,6 +54,7 @@ export default function OrgInfo() {
           <SectionTitle>More</SectionTitle>
           <Row icon={<MembersIcon color={t.accent} size={20} />} title="Members" onPress={() => router.push(`${base}/members` as never)} />
           {me.adminRule ? <Row icon={<LockIcon color={t.accent} size={20} />} title="Admins" subtitle="Who they are and how that is decided" onPress={() => router.push(`${base}/admins` as never)} /> : null}
+          {me.safety ? <Row icon={<FlagIcon color={t.accent} size={20} />} title={me.isOrgAdmin ? 'Reports and blocking' : 'Reporting and blocking'} subtitle={me.safety.reports ? `${me.safety.reports} waiting` : 'If someone or something is not OK'} onPress={() => router.push(`${base}/safety` as never)} /> : null}
           {me.isOrgAdmin ? <Row icon={<ServerIcon color={t.accent} size={20} />} title="Server update" subtitle={update?.newest ? `Version ${update.newest} is out` : 'Which version it runs, and what is new'} onPress={() => router.push(`${base}/update` as never)} /> : null}
           {session ? <Row icon={<DocumentIcon color={t.accent} size={20} />} title="Public page" subtitle="What anyone sees at its address" onPress={() => void Linking.openURL(`${session.instance}/`)} /> : null}
         </>

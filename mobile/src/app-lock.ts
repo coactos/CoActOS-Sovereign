@@ -7,7 +7,7 @@
 const UNLOCKS: ReadonlySet<string> = new Set(['open', 'restore.fromBackup', 'restore.unlock', 'restore.fromWords']);
 
 /** The only pages there are before unlocking: the start, the unlock page, and bringing an identity back. */
-const OPEN_PAGES: ReadonlySet<string> = new Set(['/', '/shell', '/restore', '/link']);
+const OPEN_PAGES: ReadonlySet<string> = new Set(['/', '/shell', '/restore', '/link', '/terms']);
 
 let unlocked = false;
 const listeners = new Set<() => void>();

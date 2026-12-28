@@ -5,7 +5,8 @@
  * browsers and the invitations they made.
  * Then what they held ends, piece by piece, each safe to do twice. If a piece fails the rest still
  * happens, and it is tried again every hour and before they can join again.
- * What they did stays on record under their name.
+ * What they did stays on record under their name, unless they delete their identity: then their name goes too,
+ * with everything they wrote in chats and kept here for themselves. What they signed can't be changed.
  */
 import type { DeparturePreview } from '@coactos/client-core';
 import type { Db } from '../db/sqlite.js';
@@ -26,7 +27,11 @@ interface Deps {
   notifications: NotificationService;
   /** What ends, in order, once the membership credential is revoked. */
   parts: DeparturePart[];
+  /** What goes as well when they delete their identity. */
+  erase: DeparturePart[];
 }
+
+export const ERASED_NAME = 'Deleted member';
 
 export class DepartureService {
   readonly #d: Deps;
@@ -72,9 +77,9 @@ export class DepartureService {
     return this.#go(m, did);
   }
 
-  async leave(m: AuthedMember) {
+  async leave(m: AuthedMember, erase = false) {
     if (m.deviceId) throw new IdentityError('Leave the organization from your phone.', 403);
-    return this.#go(m, m.did);
+    return this.#go(m, m.did, erase);
   }
 
   async #target(m: AuthedMember, did: string): Promise<Leaver> {
@@ -90,29 +95,29 @@ export class DepartureService {
     return { identityUuid: r.identity_uuid, did: r.did, displayName: r.display_name, by: m.identityUuid, reason: self ? 'left the organization' : 'removed from the organization' };
   }
 
-  async #go(m: AuthedMember, did: string) {
+  async #go(m: AuthedMember, did: string, erase = false) {
     const { db, registry } = this.#d;
     const t = await registry.serial(async () => {
       const who = await this.#target(m, did);
-      await this.#shutOut(who, m);
+      await this.#shutOut(who, m, erase);
       return who;
     });
     const complete = await this.#finish(t);
     if (t.by === t.identityUuid) {
       const admins = (await db.query('SELECT identity_uuid FROM app.members WHERE is_org_admin')).rows.map((x) => x.identity_uuid as string);
-      await this.#d.notifications.notify(admins, { kind: 'org.left', title: `${t.displayName} left the organization`, body: 'What they did stays on record under their name.', link: 'members', actor: t.identityUuid });
+      await this.#d.notifications.notify(admins, { kind: 'org.left', title: erase ? 'A member deleted their identity' : `${t.displayName} left the organization`, body: erase ? 'Their name and what they wrote in chats are gone.' : 'What they did stays on record under their name.', link: 'members', actor: t.identityUuid });
     }
     return { left: true, complete };
   }
 
   /** The credential first: from here on they are let in nowhere, whatever happens to the rest. */
-  async #shutOut(t: Leaver, m: AuthedMember) {
+  async #shutOut(t: Leaver, m: AuthedMember, erase: boolean) {
     const { db, registry } = this.#d;
     await registry.end({ circleId: null, identityUuid: t.identityUuid, member: { did: t.did, name: t.displayName }, by: { did: m.did, name: m.displayName }, reason: t.reason });
     const c = await db.connect();
     try {
       await c.query('BEGIN');
-      const r = await c.query("UPDATE app.members SET kind = 'former', is_org_admin = false, left_at = now(), left_by = $2, left_done_at = NULL WHERE identity_uuid = $1 AND kind = 'human'", [t.identityUuid, t.by]);
+      const r = await c.query("UPDATE app.members SET kind = 'former', is_org_admin = false, left_at = now(), left_by = $2, left_done_at = NULL, erased_at = CASE WHEN $3 THEN now() END WHERE identity_uuid = $1 AND kind = 'human'", [t.identityUuid, t.by, erase]);
       if (!r.rowCount) throw new IdentityError('No such member.', 404);
       await c.query('UPDATE app.member_contexts SET revoked_at = now() WHERE identity_uuid = $1 AND revoked_at IS NULL', [t.identityUuid]);
       await c.query('UPDATE app.linked_devices SET revoked_at = now() WHERE identity_uuid = $1 AND revoked_at IS NULL', [t.identityUuid]);
@@ -131,7 +136,8 @@ export class DepartureService {
     if (now) return now;
     const p = (async () => {
       let ok = true;
-      const parts: DeparturePart[] = [...this.#d.parts, ['profile', () => this.#endProfile(t)]];
+      const erased = Boolean((await this.#d.db.query('SELECT erased_at FROM app.members WHERE identity_uuid = $1', [t.identityUuid])).rows[0]?.erased_at);
+      const parts: DeparturePart[] = [...this.#d.parts, ['profile', () => this.#endProfile(t)], ...(erased ? [...this.#d.erase, ['name', () => this.#eraseOwn(t)] as DeparturePart] : [])];
       for (const [name, end] of parts) {
         try { await end(t); } catch (err) {
           ok = false;
@@ -152,6 +158,13 @@ export class DepartureService {
     await db.query('DELETE FROM app.member_skills WHERE identity_uuid = $1', [t.identityUuid]);
     await db.query('UPDATE app.members SET picture_id = NULL, picture_url = NULL, picture_data = NULL, picture_mime = NULL WHERE identity_uuid = $1', [t.identityUuid]);
     await db.query("UPDATE app.space_petitions SET status = 'withdrawn', decided_at = now() WHERE requester_uuid = $1 AND status = 'pending'", [t.identityUuid]);
+  }
+
+  async #eraseOwn(t: Leaver) {
+    const { db } = this.#d;
+    await db.query('DELETE FROM app.documents WHERE created_by = $1 AND circle_id IS NULL', [t.identityUuid]);
+    for (const own of ['personal_assets', 'member_relationships', 'notifications']) await db.query(`DELETE FROM app.${own} WHERE identity_uuid = $1`, [t.identityUuid]);
+    await db.query('UPDATE app.members SET display_name = $2 WHERE identity_uuid = $1', [t.identityUuid, ERASED_NAME]);
   }
 
   /** Every hour, and for one person before they join again: finish what was interrupted. */

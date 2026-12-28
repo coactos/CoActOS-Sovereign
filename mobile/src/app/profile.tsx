@@ -4,7 +4,7 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import { VERSION } from '@coactos/client-core';
 import { biometricSupport, enrolledAgent, forgetBiometric, type BiometricSupport } from '../biometric';
 import { MyOrgCard } from '../card-editor';
-import { DocumentIcon, InfoIcon, LinkIcon, LockIcon, ProfileIcon, ScanIcon } from '../icons';
+import { CloseIcon, DocumentIcon, InfoIcon, LinkIcon, LockIcon, ProfileIcon, ScanIcon } from '../icons';
 import { OrgProvider, useOrg } from '../org-context';
 import { placeFor } from '../place';
 import { profile } from '../profile';
@@ -56,6 +56,8 @@ export default function Profile() {
           <Row icon={<LinkIcon color={t.accent} size={20} />} title="Connect to an organization" onPress={() => router.push('/connect-org')} />
           <Row icon={<ScanIcon color={t.accent} size={20} />} title="Scan a code" onPress={() => router.push('/add')} />
           <Row icon={<InfoIcon color={t.accent} size={20} />} title="Diagnostics" onPress={() => router.push('/diagnostics')} />
+          <Row icon={<DocumentIcon color={t.accent} size={20} />} title="Terms of use" onPress={() => router.push('/terms' as never)} />
+          <Row icon={<CloseIcon color={t.danger} size={20} />} title="Delete my identity" subtitle="From this phone and from every organization" onPress={() => router.push('/delete-identity' as never)} />
         </>
       )}
       <Note>{IS_WEB ? '' : 'Your keys stay on this device, never on a server. '}CoActOS {VERSION}</Note>

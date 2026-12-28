@@ -65,6 +65,7 @@ const WORDS: Array<[RegExp, string]> = [
   [/\/payments\/requests/, 'Asked for or answered a reimbursement'],
   [/\/payments/, 'Opened or changed a payment'],
   [/\/org\/server-update$/, 'Started an update of the server'],
+  [/\/safety\/reports\/:id\/close$/, 'Dealt with a report'],
   [/\/chat\//, 'Changed a conversation'],
 ];
 

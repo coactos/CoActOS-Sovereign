@@ -4,6 +4,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useOrg } from '../../../../org-context';
 import { AdminActions } from '../../../../admin-change';
 import { LeaveOrRemove } from '../../../../leaving';
+import { ReportOrBlock } from '../../../../report';
 import { MemberCard } from '../../../../member-card';
 import { orgParam } from '../../../../session';
 import { useLoad } from '../../../../use-load';
@@ -47,6 +48,7 @@ export default function MemberProfile() {
           </Card>
           <View style={{ gap: 10, marginTop: 6 }}>
             <AdminActions member={member} you={you} />
+            {you ? null : <ReportOrBlock did={member.did} name={member.displayName} person={!member.agent} />}
             <LeaveOrRemove member={member} you={you} />
           </View>
         </>

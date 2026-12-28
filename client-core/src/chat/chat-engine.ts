@@ -15,6 +15,7 @@ import {
   CHAT_ENCODING, ChatCryptoError, decryptMessage, encryptMessage, newSenderKey, openSenderKey, sealSenderKey,
   type AgreementKeyPair, type ChatContent, type OwnSenderKey, type SenderKeyState,
 } from './crypto.js';
+import { HATEFUL, isHateful } from '../safety.js';
 import { verifyMemberDevices, type VerifiedDevice } from './directory.js';
 
 /** Device-local storage for key state (SQLite on phones, IndexedDB in browsers). */
@@ -37,6 +38,8 @@ export interface ChatMessage {
   /** null when this device cannot read it (e.g. sent before you joined). */
   content: ChatContent | null;
   error?: string;
+  /** An admin removed it, or whoever wrote it deleted their identity. */
+  removed?: boolean;
 }
 
 interface ReceivedKey { state: SenderKeyState; conversationId: string; epoch: number; senderDid: string; senderDeviceId: string }
@@ -64,6 +67,8 @@ export class ChatEngine {
   // ── sending ─────────────────────────────────────────────────────────────
 
   async send(conversationId: string, content: ChatContent): Promise<{ seq: number }> {
+    // The server can't read messages, so this is the only place to check them.
+    if (content.t === 'text' && isHateful(content.body)) throw new Error(HATEFUL);
     for (let attempt = 0; ; attempt++) {
       const key = await this.#currentSenderKey(conversationId);
       const n = key.next;
@@ -123,6 +128,7 @@ export class ChatEngine {
     const out: ChatMessage[] = [];
     for (const m of messages) {
       const base = { seq: m.seq, conversationId, senderDid: m.senderDid, senderName: m.senderName, sentAt: m.createdAt };
+      if (m.removed) { out.push({ ...base, content: null, removed: true, error: 'This message was removed.' }); continue; }
       const raw = await this.#store.get(`in:${m.senderKeyId}`);
       if (!raw) { out.push({ ...base, content: null, error: 'No key on this device for this message.' }); continue; }
       const k = JSON.parse(raw) as ReceivedKey;

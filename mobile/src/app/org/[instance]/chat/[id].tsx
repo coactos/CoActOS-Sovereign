@@ -5,12 +5,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, type ScrollView, Text, TextInput, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import type { ChatEngine, ChatMessage, ConversationDetail } from '@coactos/client-core';
+import { isHateful, type ChatEngine, type ChatMessage, type ConversationDetail } from '@coactos/client-core';
 import { useOrg } from '../../../../org-context';
 import { whenInFront, whileInFront } from '../../../../notification-center';
 import { orgParam } from '../../../../session';
 import { Avatar } from '../../../../avatar';
 import { DecisionInChat } from '../../../../decision-in-chat';
+import { useReport } from '../../../../report';
 import { CloseIcon, PlusIcon, SendIcon } from '../../../../icons';
 import { CONTROL } from '../../../../theme';
 import { Actions, ago, Body, Button, ErrorText, IconButton, Screen, useTheme } from '../../../../ui';
@@ -92,7 +93,23 @@ export default function Conversation() {
     }
   };
 
+  // Whom this person blocked, which message's own menu is open, and which covered ones they opened anyway.
+  const report = useReport();
+  const [blocked, setBlocked] = useState<string[]>([]);
+  const [chosen, setChosen] = useState<number | null>(null);
+  const [shown, setShown] = useState<number[]>([]);
+  const canBlock = Boolean(me?.safety);
+  useEffect(() => {
+    if (!session || !canBlock) return;
+    void (async () => setBlocked((await session.api.safety(await session.token())).blocked.map((b) => b.did)))().catch(() => { /* nothing is covered */ });
+  }, [session, canBlock]);
+  const block = async (did: string, on: boolean) => {
+    setError(null);
+    try { setBlocked((await session!.api.setBlocked(await session!.token(), did, on)).blocked.map((b) => b.did)); setChosen(null); setMenu(false); }
+    catch (e) { setError((e as Error).message); }
+  };
   const [menu, setMenu] = useState(false);
+  const other = detail?.kind === 'direct' ? detail.members.find((m) => m.did !== me?.did) : undefined;
   const inGroup = detail?.kind === 'group';
   const canSend = Boolean(engine && text.trim()) && !busy;
   return (
@@ -104,6 +121,8 @@ export default function Conversation() {
             <Actions>
               {inGroup ? <Button label="Propose a decision" onPress={() => { setMenu(false); router.push(`${base}/new-decision?conversationId=${id}` as never); }} /> : null}
               <Button label="Start a quick vote" kind="secondary" onPress={() => { setMenu(false); router.push(`${base}/new-vote?conversationId=${id}` as never); }} />
+              {other && canBlock ? <Button label={blocked.includes(other.did) ? `Unblock ${other.displayName}` : `Block ${other.displayName}`} kind="secondary" onPress={() => void block(other.did, !blocked.includes(other.did))} /> : null}
+              {other && report ? <Button label={`Report ${other.displayName}`} kind="secondary" onPress={() => { setMenu(false); report({ subject: 'person', did: other.did, what: other.displayName }); }} /> : null}
               {detail?.kind === 'adhoc' ? (
                 <Button label="Leave conversation" kind="danger" onPress={() => void (async () => {
                   await session!.api.changeConversationMembers(await session!.token(), id, { leave: true });
@@ -130,14 +149,20 @@ export default function Conversation() {
         const c = m.content;
         // The same person going on shortly after: no need to say again who it is.
         const before = messages[i - 1];
+        const body = c?.t === 'text' ? c.body : c && 'title' in c ? c.title : '';
+        const covered = mine || shown.includes(m.seq) || m.removed ? null : blocked.includes(m.senderDid) ? 'From someone you blocked. Tap to read it.' : isHateful(body) ? 'This may hurt. Tap to read it.' : null;
         const goesOn = before && before.senderDid === m.senderDid && before.content?.t === 'text' && Date.parse(m.sentAt) - Date.parse(before.sentAt) < 5 * 60_000;
         return (
           <View key={m.seq} style={{ flexDirection: 'row', justifyContent: mine ? 'flex-end' : 'flex-start', gap: 9, marginTop: goesOn ? 4 : 14 }}>
             {mine ? null : goesOn ? <View style={{ width: 34 }} /> : <Avatar did={m.senderDid} name={m.senderName} size={34} />}
             <View style={{ flexShrink: 1, maxWidth: c?.t === 'decision' ? '100%' : '82%', flexGrow: c?.t === 'decision' ? 1 : 0, alignItems: mine ? 'flex-end' : 'flex-start' }}>
               {goesOn ? null : <Text style={{ color: t.muted, fontSize: 13, marginBottom: 3 }}>{mine ? '' : `${m.senderName}  `}{ago(m.sentAt)}</Text>}
-              {c?.t === 'decision' ? <DecisionInChat id={c.decisionId} title={c.title} /> : (
-                <View style={{ backgroundColor: mine ? t.accent : t.bubble, borderRadius: 17, borderTopLeftRadius: mine ? 17 : 5, borderTopRightRadius: mine ? 5 : 17, paddingHorizontal: 14, paddingVertical: 9 }}>
+              {covered ? (
+                <Pressable accessibilityRole="button" onPress={() => setShown((s) => [...s, m.seq])} style={{ borderWidth: 1, borderColor: t.line, borderRadius: 17, paddingHorizontal: 14, paddingVertical: 9 }}>
+                  <Text style={{ color: t.muted, fontSize: 15, fontStyle: 'italic' }}>{covered}</Text>
+                </Pressable>
+              ) : c?.t === 'decision' ? <DecisionInChat id={c.decisionId} title={c.title} /> : (
+                <Pressable disabled={mine || !report || !c || c.t === 'vote'} accessibilityHint="Shows Report and Block" onPress={() => setChosen(chosen === m.seq ? null : m.seq)} style={{ backgroundColor: mine ? t.accent : t.bubble, borderRadius: 17, borderTopLeftRadius: mine ? 17 : 5, borderTopRightRadius: mine ? 5 : 17, paddingHorizontal: 14, paddingVertical: 9 }}>
                   {c === null ? <Text style={{ color: mine ? t.onAccent : t.muted, fontSize: 15, fontStyle: 'italic' }}>{m.error ?? 'Not readable on this device'}</Text>
                     : c.t === 'text' ? <Text selectable style={{ color: mine ? t.onAccent : t.fg, fontSize: 16, lineHeight: 22 }}>{c.body}</Text>
                       : c.t === 'vote' ? (
@@ -147,8 +172,14 @@ export default function Conversation() {
                           <Text style={{ color: mine ? t.onAccent : t.accent, fontSize: 15, fontWeight: '600', marginTop: 4 }}>Open the vote</Text>
                         </Pressable>
                       ) : <Text style={{ color: mine ? t.onAccent : t.muted, fontSize: 15 }}>Update the app to see this message.</Text>}
-                </View>
+                </Pressable>
               )}
+              {chosen === m.seq && report ? (
+                <Actions>
+                  <Button label="Report" kind="link" onPress={() => { setChosen(null); report({ subject: 'message', conversationId: id, seq: m.seq, quote: body, what: `A message from ${m.senderName}` }); }} />
+                  <Button label={blocked.includes(m.senderDid) ? 'Unblock' : `Block ${m.senderName}`} kind="link" onPress={() => void block(m.senderDid, !blocked.includes(m.senderDid))} />
+                </Actions>
+              ) : null}
             </View>
           </View>
         );

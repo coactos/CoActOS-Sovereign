@@ -9,6 +9,7 @@
  * Membership credentials (VMCs) for the org VTN are Phase 5; for now joining
  * records an active membership row in the trust DB.
  */
+import { HATEFUL, isHateful } from '@coactos/client-core/safety';
 import { createHash, randomBytes } from 'node:crypto';
 import { buildCoactosLink, signedStatement } from '@coactos/client-core/protocol';
 import type { SharedProfileDetail } from '@coactos/client-core/profiles';
@@ -558,6 +559,10 @@ export class MemberService {
       can: await this.deps.governance.permissions(m, null),
       payments: await this.#payments(m),
       adminRule: await adminRule(this.deps.db),
+      safety: {
+        /** Reports waiting for this admin. */
+        reports: m.isOrgAdmin ? (await this.deps.db.query('SELECT count(*)::int AS n FROM app.reports WHERE closed_at IS NULL AND about <> $1', [m.identityUuid])).rows[0].n as number : 0,
+      },
     };
   }
 
@@ -633,13 +638,14 @@ async function seat(q: { query: Db['query'] }, identityUuid: string, did: string
   await q.query("DELETE FROM app.member_contexts WHERE identity_uuid = $1 AND EXISTS (SELECT 1 FROM app.members m WHERE m.identity_uuid = $1 AND m.kind = 'former')", [identityUuid]);
   await q.query(
     `INSERT INTO app.members (identity_uuid, did, display_name) VALUES ($1, $2, $3)
-     ON CONFLICT (identity_uuid) DO UPDATE SET kind = 'human', display_name = EXCLUDED.display_name, joined_at = now(), left_at = NULL, left_by = NULL, left_done_at = NULL
+     ON CONFLICT (identity_uuid) DO UPDATE SET kind = 'human', display_name = EXCLUDED.display_name, joined_at = now(), left_at = NULL, left_by = NULL, left_done_at = NULL, erased_at = NULL
        WHERE kind = 'former'`, [identityUuid, did, displayName]);
 }
 
 export function cleanName(name: unknown): string {
   const n = typeof name === 'string' ? name.trim().replace(/\s+/g, ' ') : '';
   if (n.length < 1 || n.length > 80) throw new IdentityError('name must be 1–80 characters.');
+  if (isHateful(n)) throw new IdentityError(HATEFUL, 422);
   return n;
 }
 

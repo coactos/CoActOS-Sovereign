@@ -30,6 +30,7 @@ export type NotificationKind =
   | 'purpose.changed'
   | 'payment.requested' | 'payment.answered' | 'payment.paid' | 'payment.failed' | 'payment.refunded' | 'payment.renewal' | 'payment.settings' | 'payment.link_changed'
   | 'decision.final_review' | 'decision.final_review_done'
+  | 'report.made' | 'report.answered'
   | 'relationship.requested' | 'relationship.accepted' | 'relationship.completed'
   | 'meeting.invited' | 'meeting.changed' | 'meeting.cancelled' | 'meeting.reminder' | 'meeting.rsvp' | 'meeting.minutes';
 
@@ -64,6 +65,8 @@ export class NotificationService {
     if (!asked.length) return;
     // Someone who has left is told nothing more, wherever their name still stands.
     const gone = new Set((await this.#db.query("SELECT identity_uuid FROM app.members WHERE identity_uuid = ANY($1) AND kind = 'former'", [asked])).rows.map((r) => r.identity_uuid as string));
+    // Nobody has to hear from someone they blocked who wants to connect.
+    if (n.kind === 'relationship.requested') for (const r of (await this.#db.query('SELECT blocker FROM app.member_blocks WHERE blocked = $1', [n.actor])).rows) gone.add(r.blocker as string);
     const to = asked.filter((u) => !gone.has(u));
     if (!to.length) return;
     const title = n.title.slice(0, 300);

@@ -1,5 +1,6 @@
 /** Typed HTTP client for one CoActOS instance. Pure fetch; runs on devices and in Node. */
 import type { ServerUpdate } from './server-update.js';
+import type { NewReport, ReportOutcome, Safety } from './safety.js';
 import type { AdminChangeView, AdminRule, AdminsView, MembershipLogPage } from './admins.js';
 import type { GovernedAction, GroupNoun, RuleCondition, RuleSource } from './governance.js';
 import type { AgreementKind, RatifyThreshold, SignerScope } from './agreements.js';
@@ -99,6 +100,8 @@ export interface Me {
   payments?: { members: boolean; org: boolean; /** You have payments of your own here, whatever is on now. */ mine: boolean };
   /** What it takes to change the organization's admins. Absent on servers from before that was possible. */
   adminRule?: AdminRule;
+  /** `reports`: how many wait for this admin. Absent on servers from before 1.0.13. */
+  safety?: { reports: number };
 }
 
 export interface CircleSummary {
@@ -804,8 +807,23 @@ export class InstanceClient {
     const q = new URLSearchParams({ ...(opts.circleId ? { circleId: opts.circleId } : {}), ...(opts.before ? { before: String(opts.before) } : {}) }).toString();
     return this.#call<MembershipLogPage>('GET', `/api/v1/org/membership-log${q ? `?${q}` : ''}`, { token });
   }
-  leaveOrganization(token: string) {
-    return this.#call<{ left: true; complete: boolean }>('POST', '/api/v1/me/leave', { token, body: {} });
+  /** `erase`: they are deleting their identity, so their name and what they wrote in chats go too. Ignored by servers from before 1.0.13. */
+  leaveOrganization(token: string, erase = false) {
+    return this.#call<{ left: true; complete: boolean }>('POST', '/api/v1/me/leave', { token, body: erase ? { erase } : {} });
+  }
+  /** Whom you blocked and, for admins, what was reported. 404 on servers from before 1.0.13. */
+  safety(token: string) {
+    return this.#call<Safety>('GET', '/api/v1/safety', { token });
+  }
+  setBlocked(token: string, did: string, on: boolean) {
+    return this.#call<Safety>(on ? 'PUT' : 'DELETE', `/api/v1/safety/blocked/${encodeURIComponent(did)}`, { token, ...(on ? { body: {} } : {}) });
+  }
+  /** `seenBy`: how many admins can see it. */
+  report(token: string, report: NewReport) {
+    return this.#call<{ seenBy: number }>('POST', '/api/v1/safety/reports', { token, body: report });
+  }
+  closeReport(token: string, id: string, body: { outcome: ReportOutcome; answer?: string }) {
+    return this.#call<Safety>('POST', `/api/v1/safety/reports/${encodeURIComponent(id)}/close`, { token, body });
   }
   /** Your icon here: `data` is a base64 PNG or JPEG, `url` a link to a picture. */
   setIcon(token: string, body: { color?: string; data?: string; url?: string; removePicture?: boolean }) {
@@ -1308,7 +1326,7 @@ export class InstanceClient {
     return this.#call<{ seq: number }>('POST', `/api/v1/chat/conversations/${encodeURIComponent(id)}/messages`, { token, body });
   }
   chatMessages(token: string, id: string, after = 0) {
-    return this.#call<{ messages: Array<{ seq: number; epoch: number; senderKeyId: string; encoding: string; payload: string; createdAt: string; senderDid: string; senderName: string }> }>(
+    return this.#call<{ messages: Array<{ seq: number; epoch: number; senderKeyId: string; encoding: string; payload: string; removed?: boolean; createdAt: string; senderDid: string; senderName: string }> }>(
       'GET', `/api/v1/chat/conversations/${encodeURIComponent(id)}/messages?after=${after}`, { token });
   }
   markChatRead(token: string, id: string, seq: number) {

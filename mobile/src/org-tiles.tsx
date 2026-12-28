@@ -7,7 +7,7 @@ import { useNotifications } from './notification-center';
 import { IS_WEB, orgParam } from './session';
 import { SectionTitle, Tiles } from './ui';
 import {
-  AgreementsIcon, BoardIcon, ChatIcon, CheckIcon, DecisionsIcon, DocumentIcon, FinancesIcon, InfoIcon, LinkIcon, LockIcon, MeetingsIcon,
+  AgreementsIcon, BoardIcon, ChatIcon, CheckIcon, DecisionsIcon, DocumentIcon, FinancesIcon, FlagIcon, InfoIcon, LinkIcon, LockIcon, MeetingsIcon,
   MembersIcon, MetricsIcon, PaymentsIcon, PlusIcon, ProfileIcon, PurposeIcon, RolesIcon, RulesIcon, SkillsIcon, SparkIcon, TensionsIcon, VotesIcon,
 } from './icons';
 
@@ -16,7 +16,7 @@ const ICONS: Record<OrgFunctionKey, (props: { color: string; size?: number }) =>
   membership: CheckIcon, devices: LinkIcon, payments: PaymentsIcon, paymentSettings: PaymentsIcon,
   purpose: PurposeIcon, roles: RolesIcon, decisions: DecisionsIcon, decisionLog: BoardIcon, votes: VotesIcon, tensions: TensionsIcon,
   agreements: AgreementsIcon, rules: RulesIcon, admins: LockIcon, metrics: MetricsIcon, finances: FinancesIcon,
-  applications: PlusIcon, landing: DocumentIcon, ai: SparkIcon, audit: LockIcon,
+  applications: PlusIcon, landing: DocumentIcon, ai: SparkIcon, audit: LockIcon, safety: FlagIcon,
 };
 
 export function OrgTiles({ me, instance, groups }: { me: Me; instance: string; groups: OrgFunctionGroup[] }) {
@@ -29,7 +29,7 @@ export function OrgTiles({ me, instance, groups }: { me: Me; instance: string; g
         <Fragment key={group}>
           <SectionTitle>{group === 'Organization' ? me.org.name : group}</SectionTitle>
           <Tiles items={items.map(({ key, label, path }) => ({
-            key, icon: ICONS[key], label: key === 'devices' && IS_WEB ? 'This browser' : label, news: key === 'chats' ? messages : undefined,
+            key, icon: ICONS[key], label: key === 'devices' && IS_WEB ? 'This browser' : label, news: key === 'chats' ? messages : key === 'safety' ? me.safety?.reports || undefined : undefined,
             onPress: () => router.push((path ? `${base}/${path}` : base) as never),
           }))} />
         </Fragment>

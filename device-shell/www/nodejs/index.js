@@ -305,6 +305,7 @@ on('delegationsRevoke', (s, p) => s.delegations.revoke(String(p.uuid ?? '')));
 // A restore that was cut short is undone before anything is opened.
 const backup = registerBackupOps(channel, run, send, {
   home: process.env.P2PTS_HOME,
+  checkPassphrase,
   stack: {
     exists: async (name) => (await nodeHost()).agentExists(name),
     open: async (name, passphrase) => (await openStack(passphrase, name)).profiles,

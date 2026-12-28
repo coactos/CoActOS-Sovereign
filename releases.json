@@ -1,5 +1,17 @@
 [
   {
+    "version": "1.0.13",
+    "date": "2026-12-28",
+    "security": false,
+    "notes": [
+      "Members can report a message, a document or a person to the admins, and block someone.",
+      "Admins can remove a reported message.",
+      "Slurs and calls to suicide can’t be posted.",
+      "People can delete their identity from the app, and their name and messages with it.",
+      "The app asks everyone once to agree to the terms of use."
+    ]
+  },
+  {
     "version": "1.0.12",
     "date": "2026-12-28",
     "security": false,

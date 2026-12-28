@@ -6,6 +6,8 @@ import { appLock, needsUnlock } from '../app-lock';
 import { inDeviceShell } from '../device-bridge';
 import { Actions, Body, Button, Card, PageTitle, useTheme } from '../ui';
 import { PAGE_WIDTH, TOP_INSET } from '../theme';
+import { terms } from '../terms';
+import { TermsGate } from '../terms-gate';
 import { runProbe } from '../probe';
 import { onPushActionPerformed, pushDestination } from '../push';
 import { knownOrgs } from '../session';
@@ -29,6 +31,7 @@ export default function RootLayout() {
   const t = useTheme();
   const path = usePathname();
   const unlocked = useSyncExternalStore(appLock.subscribe, appLock.isUnlocked, appLock.isUnlocked);
+  const agreed = useSyncExternalStore(terms.subscribe, terms.accepted, terms.accepted);
   // On the phone nothing shows before the identity is unlocked, however the page was reached.
   const locked = inDeviceShell() && needsUnlock(path, unlocked);
   useEffect(() => { if (locked) router.replace('/shell'); }, [locked]);
@@ -36,6 +39,7 @@ export default function RootLayout() {
     <>
       <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: t.bg } }} />
       {locked ? <View style={[StyleSheet.absoluteFill, { backgroundColor: t.bg }]} /> : null}
+      {inDeviceShell() && unlocked && !agreed ? <TermsGate /> : null}
       <StatusBar style="auto" />
     </>
   );

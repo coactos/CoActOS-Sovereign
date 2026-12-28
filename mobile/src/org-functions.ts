@@ -4,12 +4,12 @@ import type { Me } from '@coactos/client-core';
 export type OrgFunctionKey =
   | 'info' | 'members' | 'agents' | 'profile' | 'skills' | 'chats' | 'meetings' | 'membership' | 'devices' | 'payments'
   | 'purpose' | 'roles' | 'decisions' | 'decisionLog' | 'votes' | 'tensions' | 'agreements' | 'rules' | 'admins' | 'metrics' | 'finances'
-  | 'applications' | 'landing' | 'paymentSettings' | 'ai' | 'audit';
+  | 'applications' | 'landing' | 'paymentSettings' | 'ai' | 'audit' | 'safety';
 
 export interface OrgFunction { key: OrgFunctionKey; label: string; /** Under `/org/<instance>`. */ path: string }
 export type OrgFunctionGroup = 'Organization' | 'Governance' | 'Admin';
 
-type Viewer = Pick<Me, 'isOrgAdmin' | 'can' | 'payments' | 'adminRule'>;
+type Viewer = Pick<Me, 'isOrgAdmin' | 'can' | 'payments' | 'adminRule' | 'safety'>;
 type Entry = OrgFunction & { shown?: (me: Viewer) => boolean };
 
 const admin = (me: Viewer) => me.isOrgAdmin;
@@ -44,6 +44,8 @@ const ENTRIES: Record<OrgFunctionGroup, Entry[]> = {
   ],
   Admin: [
     { key: 'applications', label: 'Applications', path: 'join-requests', shown: (me) => me.can['org.invite'] },
+    // Absent on servers from before reports.
+    { key: 'safety', label: 'Reports', path: 'safety', shown: (me) => admin(me) && me.safety !== undefined },
     { key: 'landing', label: 'Landing page', path: 'landing', shown: admin },
     // Absent on servers from before payments.
     { key: 'paymentSettings', label: 'Payment settings', path: 'payment-settings', shown: (me) => me.payments !== undefined && me.can['payments.manage'] },

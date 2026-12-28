@@ -26,7 +26,8 @@
     "./skills": "./src/skills.ts",
     "./profiles": "./src/profiles.ts",
     "./payments": "./src/payments.ts",
-    "./server-update": "./src/server-update.ts"
+    "./server-update": "./src/server-update.ts",
+    "./safety": "./src/safety.ts"
   },
   "scripts": {
     "test": "node --no-warnings --loader ../test-loader.mjs --test test/*.test.ts"

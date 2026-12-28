@@ -4,6 +4,7 @@ import { useRouter } from 'expo-router';
 import { Choices, Opening, Words } from '../opening';
 import { Button, ErrorText, Field, useTheme } from '../ui';
 import { LockIcon, SparkIcon } from '../icons';
+import { terms } from '../terms';
 import { restore } from '../backup';
 import { UnlockWithWords } from '../unlock-with-words';
 import { createIdentity, openAgent, request } from '../agent';
@@ -65,6 +66,7 @@ export default function Shell() {
     try {
       const who = await createIdentity(name.trim(), passphrase);
       identityName.set(name.trim());
+      terms.accept();
       const next = afterPassphraseUnlock({
         name: who.name ?? name.trim(),
         passphrase,
@@ -222,8 +224,11 @@ export default function Shell() {
         <Words muted>Pick a name and a passphrase. These create your identity on this device, not on any server.</Words>
         <Field label="Your name" value={name} onChangeText={setName} autoCapitalize="words" maxLength={80} />
         <Field label="Passphrase" value={passphrase} onChangeText={setPassphrase} secureTextEntry autoCapitalize="none" autoCorrect={false} />
+        <Words muted>By creating it you agree to the terms of use, which ask you to treat others well.</Words>
         <ErrorText error={error} />
-        <Choices><Button full label="Create my identity" icon={<SparkIcon color={t.onAccent} size={18} />} onPress={create} busy={busy} disabled={!name.trim() || !passphrase} /></Choices>
+        <Choices>
+          <Button full label="Read the terms of use" kind="link" onPress={() => router.push('/terms' as never)} />
+          <Button full label="Create my identity" icon={<SparkIcon color={t.onAccent} size={18} />} onPress={create} busy={busy} disabled={!name.trim() || !passphrase} /></Choices>
       </Opening>
     );
   }
