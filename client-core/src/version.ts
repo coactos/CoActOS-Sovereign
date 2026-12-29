@@ -6,7 +6,7 @@
  * Keep this in sync with the root `package.json` `version` field; the
  * `check:version` script (scripts/check-version.mjs) fails if they drift.
  */
-export const VERSION = '1.0.18';
+export const VERSION = '1.0.19';
 
 /**
  * Apps and servers are updated at different times, so each works with older ones back to these.

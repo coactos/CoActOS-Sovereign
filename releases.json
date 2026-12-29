@@ -1,5 +1,13 @@
 [
   {
+    "version": "1.0.19",
+    "date": "2026-12-29",
+    "security": false,
+    "notes": [
+      "Any organization can be listed in the public directory from the app, also when it runs its own server. Before, someone had to put the directory's address in the server's settings first."
+    ]
+  },
+  {
     "version": "1.0.18",
     "date": "2026-12-29",
     "security": false,
