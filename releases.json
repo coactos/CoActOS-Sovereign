@@ -1,5 +1,14 @@
 [
   {
+    "version": "1.0.18",
+    "date": "2026-12-29",
+    "security": false,
+    "notes": [
+      "An organization that is listed in the public directory keeps its entry there up to date, with the number of members if it chooses to show that.",
+      "Whoever runs a server can fill a new organization with made-up members and work, for people who want to try CoActOS."
+    ]
+  },
+  {
     "version": "1.0.17",
     "date": "2026-12-29",
     "security": false,
