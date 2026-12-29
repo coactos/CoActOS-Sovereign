@@ -53,6 +53,8 @@ export interface InstanceInfo {
   configured: boolean;
   orgName: string | null;
   vtnDid: string | null;
+  /** What it signs its directory listing with. Absent on servers from before 1.0.19. */
+  issuerDid?: string | null;
   /** Build version (the repo-wide SemVer). */
   version?: string;
   /** The oldest app it works with. Absent on servers from before 1.0.11. */

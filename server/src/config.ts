@@ -56,6 +56,8 @@ function required(name: string): string {
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const domain = (env.COACTOS_DOMAIN?.trim() || required('COACTOS_DOMAIN')).toLowerCase();
   const pushUrl = env.COACTOS_PUSH_URL?.trim() || 'https://control.coactos.com';
+  // Nothing is sent there until an admin of the organization lists it.
+  const directoryUrl = env.COACTOS_DIRECTORY_URL?.trim() || 'https://directory.coactos.com';
   const dataDir = resolve(env.COACTOS_DATA_DIR ?? '/data');
   return {
     domain,
@@ -66,7 +68,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     databaseFile: env.COACTOS_DB_FILE?.trim() || join(dataDir, 'app.sqlite'),
     secretsDir: resolve(env.COACTOS_SECRETS_DIR ?? '/secrets'),
     webDir: resolve(env.COACTOS_WEB_DIR ?? '/app/web'),
-    directoryUrl: env.COACTOS_DIRECTORY_URL?.trim().replace(/\/+$/, '') || undefined,
+    directoryUrl: directoryUrl === 'off' ? undefined : directoryUrl.replace(/\/+$/, ''),
     controlUrl: env.COACTOS_CONTROL_URL?.trim().replace(/\/+$/, '') || undefined,
     controlToken: env.COACTOS_CONTROL_TOKEN?.trim() || undefined,
     agentsToken: env.COACTOS_AGENTS_TOKEN?.trim() || undefined,

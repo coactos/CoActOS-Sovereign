@@ -16,10 +16,13 @@ import {
 } from '@coactos/client-core/instance-listing';
 import { readFileSync } from 'node:fs';
 import type { DirectoryDb } from './db.js';
+import { askInstance, isInstanceUrl, type AskInstance, type InstanceIdentity } from './instance.js';
 import { renderIndex } from './render.js';
 import { LANDSCAPE } from '../../server/src/directory/landscape.js';
 
 const MAX_ORGS = 500;
+/** How far a server's clock may be off. A listing dated further away is an old one, or a mistake. */
+const MAX_CLOCK_DIFFERENCE_MS = 3_600_000;
 
 /** The logo and icons are the landing page's own files, so there is one copy of each. */
 const ASSETS = ['logo.png', 'favicon.png', 'icon.png'] as const;
@@ -61,7 +64,8 @@ function makeRateLimiter() {
   };
 }
 
-export function buildApp(db: DirectoryDb, opts: { buildSha?: string | null } = {}): FastifyInstance {
+export function buildApp(db: DirectoryDb, opts: { buildSha?: string | null; ask?: AskInstance } = {}): FastifyInstance {
+  const ask = opts.ask ?? askInstance;
   const app = Fastify({ logger: false, trustProxy: 'loopback, linklocal, uniquelocal', bodyLimit: 256 * 1024 });
   const limit = makeRateLimiter();
   const sha = opts.buildSha ?? process.env.COACTOS_GIT_SHA ?? null;
@@ -105,7 +109,41 @@ export function buildApp(db: DirectoryDb, opts: { buildSha?: string | null } = {
       return reply.status(401).send({ error: 'The signer key does not match the signer DID.' });
     }
 
+    const at = Date.parse(descriptor.listedAt);
+    if (!(Math.abs(Date.now() - at) <= MAX_CLOCK_DIFFERENCE_MS)) {
+      return reply.status(409).send({ error: 'The listing has the wrong date. Check the clock of the server.' });
+    }
+    const entry = () => db.raw.prepare('SELECT issuer_did, domain, public_url, listed_at FROM listings WHERE org_did = ?')
+      .get(descriptor.orgDid) as Pick<DirectoryRow, 'issuer_did' | 'domain' | 'public_url' | 'listed_at'> | undefined;
+    const isOlder = () => at < Date.parse(entry()?.listed_at ?? '');
+    const older = { error: 'The directory already has a newer listing.' };
+    const stored = entry();
+    const sameSigner = stored?.issuer_did === descriptor.issuerDid;
+    if (isOlder()) return reply.status(409).send(older);
+
     if (descriptor.listed) {
+      if (![descriptor.orgDid, descriptor.orgName, descriptor.domain].every((s) => typeof s === 'string' && s)) {
+        return reply.status(400).send({ error: 'A valid listing descriptor is required.' });
+      }
+      // A new entry, or one that moves: the server at that address has to say it is this organization.
+      if (!sameSigner || stored?.public_url !== descriptor.publicUrl || stored.domain !== descriptor.domain) {
+        if (!isInstanceUrl(descriptor.publicUrl)) {
+          return reply.status(400).send({ error: 'Only organizations with an https address can be listed.' });
+        }
+        let found: InstanceIdentity;
+        try {
+          found = await ask(descriptor.publicUrl);
+        } catch {
+          return reply.status(422).send({ error: `The directory could not reach the organization at ${descriptor.publicUrl}. It has to be reachable from the internet.` });
+        }
+        const signerOk = found.issuerDid ? found.issuerDid === descriptor.issuerDid : !stored || sameSigner;
+        if (found.vtnDid !== descriptor.orgDid || found.domain !== descriptor.domain || !signerOk) {
+          return reply.status(403).send({ error: `The server at ${descriptor.publicUrl} is not the organization in this listing.` });
+        }
+        if (isOlder()) return reply.status(409).send(older);
+        // An organization set up anew at the same address takes the place of the one before.
+        db.raw.prepare('DELETE FROM listings WHERE public_url = ? AND org_did <> ?').run(descriptor.publicUrl, descriptor.orgDid);
+      }
       db.raw.prepare(
         `INSERT INTO listings (org_did, issuer_did, org_name, domain, public_url, listed_at, descriptor, signature, signer_key, updated_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, unixepoch())
@@ -119,6 +157,7 @@ export function buildApp(db: DirectoryDb, opts: { buildSha?: string | null } = {
         typeof req.body?.signerKey === 'string' ? req.body.signerKey : (expectedKey ?? ''),
       );
     } else {
+      if (stored && !sameSigner) return reply.status(403).send({ error: 'Only the organization itself can withdraw its listing.' });
       db.raw.prepare('DELETE FROM listings WHERE org_did = ?').run(descriptor.orgDid);
     }
     return { listed: descriptor.listed, orgDid: descriptor.orgDid };

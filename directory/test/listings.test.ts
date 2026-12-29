@@ -7,7 +7,17 @@ import {
   type InstanceListingDescriptor,
 } from '@coactos/client-core/instance-listing';
 import { openDb } from '../src/db.ts';
-import { buildApp } from '../src/app.ts';
+import { buildApp as build } from '../src/app.ts';
+import { askInstance, isInstanceUrl, isPublicAddress, type InstanceIdentity } from '../src/instance.ts';
+
+/** What the servers at these addresses say about themselves. */
+const servers = new Map<string, InstanceIdentity>();
+const buildApp = (db: ReturnType<typeof openDb>) => build(db, {
+  ask: async (url) => servers.get(url) ?? Promise.reject(new Error('nobody there')),
+});
+const running = (d: InstanceListingDescriptor, more: Partial<InstanceIdentity> = {}) =>
+  servers.set(d.publicUrl, { domain: d.domain, vtnDid: d.orgDid, issuerDid: d.issuerDid, ...more });
+
 
 function makeDescriptor(issuer: { did: string }, overrides: Partial<InstanceListingDescriptor> = {}): InstanceListingDescriptor {
   return {
@@ -41,6 +51,7 @@ test('the directory verifies, lists and de-publishes pushed listings', async () 
   assert.equal(rejected.statusCode, 401);
 
   // Correctly signed → stored and listed.
+  running(desc);
   const sig = signInstanceListing(desc, issuer.signingKeyPair.secretKey);
   const published = await app.inject({ method: 'POST', url: '/api/v1/listings', payload: { descriptor: desc, signature: sig, signerKey: keyB64 } });
   assert.equal(published.statusCode, 200);
@@ -86,6 +97,7 @@ test('the HTML index renders a listing panel', async () => {
     joinButton: 'apply',
     logoUrl: 'https://acme.coactos.com/org-logo',
   });
+  running(desc);
   const sig = signInstanceListing(desc, issuer.signingKeyPair.secretKey);
   await app.inject({ method: 'POST', url: '/api/v1/listings', payload: { descriptor: desc, signature: sig, signerKey: keyB64 } });
 
@@ -100,7 +112,9 @@ test('the HTML index renders a listing panel', async () => {
 
 async function publish(app: ReturnType<typeof buildApp>, overrides: Partial<InstanceListingDescriptor>) {
   const issuer = await new DidPeer4Method().create();
-  const desc = makeDescriptor(issuer, { orgDid: `did:peer:4:${overrides.orgName}`, ...overrides });
+  const domain = `${encodeURIComponent(overrides.orgName!).replace(/\W/g, '').toLowerCase()}.example`;
+  const desc = makeDescriptor(issuer, { orgDid: `did:peer:4:${overrides.orgName}`, domain, publicUrl: `https://${domain}`, ...overrides });
+  running(desc);
   const res = await app.inject({
     method: 'POST', url: '/api/v1/listings',
     payload: { descriptor: desc, signature: signInstanceListing(desc, issuer.signingKeyPair.secretKey) },
@@ -122,7 +136,7 @@ test('organizations are listed by name from A to Z, with members and a join butt
   assert.equal(html.match(/class="members"/g)?.length, 2, 'no count when the organization sends none');
   assert.equal(html.match(/class="btn"/g)?.length, 1);
   assert.equal(html.match(/src="\/placeholder\.svg"/g)?.length, 3, 'the landscape stands in for a missing picture');
-  assert.match(html, /href="https:\/\/acme\.coactos\.com\/join"/);
+  assert.match(html, /href="https:\/\/zebra20choir\.example\/join"/);
   await app.close();
   db.close();
 });
@@ -130,7 +144,7 @@ test('organizations are listed by name from A to Z, with members and a join butt
 test('a listing cannot bring its own markup or script links', async () => {
   const db = openDb(':memory:');
   const app = buildApp(db);
-  await publish(app, { orgName: '<b>"Bad"</b>', publicUrl: 'javascript:alert(1)', logoUrl: 'javascript:alert(2)', joinButton: 'join', memberCount: '<i>9</i>' as unknown as number });
+  await publish(app, { orgName: '<b>"Bad"</b>', logoUrl: 'javascript:alert(2)', joinButton: 'join', memberCount: '<i>9</i>' as unknown as number });
   const html = (await app.inject({ method: 'GET', url: '/' })).body;
   assert.doesNotMatch(html, /javascript:|<b>|<i>/);
   await app.close();
@@ -150,4 +164,66 @@ test('the logo and tab icons are served', async () => {
   assert.match(scene.body, /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg"/);
   await app.close();
   db.close();
+});
+
+async function identity() {
+  const issuer = await new DidPeer4Method().create();
+  return { did: issuer.did, key: issuer.signingKeyPair.secretKey };
+}
+
+test('only the organization at an address can list it, change it or withdraw it', async () => {
+  servers.clear();
+  const db = openDb(':memory:');
+  const app = buildApp(db);
+  const send = async (who: { did: string; key: Uint8Array }, over: Partial<InstanceListingDescriptor> = {}) => {
+    const d = makeDescriptor(who, over);
+    return { d, status: (await app.inject({ method: 'POST', url: '/api/v1/listings', payload: { descriptor: d, signature: signInstanceListing(d, who.key) } })).statusCode };
+  };
+  const names = async () => ((await app.inject({ method: 'GET', url: '/api/v1/directory' })).json() as { orgs: Array<{ orgName: string }> }).orgs.map((o) => o.orgName);
+  const own = await identity();
+  const stranger = await identity();
+
+  assert.equal((await send(own)).status, 422, 'nobody answers at the address');
+  running(makeDescriptor(own));
+  assert.equal((await send(stranger)).status, 403, 'signed by someone else');
+  assert.equal((await send(stranger, { orgDid: 'did:peer:4:other' })).status, 403, 'another organization at that address');
+  for (const publicUrl of ['http://acme.coactos.com', 'https://acme.coactos.com/x', 'https://acme.coactos.com:8443', 'https://127.0.0.1', 'javascript:alert(1)']) {
+    assert.equal((await send(own, { publicUrl })).status, 400, publicUrl);
+  }
+  assert.deepEqual(await names(), []);
+
+  assert.equal((await send(own)).status, 200);
+  servers.clear();
+  assert.equal((await send(own, { orgName: 'Acme' })).status, 200, 'a known organization changes its entry without being asked again');
+  assert.equal((await send(own, { publicUrl: 'https://elsewhere.example', domain: 'elsewhere.example' })).status, 422, 'a new address is checked');
+
+  // A server from before 1.0.19 doesn't say what it signs with: then the first signer stays.
+  running(makeDescriptor(own), { issuerDid: undefined });
+  assert.equal((await send(stranger, { orgName: 'Taken' })).status, 403);
+  assert.equal((await send(stranger, { listed: false })).status, 403);
+  assert.deepEqual(await names(), ['Acme']);
+
+  // An old listing sent again.
+  assert.equal((await send(own, { listedAt: new Date(Date.now() - 60_000).toISOString(), listed: false })).status, 409);
+  assert.equal((await send(own, { listedAt: '2026-01-01T00:00:00.000Z' })).status, 409);
+  assert.equal((await send(own, { listedAt: 'soon' })).status, 409);
+  assert.deepEqual(await names(), ['Acme']);
+
+  // Set up from scratch at the same address: one entry, the new one.
+  const again = await identity();
+  running(makeDescriptor(again, { orgDid: 'did:peer:4:again' }));
+  assert.equal((await send(again, { orgDid: 'did:peer:4:again', orgName: 'Acme again' })).status, 200);
+  assert.deepEqual(await names(), ['Acme again']);
+  await app.close();
+  db.close();
+});
+
+test('the directory only connects to servers on the public internet', async () => {
+  for (const a of ['127.0.0.1', '10.1.2.3', '172.18.0.1', '192.168.1.1', '169.254.169.254', '100.64.0.1', '0.0.0.0', '::1', '::ffff:127.0.0.1', '::ffff:7f00:1', 'fe80::1', 'fd00::1', '64:ff9b::7f00:1', '2002:7f00:1::', 'nonsense']) {
+    assert.equal(isPublicAddress(a), false, a);
+  }
+  for (const a of ['1.1.1.1', '104.16.0.1', '2606:4700::1111']) assert.equal(isPublicAddress(a), true, a);
+  assert.equal(isInstanceUrl('https://org.example.com'), true);
+  assert.equal(isInstanceUrl('https://user@org.example.com'), false);
+  await assert.rejects(askInstance('https://localhost'), /not a public address/);
 });

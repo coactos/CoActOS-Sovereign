@@ -70,6 +70,9 @@ test('an admin can publish and de-publish the org directory listing', async () =
   assert.equal(c.descriptor.orgName, 'Acme Co-op');
   assert.equal(c.descriptor.domain, 'org.example.com');
   assert.equal(verifyInstanceListing(c.descriptor, c.signature), true);
+  const about = await (await fetch(`${inst.url}/.well-known/coactos`)).json() as Record<string, unknown>;
+  assert.deepEqual([about.vtnDid, about.issuerDid, about.domain, about.publicUrl],
+    [c.descriptor.orgDid, c.descriptor.issuerDid, c.descriptor.domain, c.descriptor.publicUrl], 'the server vouches for its own listing');
 
   const del = await fetch(`${inst.url}/api/v1/org/directory-listing`, { method: 'DELETE', headers: { authorization: `Bearer ${token}` } });
   assert.equal(del.status, 200);

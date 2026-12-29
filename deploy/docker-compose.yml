@@ -30,7 +30,7 @@ services:
     environment:
       COACTOS_DOMAIN: ${COACTOS_DOMAIN:?Set COACTOS_DOMAIN in .env}
       COACTOS_PUBLIC_URL: ${COACTOS_PUBLIC_URL:-}
-      # Optional: the public instance directory the org can opt in to (see directory/).
+      # Optional: another public directory an admin can list the organization in, or "off" (see .env.example).
       COACTOS_DIRECTORY_URL: ${COACTOS_DIRECTORY_URL:-}
       COACTOS_CONTROL_URL: ${COACTOS_CONTROL_URL:-}
       COACTOS_CONTROL_TOKEN: ${COACTOS_CONTROL_TOKEN:-}

@@ -17,6 +17,13 @@ test('COACTOS_DOMAIN is required and normalized', () => {
   assert.equal(config.publicUrl, 'https://org.example.com');
 });
 
+test('the public directory is known unless it is turned off or another is named', () => {
+  assert.equal(loadConfig(base).directoryUrl, 'https://directory.coactos.com');
+  assert.equal(loadConfig({ ...base, COACTOS_DIRECTORY_URL: '' }).directoryUrl, 'https://directory.coactos.com');
+  assert.equal(loadConfig({ ...base, COACTOS_DIRECTORY_URL: 'off' }).directoryUrl, undefined);
+  assert.equal(loadConfig({ ...base, COACTOS_DIRECTORY_URL: ' https://other.example/ ' }).directoryUrl, 'https://other.example');
+});
+
 test('standalone by default: no trust hub', () => {
   assert.deepEqual(loadConfig(base).trustHub, { url: undefined, vtn: undefined });
 });

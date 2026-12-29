@@ -379,6 +379,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       configured: Boolean(info),
       orgName: info?.orgName ?? null,
       vtnDid: info?.vtnDid ?? null,
+      // What it signs its directory listing with. Never a reason for this page to fail: the app depends on it.
+      issuerDid: info ? await instanceListing.issuerDid().catch(() => null) : null,
     };
   });
 

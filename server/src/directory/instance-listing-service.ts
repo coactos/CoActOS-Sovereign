@@ -68,6 +68,13 @@ export class InstanceListingService {
     });
   }
 
+  /** The DID that signs this org's listings, so the directory can check a listing against the org's own address. */
+  async issuerDid(): Promise<string | null> {
+    const r = (await this.#db.query('SELECT vtn_identity_uuid FROM app.instance WHERE id = 1')).rows[0] as { vtn_identity_uuid: string | null } | undefined;
+    if (!r?.vtn_identity_uuid) return null;
+    return (await communitySigner(this.#trust.ds, r.vtn_identity_uuid, this.#keySecret)).issuerDid;
+  }
+
   async view(): Promise<InstanceListingView> {
     const r = (await this.#db.query('SELECT directory_listed, directory_listed_at FROM app.instance WHERE id = 1')).rows[0] as
       | { directory_listed: number | boolean; directory_listed_at: Date | string | null } | undefined;

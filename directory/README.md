@@ -24,7 +24,11 @@ cp .env.example .env        # set DIRECTORY_DOMAIN
 docker compose up -d --build
 ```
 
-Point every instance at it: `COACTOS_DIRECTORY_URL=https://<DIRECTORY_DOMAIN>`.
+Servers use `https://directory.coactos.com` unless `COACTOS_DIRECTORY_URL` names another directory (or `off`).
+
+Before it lists an address, the directory asks the server there (`/.well-known/coactos`) whether it is the
+organization in the listing, so that server has to be reachable from the internet over https. After that,
+only the same organization can change or withdraw its listing.
 The directory keeps its data in the `directory-data` volume (SQLite,
 `/data/directory.db`).
 
@@ -37,8 +41,7 @@ The directory keeps its data in the `directory-data` volume (SQLite,
 | `GET` | `/` | Human-readable directory page. |
 | `GET` | `/healthz` | Health + version. |
 
-Instances push to it by setting `COACTOS_DIRECTORY_URL=https://<directory-host>`
-(`server/src/config.ts`). See `deploy/README.md` for running it as a container.
+Instances push to `COACTOS_DIRECTORY_URL` (`server/src/config.ts`). See `deploy/README.md` for running it as a container.
 
 ## Data
 
