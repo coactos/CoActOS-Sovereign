@@ -18,7 +18,8 @@ vta-core/test
 client-core/test
 server/test
 agent-service/test
-server/scripts
+server/scripts/*
+!server/scripts/demo.ts
 deploy
 **/.env
 agent-service/google.json
