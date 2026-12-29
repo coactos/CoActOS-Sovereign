@@ -14,10 +14,15 @@ import {
   verifyInstanceListing,
   type InstanceListingDescriptor,
 } from '@coactos/client-core/instance-listing';
+import { readFileSync } from 'node:fs';
 import type { DirectoryDb } from './db.js';
 import { renderIndex } from './render.js';
 
 const MAX_ORGS = 500;
+
+/** The logo and icons are the landing page's own files, so there is one copy of each. */
+const ASSETS = ['logo.png', 'favicon.png', 'icon.png'] as const;
+const byName = new Intl.Collator('en', { sensitivity: 'base', numeric: true });
 
 interface DirectoryRow {
   org_did: string;
@@ -60,9 +65,10 @@ export function buildApp(db: DirectoryDb, opts: { buildSha?: string | null } = {
   const limit = makeRateLimiter();
   const sha = opts.buildSha ?? process.env.COACTOS_GIT_SHA ?? null;
 
-  const rows = () => db.raw.prepare(
+  const rows = () => (db.raw.prepare(
     `SELECT org_did, issuer_did, org_name, domain, public_url, listed_at, descriptor, signature, signer_key
-       FROM listings ORDER BY listed_at DESC LIMIT ?`).all(MAX_ORGS) as unknown as DirectoryRow[];
+       FROM listings ORDER BY listed_at DESC LIMIT ?`).all(MAX_ORGS) as unknown as DirectoryRow[])
+    .sort((a, b) => byName.compare(a.org_name.trim(), b.org_name.trim()) || byName.compare(a.domain, b.domain));
   const toView = (r: DirectoryRow): DirectoryListingView => ({
     orgDid: r.org_did,
     issuerDid: r.issuer_did,
@@ -117,6 +123,12 @@ export function buildApp(db: DirectoryDb, opts: { buildSha?: string | null } = {
     return { listed: descriptor.listed, orgDid: descriptor.orgDid };
   });
 
+  for (const name of ASSETS) {
+    const data = readFileSync(new URL(`../../landing/${name}`, import.meta.url));
+    app.get(`/${name}`, async (_req, reply) =>
+      reply.type('image/png').header('cache-control', 'public, max-age=86400').send(data));
+  }
+
   app.get('/', async (_req, reply) => {
     reply.type('text/html').header('cache-control', 'public, max-age=60');
     const panels = rows().map(toView).map((v) => ({
@@ -126,8 +138,10 @@ export function buildApp(db: DirectoryDb, opts: { buildSha?: string | null } = {
       description: v.descriptor.description,
       joinButton: v.descriptor.joinButton,
       logoUrl: v.descriptor.logoUrl,
+      // Sent by organizations whose server knows how to; older ones leave it out.
+      memberCount: (v.descriptor as { memberCount?: number }).memberCount,
     }));
-    return renderIndex(panels, VERSION);
+    return renderIndex(panels);
   });
 
   return app;

@@ -97,3 +97,53 @@ test('the HTML index renders a listing panel', async () => {
   await app.close();
   db.close();
 });
+
+async function publish(app: ReturnType<typeof buildApp>, overrides: Partial<InstanceListingDescriptor>) {
+  const issuer = await new DidPeer4Method().create();
+  const desc = makeDescriptor(issuer, { orgDid: `did:peer:4:${overrides.orgName}`, ...overrides });
+  const res = await app.inject({
+    method: 'POST', url: '/api/v1/listings',
+    payload: { descriptor: desc, signature: signInstanceListing(desc, issuer.signingKeyPair.secretKey) },
+  });
+  assert.equal(res.statusCode, 200);
+}
+
+test('organizations are listed by name from A to Z, with members and a join button', async () => {
+  const db = openDb(':memory:');
+  const app = buildApp(db);
+  await publish(app, { orgName: 'Zebra Choir', joinButton: 'join', memberCount: 1 });
+  await publish(app, { orgName: 'apple Growers', memberCount: 1200 });
+  await publish(app, { orgName: 'Élan', joinButton: 'none' });
+  const html = (await app.inject({ method: 'GET', url: '/' })).body;
+  const at = ['apple Growers', 'Élan', 'Zebra Choir'].map((n) => html.indexOf(`>${n}</a>`));
+  assert.ok(at[0] > 0 && at[0] < at[1] && at[1] < at[2], String(at));
+  assert.match(html, />1 member</);
+  assert.match(html, />1,200 members</);
+  assert.equal(html.match(/class="members"/g)?.length, 2, 'no count when the organization sends none');
+  assert.equal(html.match(/class="btn"/g)?.length, 1);
+  assert.match(html, /href="https:\/\/acme\.coactos\.com\/join"/);
+  await app.close();
+  db.close();
+});
+
+test('a listing cannot bring its own markup or script links', async () => {
+  const db = openDb(':memory:');
+  const app = buildApp(db);
+  await publish(app, { orgName: '<b>"Bad"</b>', publicUrl: 'javascript:alert(1)', logoUrl: 'javascript:alert(2)', joinButton: 'join', memberCount: '<i>9</i>' as unknown as number });
+  const html = (await app.inject({ method: 'GET', url: '/' })).body;
+  assert.doesNotMatch(html, /javascript:|<b>|<i>/);
+  await app.close();
+  db.close();
+});
+
+test('the logo and tab icons are served', async () => {
+  const db = openDb(':memory:');
+  const app = buildApp(db);
+  for (const name of ['logo.png', 'favicon.png', 'icon.png']) {
+    const res = await app.inject({ method: 'GET', url: `/${name}` });
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.headers['content-type'], 'image/png');
+  }
+  await app.close();
+  db.close();
+});

@@ -27,6 +27,7 @@ COPY client-core/src ./client-core/src
 COPY directory/package.json ./directory/package.json
 COPY directory/bin ./directory/bin
 COPY directory/src ./directory/src
+COPY landing/logo.png landing/favicon.png landing/icon.png ./landing/
 RUN mkdir -p /data
 EXPOSE 8788
 CMD ["node", "directory/bin/start.mjs"]
