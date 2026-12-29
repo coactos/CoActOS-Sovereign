@@ -25,7 +25,7 @@ export type NotificationKind =
   | 'tension.about_you'
   | 'group.added'
   | 'task.assigned' | 'task.comment'
-  | 'org.applied' | 'org.accepted' | 'org.left' | 'org.admins' | 'org.updated'
+  | 'org.applied' | 'org.accepted' | 'org.left' | 'org.admins' | 'org.updated' | 'org.backup'
   | 'agent.to_sponsor' | 'agent.changed'
   | 'purpose.changed'
   | 'payment.requested' | 'payment.answered' | 'payment.paid' | 'payment.failed' | 'payment.refunded' | 'payment.renewal' | 'payment.settings' | 'payment.link_changed'

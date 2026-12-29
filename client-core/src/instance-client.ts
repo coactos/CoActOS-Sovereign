@@ -1,5 +1,6 @@
 /** Typed HTTP client for one CoActOS instance. Pure fetch; runs on devices and in Node. */
 import type { ServerUpdate } from './server-update.js';
+import type { BackupStatus } from './backups.js';
 import type { MemberRecognition, NewRecognition, RecognitionDesk } from './recognition.js';
 import type { NewReport, ReportOutcome, Safety } from './safety.js';
 import type { AdminChangeView, AdminRule, AdminsView, MembershipLogPage } from './admins.js';
@@ -1594,6 +1595,11 @@ export class InstanceClient {
   /** Whether it updates itself at night, and on whose clock. Since 1.0.16. */
   setNightlyUpdates(token: string, set: { nightly?: boolean; timeZone?: string }) {
     return this.#call<ServerUpdate>('PUT', '/api/v1/org/server-update', { token, body: set });
+  }
+
+  /** Organization admins: when the last backup was, and whether they stopped. 404 on servers from before 1.0.17. */
+  backups(token: string) {
+    return this.#call<BackupStatus>('GET', '/api/v1/org/backups', { token });
   }
 
   /** Organization admins: changes and sign-in attempts, newest first (100 at a time). */

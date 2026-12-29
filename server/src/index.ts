@@ -93,6 +93,7 @@ async function main(command: string): Promise<void> {
     push: config.pushUrl ? new PushServiceSender(config.pushUrl) : undefined,
     agentsToken: config.agentsToken,
     control: controlCfg,
+    dataDir: config.dataDir,
     onClaimed: async (info) => {
       await pushClaimed(controlCfg, info.domain, info.vtnDid);
       try { await pushUsage(controlCfg, config.domain, await computeUsageDigest(db)); } catch { /* best effort */ }
@@ -134,6 +135,8 @@ async function main(command: string): Promise<void> {
 
   await app.listen({ host: config.host, port: config.port });
   void (app as unknown as { announceUpdate(): Promise<void> }).announceUpdate();
+  const { checkBackups } = app as unknown as { checkBackups(): Promise<void> };
+  setInterval(() => void checkBackups(), 3_600_000).unref();
 }
 
 main(process.argv[2] ?? 'start').catch((err) => {

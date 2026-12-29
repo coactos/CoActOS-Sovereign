@@ -27,5 +27,6 @@ export * from './profiles.js';
 export * from './payments.js';
 export * from './push-service.js';
 export * from './server-update.js';
+export * from './backups.js';
 export * from './safety.js';
 export * from './recognition.js';

@@ -5,7 +5,8 @@
 #   ./offsite-restore.sh <project> <backup> --check   fetch it, decrypt it and look whether it is whole; changes nothing
 #   ./offsite-restore.sh <project> <backup>           put it in place of what the instance has now (asks first)
 #
-# <backup> may be "latest". AGE_IDENTITY is the file with the private key (default ~/coactos-backup-key.txt).
+# <backup> may be "latest", or a file you fetched yourself: ./20260101T031500Z.tar.gz.age
+# AGE_IDENTITY is the file with the private key (default ~/coactos-backup-key.txt).
 set -eu
 cd "$(dirname "$0")"
 OFFSITE_CONF="${OFFSITE_CONF:-$HOME/.config/coactos/offsite.env}"
@@ -14,10 +15,10 @@ OFFSITE_CONF="${OFFSITE_CONF:-$HOME/.config/coactos/offsite.env}"
 . ./offsite-tools.sh
 make_tools
 project="${1:?Say which instance: ./offsite-restore.sh <project>}"
-from="coactos:${OFFSITE_BUCKET:?}/$project"
+from="${OFFSITE_TO:?}/$project"
 stamp="${2:-}"
-[ -n "$stamp" ] || { rclone lsf --files-only "$from/" </dev/null | sed 's/\.tar\.gz\.age$//' | sort; exit 0; }
-[ "$stamp" != latest ] || stamp="$(rclone lsf --files-only "$from/" </dev/null | sed -n 's/\.tar\.gz\.age$//p' | sort | tail -n 1)"
+[ -n "$stamp" ] || { files "$from" | sed -n 's/\.tar\.gz\.age$//p' | sort; exit 0; }
+[ "$stamp" != latest ] || stamp="$(files "$from" | sed -n 's/\.tar\.gz\.age$//p' | sort | tail -n 1)"
 [ -n "$stamp" ] || { echo "There are no backups of $project." >&2; exit 1; }
 AGE_IDENTITY="${AGE_IDENTITY:-$HOME/coactos-backup-key.txt}"
 [ -f "$AGE_IDENTITY" ] || { echo "The private key is needed: put it in $AGE_IDENTITY, or name its file in AGE_IDENTITY." >&2; exit 1; }
@@ -25,7 +26,7 @@ AGE_IDENTITY="${AGE_IDENTITY:-$HOME/coactos-backup-key.txt}"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT INT TERM
 umask 077
-get "$from/$stamp.tar.gz.age" "$work/sealed"
+if [ -f "$stamp" ]; then cp "$stamp" "$work/sealed"; stamp="$(basename "$stamp" .tar.gz.age)"; else get "$from/$stamp.tar.gz.age" "$work/sealed"; fi
 unseal "$AGE_IDENTITY" "$work/sealed" "$work/plain.tar.gz"
 mkdir "$work/plain"
 tar -xzf "$work/plain.tar.gz" -C "$work/plain"

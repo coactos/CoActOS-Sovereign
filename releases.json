@@ -1,5 +1,14 @@
 [
   {
+    "version": "1.0.17",
+    "date": "2026-12-29",
+    "security": false,
+    "notes": [
+      "Admins see when the last good backup was, under Organization info, and get a notice when there has been none for two days.",
+      "Whoever runs their own server can choose where its backups go: Cloudflare, Amazon, Google, Backblaze and similar storage, Google Drive, OneDrive, Dropbox, or a disk of their own. There is a guide for it."
+    ]
+  },
+  {
     "version": "1.0.16",
     "date": "2026-12-28",
     "security": false,

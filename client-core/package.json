@@ -27,6 +27,7 @@
     "./profiles": "./src/profiles.ts",
     "./payments": "./src/payments.ts",
     "./server-update": "./src/server-update.ts",
+    "./backups": "./src/backups.ts",
     "./safety": "./src/safety.ts",
     "./recognition": "./src/recognition.ts"
   },

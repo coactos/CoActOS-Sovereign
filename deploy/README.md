@@ -73,9 +73,7 @@ It writes `app.sqlite`, `trust.db` (both consistent snapshots taken with
 SQLite's `VACUUM INTO` while the server runs), `secrets.tar` and checksums,
 readable only by you. **The backup
 contains the secrets**: whoever holds it can act as the organization. Encrypt
-it and keep it off the server, for example
-`tar c backups/<stamp> | age -r <recipient> > coactos-<stamp>.tar.age`.
-Run it daily from cron, for example `0 3 * * * cd /opt/coactos/deploy && ./backup.sh`.
+it and keep it off the server. The next part does that by itself, every night.
 
 Restore onto a fresh or broken instance (it checks the checksums and asks
 before overwriting anything):
@@ -86,20 +84,19 @@ before overwriting anything):
 
 ### Offsite (encrypted) backups
 
-Every night, each instance on this computer is backed up, encrypted with `age`, and sent to a private
-**Cloudflare R2** bucket. The key that opens the backups is not kept on this computer: Cloudflare, or whoever
-gets into this computer, can't read them.
+Every night, each instance on this computer is backed up, encrypted with `age`, and sent somewhere else: Cloudflare
+R2, Amazon S3, Google Cloud Storage, Backblaze B2, anything else that works like S3, Google Drive, OneDrive, Dropbox,
+or a folder such as an external disk. The key that opens the backups is not kept on this computer, so whoever stores
+them, or gets into this computer, can't read them. Admins see the last one in the app, and are warned when they stop.
 
-Make the bucket and an API token ("Object Read & Write", for that bucket only) on the R2 page of the
-Cloudflare dashboard. Then run this once. It asks for the rest, makes the first backup, reads it back, and
-runs every night from then on (systemd on Linux, launchd on a Mac):
+**[BACKUPS.md](BACKUPS.md) is the guide**: how to choose a place, what each needs, and how to get a backup back.
 
 ```bash
 ./offsite-setup.sh
 ```
 
-It encrypts with `age` and sends with `rclone`. On Debian and Ubuntu it installs them; on a Mac, or where they
-can't be installed, it runs them in a small Docker image instead, so an older computer will do too.
+It asks for everything, makes the first backup, and runs every night from then on (systemd on Linux, launchd on a
+Mac). It uses `age` and `rclone` where they are installed, and a small Docker image where they are not.
 
 ```bash
 ./offsite-backup.sh                                # all of them now

@@ -21,6 +21,7 @@ import { profile } from '../profile';
 import { inDeviceShell } from '../device-bridge';
 import { browserClient, IS_WEB, orgParam, WEB_INSTANCE } from '../session';
 import { currentOrg } from '../shell-client';
+import { BackupNotice } from '../backup-notice';
 import { VersionNotice } from '../version-notice';
 
 export default function Lobby() {
@@ -380,6 +381,7 @@ export default function Lobby() {
       <ErrorText error={error} />
       {message ? <Body>{message}</Body> : null}
       {place.kind === 'org' ? <VersionNotice org={place.org.url} name={place.org.orgName} admin={activeMeta?.me.isOrgAdmin ?? false} /> : null}
+      {place.kind === 'org' ? <BackupNotice org={place.org.url} name={place.org.orgName} admin={activeMeta?.me.isOrgAdmin ?? false} /> : null}
 
       <Button label="New Space" icon={<PlusIcon color={t.onAccent} size={18} />}
         onPress={() => { setFound((f) => !f); setError(null); }} disabled={orgs.length === 0} />

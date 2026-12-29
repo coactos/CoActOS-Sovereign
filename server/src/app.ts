@@ -70,6 +70,7 @@ import { HATEFUL, isHateful } from '@coactos/client-core/safety';
 import { RecognitionService } from './recognition/recognition-service.js';
 import { SafetyService } from './safety/safety-service.js';
 import { ServerUpdateService } from './control/server-update.js';
+import { BackupStatusService } from './control/backups.js';
 import { answerMcp, mcpError } from './agents/mcp.js';
 import { OLDEST_APP, VERSION } from '@coactos/client-core/version';
 
@@ -108,6 +109,8 @@ export interface AppDeps {
   agentsToken?: string;
   /** The host of this server, through which its admins update it. */
   control?: ControlPlaneConfig;
+  /** Where the backups made next to this server leave word (COACTOS_DATA_DIR). */
+  dataDir?: string;
   /** Called when the founding admin claims the instance (push to the control plane). */
   onClaimed?: (info: { domain: string; vtnDid: string }) => void | Promise<void>;
   /** Tells phones whose app is closed that there is something new. Absent = they are not told. */
@@ -947,6 +950,11 @@ document.addEventListener('click', function (e) {
     return set;
   });
   app.decorate('announceUpdate', () => serverUpdate.announce(deps.db, notifications));
+
+  const backups = new BackupStatusService(deps.dataDir, Boolean(deps.control?.url && deps.control.token));
+  backups.status(); // from now on it would hear of one
+  app.get(`${API}/org/backups`, auth, async (req) => backups.view(req.member!));
+  app.decorate('checkBackups', (now?: number) => backups.check(deps.db, notifications, now));
 
   app.get<{ Querystring: { before?: string; did?: string; failures?: string } }>(`${API}/audit`, auth, async (req) =>
     audit.list(req.member!, { before: req.query.before, did: req.query.did, failures: req.query.failures === '1' }));

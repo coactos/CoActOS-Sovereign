@@ -44,7 +44,7 @@ The instance image is not published to a registry yet, so the server builds it
 from the repository:
 
 ```bash
-git clone https://github.com/ebjune/CoActOS-Sovereign.git
+git clone https://github.com/coactos/CoActOS-Sovereign.git
 cd CoActOS-Sovereign/deploy
 ```
 
@@ -176,12 +176,24 @@ Open `https://coactos.example.com/` → it shows a sign-in QR → scan it with
 the same phone app and approve the browser. The web session and the phone app
 now act as the same VTA.
 
+## 8. Set up backups
+
+Do this before people start to use it. If this computer breaks without a backup, everything is gone, the
+organization's identity included.
+
+```bash
+./offsite-setup.sh
+```
+
+It asks where the backups should go: storage you rent, a drive you have already (Google Drive, OneDrive, Dropbox), or
+a disk of your own. **[BACKUPS.md](BACKUPS.md)** helps you choose and says what each place needs. Save the private key
+it makes in your password manager: without it nobody can open the backups.
+
 ## Operating the instance
 
-- **Back up** while it runs: `./backup.sh` → `./backups/<UTC timestamp>/`.
-  Schedule it (for example `0 3 * * * cd /opt/coactos/deploy && ./backup.sh`),
-  keep it encrypted and off the server. The backup contains the organization's
-  secrets.
+- **Backups** run every night after step 8. Admins see the last one in the app.
+  `./backup.sh` makes a copy on this computer right now, in `./backups/<UTC timestamp>/`.
+  That copy is not encrypted and contains the organization's secrets.
 - **Restore:** `./restore.sh ./backups/<stamp>`.
 - **Upgrade:** `./backup.sh && docker compose pull && docker compose up -d`.
 
