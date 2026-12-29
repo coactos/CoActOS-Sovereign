@@ -24,6 +24,8 @@ export interface InstanceListingDescriptor {
   description?: string;
   joinButton?: 'none' | 'join' | 'apply';
   logoUrl?: string;
+  /** How many people are members. Absent when the organization doesn't show it. */
+  memberCount?: number;
 }
 
 /** The bytes the signature covers: the descriptor, serialized as-is. */
