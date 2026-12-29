@@ -27,6 +27,7 @@ COPY client-core/src ./client-core/src
 COPY directory/package.json ./directory/package.json
 COPY directory/bin ./directory/bin
 COPY directory/src ./directory/src
+COPY server/src/directory/landscape.ts ./server/src/directory/landscape.ts
 COPY landing/logo.png landing/favicon.png landing/icon.png ./landing/
 RUN mkdir -p /data
 EXPOSE 8788

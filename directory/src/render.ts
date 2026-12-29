@@ -18,11 +18,6 @@ function webUrl(s: unknown): string | null {
   }
 }
 
-function initials(name: string): string {
-  const words = name.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
-  return words.slice(0, 2).map((w) => [...w][0].toUpperCase()).join('') || '?';
-}
-
 export interface DirectoryPanel {
   orgName: string;
   domain: string;
@@ -37,11 +32,10 @@ export interface DirectoryPanel {
 function renderPanel(o: DirectoryPanel): string {
   const url = webUrl(o.publicUrl);
   const logo = webUrl(o.logoUrl);
-  const short = esc(initials(o.orgName));
-  // A picture that doesn't load gives way to the initials.
+  // The same picture the organization's own page shows: its logo, or the landscape until it adds one.
   const picture = logo
-    ? `<div class="pic"><img src="${esc(logo)}" alt="" width="96" height="96" loading="lazy" referrerpolicy="no-referrer" data-i="${short}" onerror="this.parentNode.classList.add('letters');this.parentNode.textContent=this.dataset.i"></div>`
-    : `<div class="pic letters" aria-hidden="true">${short}</div>`;
+    ? `<img class="pic" src="${esc(logo)}" alt="" width="96" height="96" loading="lazy" referrerpolicy="no-referrer" onerror="this.onerror=null;this.classList.add('scene');this.src='/placeholder.svg'">`
+    : '<img class="pic scene" src="/placeholder.svg" alt="" width="96" height="96">';
   const name = url ? `<a href="${esc(url)}">${esc(o.orgName)}</a>` : esc(o.orgName);
   const n = o.memberCount;
   const members = typeof n === 'number' && Number.isSafeInteger(n) && n >= 0
@@ -71,9 +65,8 @@ h1{font-size:clamp(1.9rem,5vw,2.6rem);letter-spacing:-.02em}
 main{flex:1;padding:32px 20px 56px}
 ul{list-style:none;margin:0;padding:0;display:grid;gap:16px}
 .org{display:flex;align-items:center;gap:22px;background:#fff;border:1px solid var(--line);border-radius:22px;padding:20px 24px}
-.pic{flex:none;width:96px;height:96px;border-radius:18px;overflow:hidden;background:#fff}
-.pic img{display:block;width:100%;height:100%;object-fit:contain}
-.letters{display:grid;place-items:center;background:#eeecfa;color:var(--deep);font:700 2rem/1 ui-rounded,"SF Pro Rounded",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.pic{display:block;flex:none;width:96px;height:96px;border-radius:18px;object-fit:contain;background:#fff}
+.scene{object-fit:cover}
 .text{flex:1}
 h2{font-size:1.35rem}
 h2 a{color:var(--deep);text-decoration:none}
@@ -90,7 +83,6 @@ footer{border-top:1px solid var(--line);background:#fff;padding:24px 20px;font-s
   main{padding-top:20px}
   .org{flex-wrap:wrap;align-items:flex-start;gap:16px;padding:18px}
   .pic{width:68px;height:68px;border-radius:14px}
-  .letters{font-size:1.5rem}
   .text{flex:1 1 calc(100% - 84px)}
   .btn{width:100%}
 }`;

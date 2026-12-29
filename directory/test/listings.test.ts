@@ -121,6 +121,7 @@ test('organizations are listed by name from A to Z, with members and a join butt
   assert.match(html, />1,200 members</);
   assert.equal(html.match(/class="members"/g)?.length, 2, 'no count when the organization sends none');
   assert.equal(html.match(/class="btn"/g)?.length, 1);
+  assert.equal(html.match(/src="\/placeholder\.svg"/g)?.length, 3, 'the landscape stands in for a missing picture');
   assert.match(html, /href="https:\/\/acme\.coactos\.com\/join"/);
   await app.close();
   db.close();
@@ -144,6 +145,9 @@ test('the logo and tab icons are served', async () => {
     assert.equal(res.statusCode, 200);
     assert.equal(res.headers['content-type'], 'image/png');
   }
+  const scene = await app.inject({ method: 'GET', url: '/placeholder.svg' });
+  assert.match(String(scene.headers['content-type']), /^image\/svg\+xml/);
+  assert.match(scene.body, /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg"/);
   await app.close();
   db.close();
 });

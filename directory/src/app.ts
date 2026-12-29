@@ -17,6 +17,7 @@ import {
 import { readFileSync } from 'node:fs';
 import type { DirectoryDb } from './db.js';
 import { renderIndex } from './render.js';
+import { LANDSCAPE } from '../../server/src/directory/landscape.js';
 
 const MAX_ORGS = 500;
 
@@ -128,6 +129,11 @@ export function buildApp(db: DirectoryDb, opts: { buildSha?: string | null } = {
     app.get(`/${name}`, async (_req, reply) =>
       reply.type('image/png').header('cache-control', 'public, max-age=86400').send(data));
   }
+
+  // The picture organizations have on their own page until they add one.
+  const placeholder = LANDSCAPE.replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600" ');
+  app.get('/placeholder.svg', async (_req, reply) =>
+    reply.type('image/svg+xml').header('cache-control', 'public, max-age=86400').send(placeholder));
 
   app.get('/', async (_req, reply) => {
     reply.type('text/html').header('cache-control', 'public, max-age=60');
