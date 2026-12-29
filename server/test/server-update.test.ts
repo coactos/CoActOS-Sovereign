@@ -5,7 +5,6 @@ import { deviceWithVta } from '../scripts/device-sim.ts';
 import { startInstance, type RunningInstance } from './helpers.ts';
 import { InstanceClient } from '@coactos/client-core';
 import { buildApp as buildControl } from '../../control/src/app.ts';
-import { VERSION } from '@coactos/client-core/version';
 import { openDb } from '../../control/src/db.ts';
 
 const db = openDb(':memory:');
@@ -60,6 +59,7 @@ test('only an admin sees and starts an update, and the log says who and which', 
 });
 
 test('an admin turns nightly updates off, and finds a quiet notice after one that happened', async () => {
+  const VERSION = (await api.info()).version!; // the server's own: the app may be another one (scripts/mixed-versions.mjs)
   const update = async (over: Partial<Record<'state' | 'step', string>> & { to: string; from: string }) => {
     db.raw.prepare("UPDATE updates SET automatic = 1, state = ?, step = ?, from_version = ?, to_version = ?, started_at = unixepoch()").run(over.state ?? 'running', over.step ?? 'start', over.from, over.to);
     await (inst.app as unknown as { announceUpdate(): Promise<void> }).announceUpdate();
