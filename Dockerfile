@@ -55,6 +55,8 @@ COPY server/package.json ./server/package.json
 COPY server/bin ./server/bin
 COPY server/src ./server/src
 COPY server/migrations ./server/migrations
+# The made-up members of a demo organization (see the top of the file).
+COPY server/scripts/demo.ts ./server/scripts/demo.ts
 COPY --from=web /app/mobile/dist ./web
 
 # Volume mount points owned by the unprivileged runtime user (named volumes
