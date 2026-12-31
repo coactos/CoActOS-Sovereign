@@ -17,7 +17,8 @@
 //      Sources build phase) — what dragging it into Xcode would write.
 //
 //   4. lets AppDelegate hand the phone's push token to the notifications plugin,
-//   5. adds the privacy file Apple asks for (patches/ios-privacy/PrivacyInfo.xcprivacy) to the app.
+//   5. adds the privacy file Apple asks for (patches/ios-privacy/PrivacyInfo.xcprivacy) to the app,
+//   6. makes the app open coactos:// links (Info.plist).
 //
 // Idempotent: run it after `cap add ios`, and `npm run ios:sync` runs it after every
 // `cap sync ios`.
@@ -134,6 +135,28 @@ if (!delegate.includes('capacitorDidRegisterForRemoteNotifications')) {
 }
 `;
   writeFileSync(delegatePath, delegate);
+}
+
+// 6. Info.plist: the app opens coactos:// links, such as the button on an organization's public page.
+const plistPath = join(appDir, 'Info.plist');
+let plist = readFileSync(plistPath, 'utf8');
+if (!plist.includes('<string>coactos</string>')) {
+  if (plist.includes('CFBundleURLTypes')) throw new Error('patch-ios-scanner: Info.plist opens other links already; add coactos to them.');
+  const end = plist.lastIndexOf('</dict>');
+  if (end < 0) throw new Error('patch-ios-scanner: Info.plist has no place for the links the app opens.');
+  plist = `${plist.slice(0, end)}\t<key>CFBundleURLTypes</key>
+\t<array>
+\t\t<dict>
+\t\t\t<key>CFBundleURLName</key>
+\t\t\t<string>org.coactos.sovereign</string>
+\t\t\t<key>CFBundleURLSchemes</key>
+\t\t\t<array>
+\t\t\t\t<string>coactos</string>
+\t\t\t</array>
+\t\t</dict>
+\t</array>
+${plist.slice(end)}`;
+  writeFileSync(plistPath, plist);
 }
 
 console.log('[patch-ios-scanner] QrScanPlugin and BackupExclusions installed into ios/App/App/.');

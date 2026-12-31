@@ -23,7 +23,7 @@ function inCopy(files: Record<string, string>, script: string): (f: string) => s
 }
 
 test('Android: no key in a cloud backup; a transfer straight to a new phone keeps them', () => {
-  const read = inCopy({ 'android/app/src/main/AndroidManifest.xml': '<manifest><application android:allowBackup="true"></application></manifest>' }, 'patch-android-backup.mjs');
+  const read = inCopy({ 'android/app/src/main/AndroidManifest.xml': '<manifest><application android:allowBackup="true">\n        <activity>\n        </activity>\n    </application></manifest>' }, 'patch-android-backup.mjs');
   const excluded = (xml: string) => [...xml.matchAll(/<exclude domain="(\w+)" path="([^"]+)" \/>/g)].map((m) => `${m[1]}:${m[2]}`);
   const old = read('android/app/src/main/res/xml/backup_rules.xml');
   const now = read('android/app/src/main/res/xml/data_extraction_rules.xml');
@@ -36,6 +36,8 @@ test('Android: no key in a cloud backup; a transfer straight to a new phone keep
   assert.match(manifest, /dataExtractionRules="@xml\/data_extraction_rules"/);
   assert.match(manifest, /fullBackupContent="@xml\/backup_rules"/);
   assert.equal(manifest.split('default_notification_icon').length, 2);
+  assert.equal(manifest.split('<data android:scheme="coactos" />').length, 2, 'the button on an organization’s page opens the app');
+  assert.ok(manifest.indexOf('android:scheme') < manifest.indexOf('</activity>'));
 });
 
 test('iPhone: the same files are marked, also in a project patched before', () => {
@@ -51,7 +53,7 @@ test('iPhone: the same files are marked, also in a project patched before', () =
   const fresh = 'window?.rootViewController = CAPBridgeViewController()\n';
   const before = 'window?.rootViewController = BridgeViewController()\nclass BridgeViewController: CAPBridgeViewController {\n    override func capacitorDidLoad() {\n        bridge?.registerPluginInstance(QrScanPlugin())\n    }\n}\n';
   for (const scene of [fresh, before]) {
-    const read = inCopy({ 'ios/App/App/SceneDelegate.swift': scene, 'ios/App/App/AppDelegate.swift': 'class AppDelegate {\n}\n', 'ios/App/App.xcodeproj/project.pbxproj': pbx }, 'patch-ios-scanner.mjs');
+    const read = inCopy({ 'ios/App/App/SceneDelegate.swift': scene, 'ios/App/App/AppDelegate.swift': 'class AppDelegate {\n}\n', 'ios/App/App/Info.plist': '<plist version="1.0">\n<dict>\n\t<key>A</key>\n\t<dict>\n\t</dict>\n</dict>\n</plist>\n', 'ios/App/App.xcodeproj/project.pbxproj': pbx }, 'patch-ios-scanner.mjs');
     assert.equal(read('ios/App/App/SceneDelegate.swift').split('BackupExclusions.start()').length, 2);
     assert.equal(read('ios/App/App/AppDelegate.swift').split('.capacitorDidRegisterForRemoteNotifications').length, 2, 'the push token reaches the app');
     const swift = read('ios/App/App/BackupExclusions.swift');
@@ -59,6 +61,8 @@ test('iPhone: the same files are marked, also in a project patched before', () =
     assert.match(swift, /library: \[String\] = \["WebKit\/", "SplashBoard\/"\]/);
     assert.equal(read('ios/App/App.xcodeproj/project.pbxproj').split('BackupExclusions.swift in Sources').length, 3);
     assert.equal(read('ios/App/App.xcodeproj/project.pbxproj').split('PrivacyInfo.xcprivacy in Resources').length, 3, 'Apple refuses the app without its privacy file');
+    assert.match(read('ios/App/App/Info.plist'), /<\/dict>\n\t<key>CFBundleURLTypes<\/key>[^]*<string>coactos<\/string>[^]*<\/array>\n<\/dict>\n<\/plist>\n$/);
+    assert.equal(read('ios/App/App/Info.plist').split('<string>coactos</string>').length, 2);
     assert.match(read('ios/App/App/PrivacyInfo.xcprivacy'), /NSPrivacyAccessedAPICategoryFileTimestamp/);
   }
 });

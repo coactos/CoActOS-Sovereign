@@ -14,6 +14,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { buildCoactosLink, parseCoactosLink, type CoactosLink } from '@coactos/client-core';
 import { getDevice } from '../device';
 import { orgParam } from '../session';
+import { linkUsed } from '../open-link';
 import { QrScanner } from '../qr-scanner';
 import { Body, Button, Card, ErrorText, Field, Screen } from '../ui';
 
@@ -90,6 +91,7 @@ export default function Add() {
         // Remember this organization now: once an admin approves the application and
         // this device signs in again, it shows up here as a member (not just a stranger).
         await d.instances.save({ url: applied.instance, orgName: applied.orgName, role: 'member' });
+        linkUsed(buildCoactosLink(link));
         setPreview(null);
         setRaw('');
         setDone('Your application to join was sent. The organization’s admins will review it and may ask to meet before they decide.');
@@ -108,6 +110,7 @@ export default function Add() {
           }
         }
         await d.instances.save({ url: joined.instance, orgName: joined.orgName, role: joined.role });
+        linkUsed(buildCoactosLink(link));
         router.replace(`/org/${orgParam(joined.instance)}`);
       }
     } catch (e) {

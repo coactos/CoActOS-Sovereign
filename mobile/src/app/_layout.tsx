@@ -11,6 +11,7 @@ import { TermsGate } from '../terms-gate';
 import { runProbe } from '../probe';
 import { onPushActionPerformed, pushDestination } from '../push';
 import { knownOrgs } from '../session';
+import { onLinkOpened } from '../open-link';
 
 /** A notification that was tapped, until the identity is unlocked and its page can open. */
 let tapped: Record<string, unknown> | null = null;
@@ -23,6 +24,17 @@ function openTapped() {
 }
 onPushActionPerformed((data) => { tapped = data; openTapped(); });
 appLock.subscribe(openTapped);
+
+/** A link that was opened from outside, until the identity is unlocked and its page can open. */
+let link: string | null = null;
+function openLink() {
+  if (!link || !appLock.isUnlocked()) return;
+  const page = link;
+  link = null;
+  setTimeout(() => router.push(page as never), 400);
+}
+onLinkOpened((page) => { link = page; openLink(); });
+appLock.subscribe(openLink);
 
 // Test hook: run the device probe at launch (results go to the Metro log).
 if (process.env.EXPO_PUBLIC_AUTORUN_PROBE === '1') void runProbe();

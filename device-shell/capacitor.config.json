@@ -3,6 +3,9 @@
   "appName": "CoActOS",
   "webDir": "www",
   "plugins": {
+    "App": {
+      "disableBackButtonHandler": true
+    },
     "Nodejs": {
       "nodeDir": "nodejs",
       "startMode": "auto"

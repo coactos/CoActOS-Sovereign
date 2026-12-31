@@ -54,5 +54,18 @@ if (!manifest.includes('android:dataExtractionRules=')) {
 if (!manifest.includes('default_notification_icon')) {
   manifest = manifest.replace('</application>', '    <meta-data android:name="com.google.firebase.messaging.default_notification_icon" android:resource="@drawable/ic_stat_news" />\n    </application>');
 }
+// The app opens coactos:// links, such as the button on an organization's public page.
+if (!manifest.includes('android:scheme="coactos"')) {
+  const end = manifest.indexOf('</activity>');
+  if (end < 0) throw new Error('patch-android-backup: AndroidManifest.xml has no activity to open coactos:// links.');
+  const at = manifest.lastIndexOf('\n', end) + 1;
+  manifest = `${manifest.slice(0, at)}            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="coactos" />
+            </intent-filter>
+${manifest.slice(at)}`;
+}
 writeFileSync(manifestPath, manifest);
 console.log('[patch-android-backup] Android Auto Backup rules applied.');
