@@ -6,7 +6,7 @@
  * Keep this in sync with the root `package.json` `version` field; the
  * `check:version` script (scripts/check-version.mjs) fails if they drift.
  */
-export const VERSION = '1.0.19';
+export const VERSION = '1.0.20';
 
 /**
  * Apps and servers are updated at different times, so each works with older ones back to these.
@@ -15,6 +15,9 @@ export const VERSION = '1.0.19';
  */
 export const OLDEST_APP = '1.0.9';
 export const OLDEST_SERVER = '1.0.9';
+
+/** The last release that changed the app. Nobody is told about a newer app for a release that only changed the server. */
+export const NEWEST_APP = '1.0.20';
 
 /** Below 0 when `a` is older than `b`. Anything that is not a version counts as the oldest. */
 export function compareVersions(a: string, b: string): number {
@@ -26,10 +29,11 @@ export function compareVersions(a: string, b: string): number {
 export type Standing = 'same' | 'app-older' | 'app-too-old' | 'server-older' | 'server-too-old';
 
 /** How this app and an organization's server stand to each other. */
-export function standing(server: { version?: string; oldestApp?: string }, app = VERSION, oldestServer = OLDEST_SERVER): Standing {
+export function standing(server: { version?: string; oldestApp?: string; newestApp?: string }, app = VERSION, oldestServer = OLDEST_SERVER): Standing {
   if (server.oldestApp && compareVersions(app, server.oldestApp) < 0) return 'app-too-old';
   if (!server.version) return 'same';
   if (compareVersions(server.version, oldestServer) < 0) return 'server-too-old';
   const d = compareVersions(app, server.version);
-  return d < 0 ? 'app-older' : d > 0 ? 'server-older' : 'same';
+  if (d < 0) return compareVersions(app, server.newestApp ?? server.version) < 0 ? 'app-older' : 'same';
+  return d > 0 ? 'server-older' : 'same';
 }

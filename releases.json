@@ -1,5 +1,14 @@
 [
   {
+    "version": "1.0.20",
+    "date": "2026-12-30",
+    "security": false,
+    "notes": [
+      "The app only says that a newer app is available when there is one. Before, it also said so after an update of the server alone.",
+      "Whoever runs a sample organization can become one of its admins, and so read reports and list it in the public directory."
+    ]
+  },
+  {
     "version": "1.0.19",
     "date": "2026-12-29",
     "security": false,

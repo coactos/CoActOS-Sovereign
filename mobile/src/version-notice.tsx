@@ -8,7 +8,7 @@ import { Actions, Body, Button, Card, CardTitle } from './ui';
 const asked = new Map<string, Promise<InstanceInfo>>();
 
 /** What an organization's server says about itself, asked once per launch. A browser gets its app from the server, so they always match. */
-export function useStanding(org: string | null): { standing: Standing; server: string | undefined } {
+export function useStanding(org: string | null): { standing: Standing; server: string | undefined; newestApp?: string } {
   const [info, setInfo] = useState<{ org: string; info: InstanceInfo } | null>(null);
   const round = useRound();
   useEffect(() => {
@@ -23,7 +23,7 @@ export function useStanding(org: string | null): { standing: Standing; server: s
     p.then((i) => { if (here) setInfo({ org, info: i }); }).catch(() => { /* the page itself says it can't be reached */ });
     return () => { here = false; };
   }, [org, round]);
-  return info?.org === org ? { standing: standing(info.info), server: info.info.version } : { standing: 'same', server: undefined };
+  return info?.org === org ? { standing: standing(info.info), server: info.info.version, newestApp: info.info.newestApp } : { standing: 'same', server: undefined };
 }
 
 /** What a host offers is asked again after this long. */
@@ -73,11 +73,11 @@ export function useServerUpdate(org: string | null, admin: boolean): ServerUpdat
 const KEY = (org: string) => `coactos-shell:update-seen:${org}`;
 
 export function VersionNotice({ org, name, admin }: { org: string; name: string; admin: boolean }) {
-  const { standing: s, server } = useStanding(org);
+  const { standing: s, server, newestApp = server } = useStanding(org);
   const router = useRouter();
   const update = useServerUpdate(org, admin);
   const offered = s !== 'app-too-old' && update?.newest ? update : null;
-  const pair = offered ? `offer ${offered.newest}` : `${VERSION} ${server}`;
+  const pair = offered ? `offer ${offered.newest}` : `${VERSION} ${s === 'app-older' ? newestApp : server}`;
   const [closed, setClosed] = useState<string | null>(null);
   if (offered) {
     if (!offered.security && s !== 'server-too-old' && (closed === pair || localStorage.getItem(KEY(org)) === pair)) return null;
@@ -96,7 +96,7 @@ export function VersionNotice({ org, name, admin }: { org: string; name: string;
   const must = s === 'app-too-old' || s === 'server-too-old';
   if (!must && (closed === pair || localStorage.getItem(KEY(org)) === pair)) return null;
   const [title, body] = {
-    'app-older': ['A newer CoActOS app is available', `You have ${VERSION}, and ${name} is on ${server}. Everything you use now keeps working.`],
+    'app-older': ['A newer CoActOS app is available', `You have ${VERSION}, and ${newestApp} is out. Everything you use now keeps working.`],
     'app-too-old': ['Update the CoActOS app', `${name} needs a newer app than ${VERSION}. Your identity and everything on this phone stay as they are.`],
     'server-older': [`${name}’s server can be updated`, `It runs ${server}, and version ${VERSION} is out. Everything keeps working, and newer features stay hidden until then.`],
     'server-too-old': [`${name}’s server needs an update`, admin ? `It runs ${server}, which is too old for this app. Some things won’t work until it is updated.` : `It runs ${server}, which is too old for this app. Ask an admin of ${name} to update it. Some things won’t work until then.`],

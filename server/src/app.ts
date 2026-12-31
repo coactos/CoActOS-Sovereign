@@ -72,7 +72,7 @@ import { SafetyService } from './safety/safety-service.js';
 import { ServerUpdateService } from './control/server-update.js';
 import { BackupStatusService } from './control/backups.js';
 import { answerMcp, mcpError } from './agents/mcp.js';
-import { OLDEST_APP, VERSION } from '@coactos/client-core/version';
+import { NEWEST_APP, OLDEST_APP, VERSION } from '@coactos/client-core/version';
 
 declare module 'fastify' {
   interface FastifyRequest {
@@ -373,6 +373,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       apiVersion: API_VERSION,
       version: VERSION,
       oldestApp: OLDEST_APP,
+      newestApp: NEWEST_APP,
       gitSha: BUILD_SHA,
       domain: deps.domain,
       publicUrl: deps.publicUrl,

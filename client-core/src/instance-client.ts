@@ -59,6 +59,8 @@ export interface InstanceInfo {
   version?: string;
   /** The oldest app it works with. Absent on servers from before 1.0.11. */
   oldestApp?: string;
+  /** The last release that changed the app. Absent on servers from before 1.0.20. */
+  newestApp?: string;
   /** Git commit the image was built from, when known. */
   gitSha?: string | null;
 }
