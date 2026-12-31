@@ -167,14 +167,29 @@ export async function proveRestoreWords(input: { mnemonic: string; domain: strin
 
 export interface Restored { did: string; name: string; madeAt: number | null; orgs: SavedOrg[] }
 
+/**
+ * On a new phone, or on one where the phone's own backup put data back that is still locked: that
+ * data is moved aside once the person's own file has opened, and put back if the restore fails.
+ */
 export async function restoreFromBackup(deps: RestoreDeps, input: { file: Uint8Array; mnemonic: string; passphrase: string }): Promise<Restored> {
-  await requireNewPhone(deps);
+  const locked = await (await deps.layer()).needsWords();
+  if (!locked) await requireNewPhone(deps);
   checkBackupFile(input.file);
   const seed = await seedFromMnemonic(input.mnemonic);
   const p = readPayload(await openBackup(seed, input.file));
   requireSeedControls(seed, p.did, readLog(p.log));
+  if (!input.passphrase) throw new Error('Choose a passphrase for this phone.');
 
-  return restore(deps, p.name, input.passphrase, seed, async (staging, profiles, fresh) => {
+  const aside = locked ? await setLockedDataAside(deps) : null;
+  try { return await restoreFile(deps, p, input.passphrase, seed); } catch (e) {
+    await deps.closeStores();
+    if (aside && !await holdsIdentity(deps.home)) putBack(deps.home, aside);
+    throw e;
+  }
+}
+
+function restoreFile(deps: RestoreDeps, p: Payload, passphrase: string, seed: Uint8Array): Promise<Restored> {
+  return restore(deps, p.name, passphrase, seed, async (staging, profiles, fresh) => {
     write(join(staging, TRUST_DB), unb64(p.trustDb));
     write(join(staging, APP_DB), unb64(p.appDb));
     const { layer, store, close } = await openStaged(staging, seed);
@@ -246,12 +261,21 @@ export async function unlockWithWords(deps: RestoreDeps, input: { mnemonic: stri
   }
 }
 
-/** For someone without the words: move the data that cannot be unlocked out of the way, so that the phone counts as new. */
-export async function setLockedDataAside(deps: RestoreDeps): Promise<void> {
+/** Move the data that is still locked out of the way, so that the phone counts as new. Returns where it went. */
+export async function setLockedDataAside(deps: RestoreDeps): Promise<string> {
   if (!await (await deps.layer()).needsWords()) throw new Error('This phone can be unlocked. Nothing was changed.');
   await deps.closeStores();
   const to = join(deps.home, BEFORE, String(Date.now()));
   for (const f of FILES) if (existsSync(join(deps.home, f))) move(join(deps.home, f), join(to, f));
+  return to;
+}
+
+function putBack(home: string, from: string): void {
+  for (const f of FILES) {
+    rmSync(join(home, f), { force: true });
+    if (existsSync(join(from, f))) move(join(from, f), join(home, f));
+  }
+  rmSync(from, { recursive: true, force: true });
 }
 
 async function requireNewPhone(deps: RestoreDeps): Promise<void> {

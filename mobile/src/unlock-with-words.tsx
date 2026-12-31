@@ -1,13 +1,16 @@
 /** The phone's own backup brought someone's data back without their key, which it never holds: ask for the 24 words. */
 import { useState } from 'react';
+import { Text } from 'react-native';
 import { useRouter } from 'expo-router';
 import { restore } from './backup';
 import { takeRestoredOrgs } from './restored-orgs';
 import { identityName, instances, shellClient } from './shell-client';
-import { Body, Button, ErrorText, Field, Screen, SectionTitle } from './ui';
+import { Body, Button, Card, ErrorText, Field, Screen, SectionTitle, useTheme } from './ui';
 
 export function UnlockWithWords({ name, onSetAside }: { name: string; onSetAside: () => void }) {
   const router = useRouter();
+  const t = useTheme();
+  const [here, setHere] = useState(false);
   const [words, setWords] = useState('');
   const [passphrase, setPassphrase] = useState('');
   const [busy, setBusy] = useState(false);
@@ -41,9 +44,27 @@ export function UnlockWithWords({ name, onSetAside }: { name: string; onSetAside
       </Screen>
     );
   }
+  if (!here) {
+    return (
+      <Screen title={name ? `Welcome back, ${name}` : 'Welcome back'}>
+        <Body>Your phone put back some of your data from its own automatic backup. It can be older than a backup you made yourself. Which one do you want to use? You need your 24 words for both.</Body>
+        <Card>
+          <Text style={{ color: t.fg, fontSize: 17, fontWeight: '600' }}>A backup file you saved</Text>
+          <Body muted>Brings back everything as it was when you made the file: your organizations, documents, skills, profiles and connections.</Body>
+          <Button label="Use my backup file" onPress={() => router.push('/restore?way=backup' as never)} />
+        </Card>
+        <Card>
+          <Text style={{ color: t.fg, fontSize: 17, fontWeight: '600' }}>What your phone put back</Text>
+          <Body muted>Documents, skills and connections. Your profiles and some organizations can be missing. You can add organizations again by their address.</Body>
+          <Button label="Use what is on this phone" kind="secondary" onPress={() => setHere(true)} />
+        </Card>
+        <Button label="I do not have my words" kind="link" onPress={() => { setNoWords(true); setError(null); }} />
+      </Screen>
+    );
+  }
   return (
-    <Screen title={name ? `Welcome back, ${name}` : 'Welcome back'}>
-      <Body>Your phone’s backup brought your documents, skills and connections back. It never holds the key to your identity, so this phone needs your 24 words to unlock them.</Body>
+    <Screen title="Unlock what is on this phone" onBack={busy ? undefined : () => { setHere(false); setWords(''); setPassphrase(''); setError(null); }}>
+      <Body>Your phone’s own backup never holds the key to your identity, so this phone needs your 24 words to unlock your data.</Body>
       <SectionTitle>Your 24 words</SectionTitle>
       <Field label="All 24 words, in order, with spaces between them" value={words} onChangeText={(v) => { setWords(v); setError(null); }}
         multiline autoCapitalize="none" autoCorrect={false} autoComplete="off" spellCheck={false} />
@@ -54,7 +75,6 @@ export function UnlockWithWords({ name, onSetAside }: { name: string; onSetAside
       <ErrorText error={error} />
       <Button label="Unlock my identity" onPress={() => void unlock()} busy={busy} disabled={count !== 24 || !passphrase} />
       {busy ? <Body muted>Checking your words, then unlocking. Keep the app open.</Body> : null}
-      <Button label="I do not have my words" kind="link" disabled={busy} onPress={() => { setNoWords(true); setError(null); }} />
     </Screen>
   );
 }

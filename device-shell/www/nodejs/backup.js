@@ -50,7 +50,7 @@ export function registerBackupOps(channel, run, send, deps) {
   })));
   bon('restore.needsWords', async () => (await deps.layer()).needsWords());
   bon('restore.unlock', (c, p) => alone(() => c.unlockWithWords(deps, { mnemonic: String(p.mnemonic ?? ''), passphrase: String(p.passphrase ?? '') })));
-  bon('restore.setAside', (c) => alone(() => c.setLockedDataAside(deps)));
+  bon('restore.setAside', (c) => alone(async () => { await c.setLockedDataAside(deps); }));
 
   bon('identity.check', (_c, p) => deps.checkPassphrase(String(p.passphrase ?? '')));
   // Deleting the identity: everything the app keeps goes, for good. Only for someone who has the passphrase.

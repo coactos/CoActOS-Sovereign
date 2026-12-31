@@ -1,7 +1,7 @@
 /** Putting an identity back on a new phone: from a backup file, or from the 24 words and one organization's address. */
 import { useState } from 'react';
 import { Text } from 'react-native';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { pickBackupFile, restore, type PickedFile } from '../backup';
 import { findIdentity, orgAddress, organizationAt } from '../restore-rules';
 import { takeRestoredOrgs } from '../restored-orgs';
@@ -13,7 +13,9 @@ type Way = 'backup' | 'words';
 export default function Restore() {
   const router = useRouter();
   const t = useTheme();
-  const [way, setWay] = useState<Way | null>(null);
+  // Straight to the file for someone whose phone put its own backup back (unlock-with-words.tsx).
+  const straight = useLocalSearchParams<{ way?: string }>().way === 'backup';
+  const [way, setWay] = useState<Way | null>(straight ? 'backup' : null);
   const [file, setFile] = useState<PickedFile | null>(null);
   const [words, setWords] = useState('');
   const [address, setAddress] = useState('');
@@ -23,7 +25,7 @@ export default function Restore() {
   const [error, setError] = useState<string | null>(null);
 
   const count = words.trim() ? words.trim().split(/\s+/).length : 0;
-  const leave = () => { setWords(''); setPassphrase(''); setError(null); if (way) setWay(null); else router.replace('/shell'); };
+  const leave = () => { setWords(''); setPassphrase(''); setError(null); if (way && !straight) setWay(null); else router.replace('/shell'); };
 
   const pick = async () => {
     setError(null);

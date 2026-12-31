@@ -388,3 +388,29 @@ test('without the words, the locked data is set aside and the phone counts as ne
   assert.ok(fs.existsSync(path.join(p.home, 'coactos-before-restore', aside, 'coactos-vta.db')));
   assert.ok(fs.existsSync(path.join(p.home, 'coactos-before-restore', aside, 'trust-apps/coactos/coactos.db')));
 });
+
+test('a backup file can be chosen over what the phone’s own backup brought back, which stays if that fails', async () => {
+  const old = await pat();
+  const earlier = await fromPhoneBackup(old);
+  await (await old.deps.store()).createDocument({ title: 'Written later', content: 'Leeks' });
+  const [{ file }, before] = [await old.backup(), await seen(old)];
+
+  const still = async () => assert.deepEqual([await (await earlier.deps.layer()).needsWords(), await has(earlier), earlier.agents.size], [true, old.did, 0]);
+  const other = await (await phone().deps.layer()).createVta('Other');
+  await assert.rejects(restoreFromBackup(earlier.deps, { file, mnemonic: other.mnemonic, passphrase: 'x' }));
+  await assert.rejects(restoreFromBackup(earlier.deps, { file: file.slice(0, 200), mnemonic: old.mnemonic, passphrase: 'x' }));
+  await assert.rejects(restoreFromBackup(earlier.deps, { file, mnemonic: old.mnemonic, passphrase: '' }), says(/passphrase/));
+  await still();
+  for (const at of ['agent', 'profiles', 'built', 'placed trust-apps/coactos/coactos.db']) {
+    earlier.deps.step = (n) => { if (n === at) throw new Error('stopped'); };
+    await assert.rejects(restoreFromBackup(earlier.deps, { file, mnemonic: old.mnemonic, passphrase: 'x' }), says(/stopped/), at);
+    await still();
+  }
+  earlier.deps.step = undefined;
+
+  const out = await restoreFromBackup(earlier.deps, { file, mnemonic: old.mnemonic, passphrase: 'pass-2' });
+  assert.deepEqual(out.orgs, ORGS, 'the organizations too');
+  assert.deepEqual(await seen(earlier), before);
+  assert.equal(await (await earlier.deps.layer()).needsWords(), false);
+  assert.equal(fs.readdirSync(path.join(earlier.home, 'coactos-before-restore')).length, 1, 'what was there is kept aside');
+});
