@@ -12,6 +12,10 @@
  *
  * Reports from visitors need a real person to read them. Once you have joined with the app,
  * `demo.ts <folder> --admin '<your name there>'` asks you in the app to become an admin.
+ *
+ * With --admins everyone who joins is asked to become an admin, so that a reviewer can see the
+ * settings too. Whoever joins can then change or break anything there: give it an organization of
+ * its own, tell only the reviewers its address, and never list it in the directory.
  */
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -19,13 +23,14 @@ import { SqliteDataSource } from '@p2p-trust-stack/core/db/sqlite-data-source.js
 import { EmbeddedVtaLayer } from '@coactos/vta-core';
 import { CoactosClient, parseCoactosLink, type ChatEngine, type SkillLevel } from '@coactos/client-core';
 
-const args = process.argv.slice(2).filter((a) => a !== '--once');
+const args = process.argv.slice(2).filter((a) => a !== '--once' && a !== '--admins');
 const adminAt = args.indexOf('--admin');
 const newAdmin = adminAt < 0 ? null : args.splice(adminAt, 2)[1] ?? '';
 const once = process.argv.includes('--once');
+const everyoneAdmin = process.argv.includes('--admins');
 const [folder, link] = args;
 if (!folder) {
-  console.error("usage: demo <folder> ['<coactos://setup?... link>'] [--once]");
+  console.error("usage: demo <folder> ['<coactos://setup?... link>'] [--once] [--admins]");
   process.exit(2);
 }
 const dir = resolve(folder);
@@ -251,6 +256,7 @@ async function welcome(groups: Awaited<ReturnType<typeof fill>>): Promise<void> 
     if (ours.has(m.did) || m.agent) continue;
     for (const id of [groups.workshop, groups.fair, groups.desk]) await attempt(`${m.did} in ${id}`, () => api.addCircleMember(t, id, m.did));
     await attempt(`${m.did} takes part`, async () => api.setDecisionParticipant(await as('priya'), groups.decision, m.did));
+    if (everyoneAdmin) await attempt(`${m.did} asked to be an admin`, async () => sign('nadia', (await api.startAdminChange(t, { change: 'add', did: m.did })).ceremonyId));
     await attempt(`${m.did} greeted by the group`, async () => {
       const chat = (await api.conversations(await as('mei'))).conversations.find((c) => c.circleId === groups.workshop);
       if (!chat) return;
@@ -259,7 +265,7 @@ async function welcome(groups: Awaited<ReturnType<typeof fill>>): Promise<void> 
     });
     await attempt(`${m.did} greeted`, async () => {
       const { id } = await api.startConversation(t, { kind: 'direct', did: m.did });
-      await (await people.nadia.chat()).send(id, { t: 'text', body: 'Welcome! This is a sample organization. Everyone here but the visitors is made up, and answers automatically. You are in the Workshop and Front Desk Spaces now, so look around and try anything. Write back to see how chat works.' });
+      await (await people.nadia.chat()).send(id, { t: 'text', body: 'Welcome! This is a sample organization. Everyone here but the visitors is made up, and answers automatically. You are in the Workshop and Front Desk Spaces now, so look around and try anything. Write back to see how chat works.' + (everyoneAdmin ? ' To see the admin settings as well, open “For you” in the Lobby and accept becoming an admin.' : '') });
     });
   }
 }

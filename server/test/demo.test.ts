@@ -65,3 +65,28 @@ test('whoever runs it can become an admin, by the name they have there', async (
   await erin.client.acceptAdminChange(inst.url, asked.id);
   assert.equal((await api.me(await erin.client.accessToken(inst.url))).isOrgAdmin, true);
 });
+
+test('for reviewers: with --admins, everyone who joins is asked to become an admin, and nobody is without it', async () => {
+  const visitor = async (name: string) => {
+    const d = await deviceWithVta(name);
+    await d.client.useLink(await joinLink(), name);
+    const api = d.client.client(inst.url);
+    const t = () => d.client.accessToken(inst.url);
+    return { d, api, t, asked: async () => (await api.orgAdmins(await t())).changes.find((c) => c.you.canAccept) };
+  };
+  const greeted = async (v: Awaited<ReturnType<typeof visitor>>) => until('a greeting', async () => (await v.api.conversations(await v.t())).conversations.find((c) => c.kind === 'direct' && c.unread));
+  const sam = await visitor('Sam');
+  await greeted(sam);
+  assert.equal(await sam.asked(), undefined, 'not in the public sample organization');
+
+  const stopped = new Promise((r) => { people!.on('exit', r); });
+  people!.kill();
+  await stopped;
+  people = run('--admins');
+  const kim = await visitor('Kim');
+  const asked = await until('Kim is asked', kim.asked);
+  await kim.d.client.acceptAdminChange(inst.url, asked.id);
+  assert.equal((await kim.api.me(await kim.t())).isOrgAdmin, true);
+  // The next one is still asked, now that there are more admins.
+  await until('Lee is asked', (await visitor('Lee')).asked);
+});
