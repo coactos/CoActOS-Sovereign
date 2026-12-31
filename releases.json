@@ -1,5 +1,13 @@
 [
   {
+    "version": "1.0.21",
+    "date": "2026-12-30",
+    "security": false,
+    "notes": [
+      "A sample organization for app store reviewers can ask everyone who joins to become an admin, so that they see the settings too. Other organizations are not affected."
+    ]
+  },
+  {
     "version": "1.0.20",
     "date": "2026-12-30",
     "security": false,
