@@ -6,7 +6,7 @@
  * Keep this in sync with the root `package.json` `version` field; the
  * `check:version` script (scripts/check-version.mjs) fails if they drift.
  */
-export const VERSION = '1.0.22';
+export const VERSION = '1.0.23';
 
 /**
  * Apps and servers are updated at different times, so each works with older ones back to these.
@@ -17,7 +17,7 @@ export const OLDEST_APP = '1.0.9';
 export const OLDEST_SERVER = '1.0.9';
 
 /** The last release that changed the app. Nobody is told about a newer app for a release that only changed the server. */
-export const NEWEST_APP = '1.0.22';
+export const NEWEST_APP = '1.0.23';
 
 /** Below 0 when `a` is older than `b`. Anything that is not a version counts as the oldest. */
 export function compareVersions(a: string, b: string): number {

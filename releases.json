@@ -1,5 +1,14 @@
 [
   {
+    "version": "1.0.23",
+    "date": "2026-12-31",
+    "security": false,
+    "notes": [
+      "When a phone puts back an app’s data from its own automatic backup, CoActOS now says so and lets you use your own backup file instead, which can be newer and more complete. It needs the new app.",
+      "The app’s icon no longer has a frame around it."
+    ]
+  },
+  {
     "version": "1.0.22",
     "date": "2026-12-30",
     "security": false,
