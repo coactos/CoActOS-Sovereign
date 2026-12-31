@@ -16,7 +16,8 @@
 //   3. adds the files to App.xcodeproj/project.pbxproj (build file, file reference, group,
 //      Sources build phase) — what dragging it into Xcode would write.
 //
-//   4. lets AppDelegate hand the phone's push token to the notifications plugin.
+//   4. lets AppDelegate hand the phone's push token to the notifications plugin,
+//   5. adds the privacy file Apple asks for (patches/ios-privacy/PrivacyInfo.xcprivacy) to the app.
 //
 // Idempotent: run it after `cap add ios`, and `npm run ios:sync` runs it after every
 // `cap sync ios`.
@@ -99,6 +100,20 @@ for (const { file, buildId, refId } of SOURCES) {
     '\t\t\t\t9582B6832FE993A70072D4E8 /* SceneDelegate.swift in Sources */,\n',
     `\t\t\t\t${buildId} /* ${file} in Sources */,\n`,
   );
+}
+
+// 5. The privacy file: the same four lines, among the resources.
+copyFileSync(join(patches, 'ios-privacy', 'PrivacyInfo.xcprivacy'), join(appDir, 'PrivacyInfo.xcprivacy'));
+if (!pbx.includes('PrivacyInfo.xcprivacy in Resources')) {
+  const [buildId, refId] = ['C0A5700100000000000000B5', 'C0A5700100000000000000B6'];
+  const after = (anchor, line) => {
+    if (!anchor.test(pbx)) throw new Error(`patch-ios-scanner: no place in the Xcode project for the privacy file: ${anchor}`);
+    pbx = pbx.replace(anchor, (found) => found + line);
+  };
+  after(/\t\t504EC30F1FED79650016851F \/\* Assets\.xcassets in Resources \*\/ = \{.*\};\n/, `\t\t${buildId} /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = ${refId} /* PrivacyInfo.xcprivacy */; };\n`);
+  after(/\t\t504EC30E1FED79650016851F \/\* Assets\.xcassets \*\/ = \{.*\};\n/, `\t\t${refId} /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };\n`);
+  after(/\t\t\t\t504EC30E1FED79650016851F \/\* Assets\.xcassets \*\/,\n/, `\t\t\t\t${refId} /* PrivacyInfo.xcprivacy */,\n`);
+  after(/\t\t\t\t504EC30F1FED79650016851F \/\* Assets\.xcassets in Resources \*\/,\n/, `\t\t\t\t${buildId} /* PrivacyInfo.xcprivacy in Resources */,\n`);
 }
 writeFileSync(pbxPath, pbx);
 

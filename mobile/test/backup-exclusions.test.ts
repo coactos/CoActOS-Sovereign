@@ -43,6 +43,10 @@ test('iPhone: the same files are marked, also in a project patched before', () =
 \t\t9582B6822FE993A50072D4E8 /* SceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneDelegate.swift; sourceTree = "<group>"; };
 \t\t\t\t9582B6822FE993A50072D4E8 /* SceneDelegate.swift */,
 \t\t\t\t9582B6832FE993A70072D4E8 /* SceneDelegate.swift in Sources */,
+\t\t504EC30F1FED79650016851F /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 504EC30E1FED79650016851F /* Assets.xcassets */; };
+\t\t504EC30E1FED79650016851F /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+\t\t\t\t504EC30E1FED79650016851F /* Assets.xcassets */,
+\t\t\t\t504EC30F1FED79650016851F /* Assets.xcassets in Resources */,
 `;
   const fresh = 'window?.rootViewController = CAPBridgeViewController()\n';
   const before = 'window?.rootViewController = BridgeViewController()\nclass BridgeViewController: CAPBridgeViewController {\n    override func capacitorDidLoad() {\n        bridge?.registerPluginInstance(QrScanPlugin())\n    }\n}\n';
@@ -54,5 +58,7 @@ test('iPhone: the same files are marked, also in a project patched before', () =
     for (const p of SECRET) assert.ok(swift.includes(`"${p.replace('p2pts/', '')}"`), p);
     assert.match(swift, /library: \[String\] = \["WebKit\/", "SplashBoard\/"\]/);
     assert.equal(read('ios/App/App.xcodeproj/project.pbxproj').split('BackupExclusions.swift in Sources').length, 3);
+    assert.equal(read('ios/App/App.xcodeproj/project.pbxproj').split('PrivacyInfo.xcprivacy in Resources').length, 3, 'Apple refuses the app without its privacy file');
+    assert.match(read('ios/App/App/PrivacyInfo.xcprivacy'), /NSPrivacyAccessedAPICategoryFileTimestamp/);
   }
 });

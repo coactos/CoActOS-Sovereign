@@ -163,6 +163,12 @@ function configureIosRuntime() {
     run('unzip', ['-q', '-o', zipFile, '-d', libnode], ROOT);
     console.log('  installed NodeMobile.xcframework + Node headers');
   }
+  // Apple refuses an app whose frameworks use certain functions without saying why; this one comes without the file.
+  const framework = path.join(libnode, 'NodeMobile.xcframework');
+  for (const part of fs.readdirSync(framework)) {
+    const inside = path.join(framework, part, 'NodeMobile.framework');
+    if (fs.existsSync(inside)) fs.copyFileSync(path.join(ROOT, 'patches', 'ios-privacy', 'NodeMobile.xcprivacy'), path.join(inside, 'PrivacyInfo.xcprivacy'));
+  }
   patchIosCxxStandard();
 }
 
