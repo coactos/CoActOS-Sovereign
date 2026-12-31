@@ -24,6 +24,7 @@ async function until<T>(what: string, ask: () => Promise<T | undefined | false>)
   for (const end = Date.now() + 30_000; Date.now() < end;) { const x = await ask(); if (x) return x; await new Promise((r) => setTimeout(r, 200)); }
   throw new Error(`Never happened: ${what}. The program said: ${said}`);
 }
+const joinLink = async () => /id="app-link">([^<]+)</.exec(await (await fetch(`${inst.url}/join`)).text())![1].replaceAll('&amp;', '&');
 
 test('it fills an empty organization, and goes on after a restart without doing anything twice', async () => {
   const code = await new Promise((r) => { void inst.setupLink('Tool Library').then((l) => run(l, '--once').on('exit', r)); });
@@ -37,7 +38,7 @@ test('it fills an empty organization, and goes on after a restart without doing 
 });
 
 test('someone who joins from the public page gets into the groups, and gets answers', async () => {
-  const link = /id="app-link">([^<]+)</.exec(await (await fetch(`${inst.url}/join`)).text())![1].replaceAll('&amp;', '&');
+  const link = await joinLink();
   const robin = await deviceWithVta('Robin');
   await robin.client.useLink(link, 'Robin');
   const api = robin.client.client(inst.url);
@@ -50,4 +51,17 @@ test('someone who joins from the public page gets into the groups, and gets answ
   await api.addDecisionComment(await t(), open.id, 'I would come on Wednesdays.');
   await chat.send(direct.id, { t: 'text', body: 'Hello!' });
   await until('an answer', async () => (await chat.messages(direct.id)).length === 3);
+});
+
+test('whoever runs it can become an admin, by the name they have there', async () => {
+  const erin = await deviceWithVta('Erin');
+  const wait = (p: ReturnType<typeof run>) => new Promise<number | null>((r) => { p.on('exit', r); });
+  assert.equal(await wait(run('--admin', 'Erin')), 1, 'nobody is called that yet');
+  await erin.client.useLink(await joinLink(), 'Erin');
+  assert.equal(await wait(run('--admin', 'erin')), 0, said);
+  const api = erin.client.client(inst.url);
+  const t = await erin.client.accessToken(inst.url);
+  const asked = (await api.orgAdmins(t)).changes.find((c) => c.you.canAccept)!;
+  await erin.client.acceptAdminChange(inst.url, asked.id);
+  assert.equal((await api.me(await erin.client.accessToken(inst.url))).isOrgAdmin, true);
 });

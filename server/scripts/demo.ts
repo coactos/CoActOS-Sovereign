@@ -9,6 +9,9 @@
  * can join it from its public page, so never use this for a real one. The folder holds the
  * made-up people's keys and what is done already: started again, it goes on where it stopped.
  * With --once it stops when the organization is filled.
+ *
+ * Reports from visitors need a real person to read them. Once you have joined with the app,
+ * `demo.ts <folder> --admin '<your name there>'` asks you in the app to become an admin.
  */
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -17,6 +20,8 @@ import { EmbeddedVtaLayer } from '@coactos/vta-core';
 import { CoactosClient, parseCoactosLink, type ChatEngine, type SkillLevel } from '@coactos/client-core';
 
 const args = process.argv.slice(2).filter((a) => a !== '--once');
+const adminAt = args.indexOf('--admin');
+const newAdmin = adminAt < 0 ? null : args.splice(adminAt, 2)[1] ?? '';
 const once = process.argv.includes('--once');
 const [folder, link] = args;
 if (!folder) {
@@ -269,6 +274,20 @@ async function answer(who: Who): Promise<void> {
     if (messages.some((m) => m.senderDid !== did(who))) await chat.send(c.id, { t: 'text', body: ANSWER }).catch((e) => { if (!refused(e)) throw e; });
     await api.markChatRead(t, c.id, c.lastSeq);
   }
+}
+
+// Only looked up when asked, and only for a name nobody else has: anyone can join and choose any name.
+if (newAdmin !== null) {
+  const t = await as('nadia');
+  const ours = new Set(ALL.map(did));
+  const found = (await api.members(t)).members.filter((m) => !m.agent && !ours.has(m.did) && m.displayName.trim().toLowerCase() === newAdmin.trim().toLowerCase());
+  if (found.length !== 1) {
+    console.error(found.length ? `${found.length} members are called “${newAdmin}”. Give yourself another name in the organization, and try again.` : `No visitor here is called “${newAdmin}”. Join with the app first, and use the name you have there.`);
+    process.exit(1);
+  }
+  await sign('nadia', (await api.startAdminChange(t, { change: 'add', did: found[0].did })).ceremonyId);
+  console.log(`${found[0].displayName}, member since ${found[0].joinedAt.slice(0, 16).replace('T', ' ')} UTC, is asked in the app to become an admin.`);
+  process.exit(0);
 }
 
 const groups = await fill();
