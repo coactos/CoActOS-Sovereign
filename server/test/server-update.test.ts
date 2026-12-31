@@ -60,8 +60,9 @@ test('only an admin sees and starts an update, and the log says who and which', 
 
 test('an admin turns nightly updates off, and finds a quiet notice after one that happened', async () => {
   const VERSION = (await api.info()).version!; // the server's own: the app may be another one (scripts/mixed-versions.mjs)
+  const startedAt = Math.floor(Date.now() / 1000); // the same update each time, also when the clock ticks in between
   const update = async (over: Partial<Record<'state' | 'step', string>> & { to: string; from: string }) => {
-    db.raw.prepare("UPDATE updates SET automatic = 1, state = ?, step = ?, from_version = ?, to_version = ?, started_at = unixepoch()").run(over.state ?? 'running', over.step ?? 'start', over.from, over.to);
+    db.raw.prepare("UPDATE updates SET automatic = 1, state = ?, step = ?, from_version = ?, to_version = ?, started_at = ?").run(over.state ?? 'running', over.step ?? 'start', over.from, over.to, startedAt);
     await (inst.app as unknown as { announceUpdate(): Promise<void> }).announceUpdate();
     return (await api.notifications(adaToken)).notifications.filter((n) => n.kind === 'org.updated').map((n) => n.title);
   };
