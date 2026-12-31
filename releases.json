@@ -1,5 +1,13 @@
 [
   {
+    "version": "1.0.22",
+    "date": "2026-12-30",
+    "security": false,
+    "notes": [
+      "The button “Open in the CoActOS app” on an organization’s page opens the app, on Android and on iPhone and iPad. It needs the new app."
+    ]
+  },
+  {
     "version": "1.0.21",
     "date": "2026-12-30",
     "security": false,
