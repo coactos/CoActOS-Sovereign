@@ -23,7 +23,8 @@ function inCopy(files: Record<string, string>, script: string): (f: string) => s
 }
 
 test('Android: no key in a cloud backup; a transfer straight to a new phone keeps them', () => {
-  const read = inCopy({ 'android/app/src/main/AndroidManifest.xml': '<manifest><application android:allowBackup="true">\n        <activity>\n        </activity>\n    </application></manifest>' }, 'patch-android-backup.mjs');
+  const start = 'android/app/src/main/java/org/coactos/sovereign/MainActivity.java';
+  const read = inCopy({ [start]: 'public class MainActivity extends BridgeActivity {}', 'android/app/src/main/AndroidManifest.xml': '<manifest><application android:allowBackup="true">\n        <activity>\n        </activity>\n    </application></manifest>' }, 'patch-android-backup.mjs');
   const excluded = (xml: string) => [...xml.matchAll(/<exclude domain="(\w+)" path="([^"]+)" \/>/g)].map((m) => `${m[1]}:${m[2]}`);
   const old = read('android/app/src/main/res/xml/backup_rules.xml');
   const now = read('android/app/src/main/res/xml/data_extraction_rules.xml');
@@ -38,6 +39,7 @@ test('Android: no key in a cloud backup; a transfer straight to a new phone keep
   assert.equal(manifest.split('default_notification_icon').length, 2);
   assert.equal(manifest.split('<data android:scheme="coactos" />').length, 2, 'the button on an organization’s page opens the app');
   assert.ok(manifest.indexOf('android:scheme') < manifest.indexOf('</activity>'));
+  assert.match(read(start), /super\.onCreate[\s\S]*EdgeToEdge\.enable\(this\)/, 'the app reaches the edges, once its theme is set');
 });
 
 test('iPhone: the same files are marked, also in a project patched before', () => {

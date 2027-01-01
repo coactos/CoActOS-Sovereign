@@ -8,7 +8,7 @@ import { useLoad } from '../../../../use-load';
 import { IS_WEB, orgParam } from '../../../../session';
 import { getDevice } from '../../../../device';
 import { countMembers, SPACE_MODULES, type SpaceModule } from '@coactos/client-core';
-import { Actions, ago, Badge, Body, Button, Card, CardTitle, ErrorText, Fold, IconButton, Identifier, ModuleRow, PersonPicker, Row, Screen, SectionTitle, Tiles, useTheme } from '../../../../ui';
+import { Actions, ago, Badge, Body, Button, ConfirmButton, Card, CardTitle, ErrorText, Fold, IconButton, Identifier, ModuleRow, PersonPicker, Row, Screen, SectionTitle, Tiles, useTheme } from '../../../../ui';
 import { Avatar, Avatars } from '../../../../avatar';
 import { AgreementsIcon, AssetsIcon, BoardIcon, ChatIcon, DecisionsIcon, DocumentIcon, FinancesIcon, LinkIcon, LobbyIcon, MeetingsIcon, MetricsIcon, PurposeIcon, RolesIcon, RulesIcon, SkillsIcon, TensionsIcon, VotesIcon } from '../../../../icons';
 
@@ -150,11 +150,11 @@ export default function Group() {
                 {managing === m.did ? (
                   <Actions>
                     {m.did === me?.did
-                      ? <Button label={`Leave this ${kindLabel}`} kind="danger" onPress={() => void act((s, tok) => s.api.removeCircleMember(tok, id, me!.did)).then((ok) => ok && router.back())} />
+                      ? <ConfirmButton label={`Leave this ${kindLabel}`} kind="danger" question={`Leave ${circle.name}? You no longer see what is in it. To come back, you need to be let in again.`} yes="Leave" no="Stay" onConfirm={() => void act((s, tok) => s.api.removeCircleMember(tok, id, me!.did)).then((ok) => ok && router.back())} />
                       : (
                         <>
-                          {can['group.admins'] && !m.agent ? <Button label={m.isAdmin ? 'Remove as admin' : 'Make admin'} kind="link" onPress={() => void act((s, tok) => s.api.setCircleAdmin(tok, id, m.did, !m.isAdmin))} /> : null}
-                          {can['group.members'] ? <Button label="Remove from here" kind="danger" onPress={() => void act((s, tok) => s.api.removeCircleMember(tok, id, m.did))} /> : null}
+                          {can['group.admins'] && !m.agent ? <ConfirmButton label={m.isAdmin ? 'Remove as admin' : 'Make admin'} harmless={!m.isAdmin} question={m.isAdmin ? `Should ${m.displayName} stop being an admin of ${circle.name}? They stay a member.` : `Make ${m.displayName} an admin of ${circle.name}? Admins can change its rules and who is in it.`} yes={m.isAdmin ? 'Remove as admin' : 'Make admin'} onConfirm={() => void act((s, tok) => s.api.setCircleAdmin(tok, id, m.did, !m.isAdmin))} /> : null}
+                          {can['group.members'] ? <ConfirmButton label="Remove from here" kind="danger" question={`Remove ${m.displayName} from ${circle.name}? They no longer see what is in it. They stay in the organization.`} yes="Remove" onConfirm={() => void act((s, tok) => s.api.removeCircleMember(tok, id, m.did))} /> : null}
                         </>
                       )}
                   </Actions>

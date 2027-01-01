@@ -5,7 +5,7 @@ import { useRouter } from 'expo-router';
 import { BackupIcon, DocumentIcon, LobbyIcon, LockIcon, MembersIcon } from '../icons';
 import { PERSONAL_PLACE } from '../place';
 import { currentOrg, identityName } from '../shell-client';
-import { TOP_INSET } from '../theme';
+import { edge } from '../theme';
 import { Body, Button, PageTitle, useTheme } from '../ui';
 import { WaysIn } from '../ways-in';
 
@@ -24,7 +24,7 @@ export default function Welcome() {
   const next = () => setPage(page + 1);
 
   return (
-    <ScrollView key={page} style={{ flex: 1, backgroundColor: t.bg }} contentContainerStyle={{ flexGrow: 1, width: '100%', maxWidth: 480, alignSelf: 'center', paddingHorizontal: 24, paddingTop: TOP_INSET + 20, paddingBottom: TOP_INSET }}>
+    <ScrollView key={page} style={{ flex: 1, backgroundColor: t.bg }} contentContainerStyle={{ flexGrow: 1, width: '100%', maxWidth: 480, alignSelf: 'center', paddingHorizontal: 24, paddingTop: edge('top', { more: 20 }), paddingBottom: edge('bottom', { more: 20 })}}>
       <View accessible accessibilityLabel={`Page ${page + 1} of ${PAGES}`} style={{ flexDirection: 'row', gap: 6, marginBottom: 20 }}>
         {Array.from({ length: PAGES }, (_, i) => <View key={i} style={{ width: i === page ? 24 : 8, height: 8, borderRadius: 4, backgroundColor: i === page ? t.accent : t.line }} />)}
       </View>

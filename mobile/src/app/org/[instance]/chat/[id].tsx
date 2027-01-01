@@ -14,7 +14,7 @@ import { DecisionInChat } from '../../../../decision-in-chat';
 import { useReport } from '../../../../report';
 import { CloseIcon, PlusIcon, SendIcon } from '../../../../icons';
 import { CONTROL } from '../../../../theme';
-import { Actions, ago, Body, Button, ErrorText, IconButton, Screen, useTheme } from '../../../../ui';
+import { Actions, ago, Body, Button, ConfirmButton, ErrorText, IconButton, Screen, useTheme } from '../../../../ui';
 
 export default function Conversation() {
   const t = useTheme();
@@ -121,10 +121,12 @@ export default function Conversation() {
             <Actions>
               {inGroup ? <Button label="Propose a decision" onPress={() => { setMenu(false); router.push(`${base}/new-decision?conversationId=${id}` as never); }} /> : null}
               <Button label="Start a quick vote" kind="secondary" onPress={() => { setMenu(false); router.push(`${base}/new-vote?conversationId=${id}` as never); }} />
-              {other && canBlock ? <Button label={blocked.includes(other.did) ? `Unblock ${other.displayName}` : `Block ${other.displayName}`} kind="secondary" onPress={() => void block(other.did, !blocked.includes(other.did))} /> : null}
+              {other && canBlock ? (blocked.includes(other.did)
+                ? <Button label={`Unblock ${other.displayName}`} kind="secondary" onPress={() => void block(other.did, false)} />
+                : <ConfirmButton label={`Block ${other.displayName}`} kind="secondary" question={`Block ${other.displayName}? You can’t write to each other, and what they write in groups is covered. You can unblock them later.`} yes="Block" onConfirm={() => void block(other.did, true)} />) : null}
               {other && report ? <Button label={`Report ${other.displayName}`} kind="secondary" onPress={() => { setMenu(false); report({ subject: 'person', did: other.did, what: other.displayName }); }} /> : null}
               {detail?.kind === 'adhoc' ? (
-                <Button label="Leave conversation" kind="danger" onPress={() => void (async () => {
+                <ConfirmButton label="Leave conversation" kind="danger" question="Leave this conversation? You no longer see what is written in it. Someone in it has to add you again." yes="Leave" no="Stay" onConfirm={() => void (async () => {
                   await session!.api.changeConversationMembers(await session!.token(), id, { leave: true });
                   router.back();
                 })()} />
@@ -177,7 +179,9 @@ export default function Conversation() {
               {chosen === m.seq && report ? (
                 <Actions>
                   <Button label="Report" kind="link" onPress={() => { setChosen(null); report({ subject: 'message', conversationId: id, seq: m.seq, quote: body, what: `A message from ${m.senderName}` }); }} />
-                  <Button label={blocked.includes(m.senderDid) ? 'Unblock' : `Block ${m.senderName}`} kind="link" onPress={() => void block(m.senderDid, !blocked.includes(m.senderDid))} />
+                  {blocked.includes(m.senderDid)
+                    ? <Button label="Unblock" kind="link" onPress={() => void block(m.senderDid, false)} />
+                    : <ConfirmButton label={`Block ${m.senderName}`} question={`Block ${m.senderName}? You can’t write to each other, and what they write in groups is covered. You can unblock them later.`} yes="Block" onConfirm={() => void block(m.senderDid, true)} />}
                 </Actions>
               ) : null}
             </View>

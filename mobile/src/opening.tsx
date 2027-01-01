@@ -2,14 +2,14 @@
 import type { ReactNode } from 'react';
 import { Image, Pressable, ScrollView, Text, View } from 'react-native';
 import { ChevronLeftIcon } from './icons';
-import { CONTROL, HEADING, TOP_INSET, useTheme } from './theme';
+import { CONTROL, HEADING, edge, useTheme } from './theme';
 
 export function Opening({ title, onBack, children }: { title: string; onBack?: () => void; children: ReactNode }) {
   const t = useTheme();
   return (
     // Grows to the height of the screen, so the content sits in the middle, and scrolls when a keyboard leaves too little room.
     <ScrollView style={{ flex: 1, backgroundColor: t.bg }} keyboardShouldPersistTaps="handled"
-      contentContainerStyle={{ flexGrow: 1, alignItems: 'center', paddingTop: TOP_INSET, paddingBottom: TOP_INSET, paddingHorizontal: 24 }}>
+      contentContainerStyle={{ flexGrow: 1, alignItems: 'center', paddingTop: edge('top'), paddingBottom: edge('bottom', { least: 24 }), paddingHorizontal: 24 }}>
       <View style={{ width: '100%', maxWidth: 380, minHeight: CONTROL }}>
         {onBack ? (
           <Pressable onPress={onBack} accessibilityRole="button" hitSlop={8} style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', height: CONTROL, marginLeft: -6, opacity: pressed ? 0.6 : 1 })}>

@@ -6,7 +6,7 @@ import { MEETING_KINDS, RSVP_WORDS } from '@coactos/client-core';
 import { useOrg } from '../../../org-context';
 import { useLoad } from '../../../use-load';
 import { orgParam } from '../../../session';
-import { EmptyState, ListItem, Actions, Badge, Body, Button, Card, ErrorText, Screen, SectionTitle, useTheme } from '../../../ui';
+import { EmptyState, ListItem, Actions, Badge, Body, Button, ConfirmButton, Card, ErrorText, Screen, SectionTitle, useTheme } from '../../../ui';
 
 const dayKey = (d: Date) => d.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
 const time = (d: Date) => d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
@@ -71,7 +71,7 @@ export default function Meetings() {
         <Actions>
           <Button label={feed && !feed.url ? 'Get a new address' : 'Get the address'} kind="link"
             onPress={() => void act(async (s, tok) => setFeed(await s.api.calendarFeed(tok, Boolean(feed && !feed.url))))} />
-          {feed ? <Button label="Stop the feed" kind="link" onPress={() => void act(async (s, tok) => { await s.api.removeCalendarFeed(tok); setFeed(null); })} /> : null}
+          {feed ? <ConfirmButton label="Stop the feed" question="Stop the feed? Calendar apps that use its address no longer get your meetings." yes="Stop the feed" onConfirm={() => void act(async (s, tok) => { await s.api.removeCalendarFeed(tok); setFeed(null); })} /> : null}
         </Actions>
       </Card>
     </Screen>

@@ -3,7 +3,7 @@ import { View } from 'react-native';
 import { WORK_LABELS, type Recognition } from '@coactos/client-core';
 import { useOrg } from './org-context';
 import { useLoad } from './use-load';
-import { Actions, agoWithin, Badge, Body, Button, Card, CardTitle, ErrorText, Fold, Note } from './ui';
+import { Actions, agoWithin, Badge, Body, Button, ConfirmButton, Card, CardTitle, ErrorText, Fold, Note } from './ui';
 
 export function MemberRecognition({ did, name, you }: { did: string; name: string; you: boolean }) {
   const { me } = useOrg();
@@ -25,7 +25,7 @@ export function MemberRecognition({ did, name, you }: { did: string; name: strin
             <One key={r.id} r={r}>
               {r.open?.canAgree ? <Button label="I agree" kind="secondary" onPress={() => void act((s, tok) => s.api.agreeWithRecognition(tok, r.id))} /> : null}
               {data.yours ? <Button label={r.hidden ? 'Show' : 'Hide'} kind="link" onPress={() => void act((s, tok) => s.api.hideRecognition(tok, r.id, !r.hidden))} /> : null}
-              {me?.isOrgAdmin && !data.yours ? <Button label="Remove" kind="link" onPress={() => void act((s, tok) => s.api.removeRecognition(tok, r.id))} /> : null}
+              {me?.isOrgAdmin && !data.yours ? <ConfirmButton label="Remove" question={`Remove this recognition of ${name}? It no longer counts toward their badges.`} yes="Remove" onConfirm={() => void act((s, tok) => s.api.removeRecognition(tok, r.id))} /> : null}
             </One>
           ))}
         </Fold>

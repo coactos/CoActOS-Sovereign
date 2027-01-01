@@ -59,6 +59,11 @@ try {
 
 const index = path.join(OUT, 'index.html');
 if (!fs.existsSync(index)) throw new Error('expo export produced no index.html');
+// On a phone the app draws behind the status bar and the home bar, and keeps clear of them itself (`edge` in mobile/src/theme.ts).
+const page = fs.readFileSync(index, 'utf8');
+const covering = page.replace(/(<meta name="viewport" content="[^"]*)"/, '$1, viewport-fit=cover"');
+if (covering === page) throw new Error('index.html has no viewport to extend');
+fs.writeFileSync(index, covering);
 // 11434 is the example for a model on the organization's own computer.
 const JS = path.join(OUT, '_expo/static/js/web');
 for (const f of fs.readdirSync(JS)) {

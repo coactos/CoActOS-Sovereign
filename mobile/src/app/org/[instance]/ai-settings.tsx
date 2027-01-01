@@ -4,7 +4,7 @@ import { Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import type { AiProvider, AiProviderKind } from '@coactos/client-core';
 import { useLoad } from '../../../use-load';
-import { Actions, Badge, Body, Button, Card, Checkbox, ErrorText, Field, Screen, SectionTitle, Segmented, useTheme } from '../../../ui';
+import { Actions, Badge, Body, Button, ConfirmButton, Card, Checkbox, ErrorText, Field, Screen, SectionTitle, Segmented, useTheme } from '../../../ui';
 
 const KIND_WORDS: Record<AiProviderKind, string> = { anthropic: 'Anthropic (Claude)', openai: 'OpenAI', 'openai-compatible': 'Local / compatible server' };
 
@@ -78,7 +78,7 @@ function ProviderRow({ p, first, last, test, act, onTest }: { p: AiProvider; fir
         {!first ? <Button label="↑ Try earlier" kind="link" onPress={() => void update({ move: 'up' })} /> : null}
         {!last ? <Button label="↓ Try later" kind="link" onPress={() => void update({ move: 'down' })} /> : null}
         <Button label={p.hasKey ? 'Replace the key' : 'Add a key'} kind="link" onPress={() => setKey(key === null ? '' : null)} />
-        <Button label="Remove" kind="link" onPress={() => void act((s, tok) => s.api.removeAiProvider(tok, p.id))} />
+        <ConfirmButton label="Remove" question={`Remove ${p.label || KIND_WORDS[p.kind]}? Its key is deleted from the server, and the AI features stop using it.`} yes="Remove" onConfirm={() => void act((s, tok) => s.api.removeAiProvider(tok, p.id))} />
       </Actions>
       {key !== null ? (
         <>

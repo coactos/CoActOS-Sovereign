@@ -4,7 +4,7 @@ import { Text, View } from 'react-native';
 import { nameOf } from './agent-words';
 import { Avatar } from './avatar';
 import { useLoad } from './use-load';
-import { ago, Body, Button, Card, ErrorText, Field, SectionTitle, useTheme } from './ui';
+import { ago, Body, Button, ConfirmButton, Card, ErrorText, Field, SectionTitle, useTheme } from './ui';
 
 export function TaskComments({ circleId, taskId }: { circleId: string; taskId: string }) {
   const t = useTheme();
@@ -27,7 +27,7 @@ export function TaskComments({ circleId, taskId }: { circleId: string; taskId: s
             <Text style={{ color: t.muted, fontSize: 14 }}>{ago(c.createdAt)}</Text>
           </View>
           <Body style={{ marginTop: 8, marginBottom: 0 }}>{c.content}</Body>
-          {c.mine ? <Button label="Remove" kind="link" onPress={() => void act((s, tok) => s.api.removeTaskComment(tok, circleId, taskId, c.id))} /> : null}
+          {c.mine ? <ConfirmButton label="Remove" question="Remove your comment? It cannot be brought back." yes="Remove" onConfirm={() => void act((s, tok) => s.api.removeTaskComment(tok, circleId, taskId, c.id))} /> : null}
         </Card>
       ))}
       <Field label="Add a comment" value={text} onChangeText={setText} multiline maxLength={8000} />

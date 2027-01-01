@@ -10,7 +10,7 @@ import { Bell } from './bell';
 import { ChevronLeftIcon, ChevronRightIcon, InfoIcon, LinkIcon, PlusIcon } from './icons';
 import { LobbyButton } from './lobby-button';
 import { OrgStrip } from './org-strip';
-import { CONTROL, HEADING, MONO, PAGE_WIDTH, TOP_INSET, useTheme, WIDE_PAGE } from './theme';
+import { CONTROL, HEADING, MONO, PAGE_WIDTH, edge, useTheme, WIDE_PAGE } from './theme';
 
 export { useTheme, type Theme } from './theme';
 
@@ -22,7 +22,7 @@ const page = (wide?: boolean) => ({ width: '100%', maxWidth: wide ? WIDE_PAGE : 
 export function TopBar({ children, wide, below }: { children?: ReactNode; wide?: boolean; below?: ReactNode }) {
   const t = useTheme();
   return (
-    <View style={{ backgroundColor: t.card, borderBottomWidth: 1, borderBottomColor: t.border, paddingTop: TOP_INSET, zIndex: 10 }}>
+    <View style={{ backgroundColor: t.card, borderBottomWidth: 1, borderBottomColor: t.border, paddingTop: edge('top'), zIndex: 10 }}>
       <View style={[page(wide), { minHeight: 52, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }]}>
         <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center' }}>{children}</View>
         <Bell />
@@ -73,7 +73,7 @@ export function Screen({ title, about, orgName, onBack, children, wide, footer, 
         {title ? <PageTitle about={about}>{title}</PageTitle> : null}
         {withActions(children)}
       </ScrollView>
-      {footer ? <View style={{ backgroundColor: t.card, borderTopWidth: 1, borderTopColor: t.border }}><View style={[page(wide), { paddingTop: 10, paddingBottom: 14 }]}>{footer}</View></View> : null}
+      {footer ? <View style={{ backgroundColor: t.card, borderTopWidth: 1, borderTopColor: t.border }}><View style={[page(wide), { paddingTop: 10, paddingBottom: edge('bottom', { least: 14 }) }]}>{footer}</View></View> : null}
     </View>
   );
 }
@@ -239,13 +239,15 @@ export function Actions({ children, even }: { children: ReactNode; /** All as wi
     return (
       <InActions.Provider value>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginVertical: ROOM }}>
-        {Children.toArray(children).map((c, i) => <View key={i} style={{ flexGrow: 1, flexBasis: 140 }}>{isValidElement(c) && c.type === Button ? cloneElement(c as ReactElement<{ full?: boolean }>, { full: true }) : c}</View>)}
+        {Children.toArray(children).map((c, i) => <View key={i} style={{ flexGrow: 1, flexBasis: 140 }}>{isButton(c) ? cloneElement(c as ReactElement<{ full?: boolean }>, { full: true }) : c}</View>)}
       </View>
       </InActions.Provider>
     );
   }
   return <InActions.Provider value><View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginVertical: ROOM }}>{children}</View></InActions.Provider>;
 }
+
+const isButton = (c: ReactNode): c is ReactElement => isValidElement(c) && (c.type === Button || c.type === ConfirmButton);
 
 /** Takes conditional groups (`<>…</>`) and rows of buttons apart, so what is next to each other on screen is next to each other here. */
 function flat(children: ReactNode, prefix = ''): ReactNode[] {
@@ -262,7 +264,7 @@ export function withActions(children: ReactNode): ReactNode[] {
   let row: ReactElement[] = [];
   const close = () => { if (row.length) out.push(<Actions key={`actions${row[0].key}`}>{row}</Actions>); row = []; };
   for (const c of flat(children)) {
-    if (isValidElement(c) && c.type === Button) row.push(c);
+    if (isButton(c)) row.push(c);
     else { close(); out.push(c); }
   }
   close();
@@ -302,6 +304,25 @@ export function Button({ label, icon, onPress, kind = 'primary', busy, disabled,
         </>
       )}
     </Pressable>
+  );
+}
+
+/** A button for what affects others or is hard to put back: the first press asks, with `question`, and only `yes` does it. */
+export function ConfirmButton({ label, question, yes, no = 'Cancel', onConfirm, kind = 'link', harmless, busy, disabled, full }: {
+  label: string; question: string; /** The button that does it, named after what it does. */ yes: string; no?: string; onConfirm: () => void;
+  kind?: 'secondary' | 'ghost' | 'link' | 'danger'; /** Nothing is taken away, so `yes` is not red. */ harmless?: boolean; busy?: boolean; disabled?: boolean; full?: boolean;
+}) {
+  const t = useTheme();
+  const [asking, setAsking] = useState(false);
+  if (!asking) return <Button label={label} kind={kind} busy={busy} disabled={disabled} full={full} onPress={() => setAsking(true)} />;
+  return (
+    <View style={{ width: '100%', borderRadius: 14, borderWidth: 1, borderColor: t.border, backgroundColor: t.card, paddingHorizontal: 14, paddingTop: 12, paddingBottom: 4, marginVertical: 4 }}>
+      <Text accessibilityRole="alert" style={{ color: t.fg, fontSize: 16, lineHeight: 23 }}>{question}</Text>
+      <Actions>
+        <Button label={yes} kind={harmless ? 'primary' : 'danger'} busy={busy} onPress={() => { setAsking(false); onConfirm(); }} />
+        <Button label={no} kind="secondary" onPress={() => setAsking(false)} />
+      </Actions>
+    </View>
   );
 }
 

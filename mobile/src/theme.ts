@@ -36,7 +36,9 @@ function surroundings() {
     document.documentElement.style.colorScheme = chosen;
     document.body?.style.setProperty('background-color', (chosen === 'dark' ? DARK : LIGHT).bg);
   }
-  if (inDeviceShell()) void SystemBars.setStyle({ style: chosen === 'dark' ? SystemBarsStyle.Dark : SystemBarsStyle.Light }).catch(() => { /* an older shell */ });
+  // An Android WebView before 140 can't draw behind the phone's own strips. Android colors them by its own setting, so the clock has to follow that.
+  const beside = Number(/Chrome\/(\d+)/.exec(globalThis.navigator?.userAgent ?? '')?.[1] ?? 999) < 140;
+  if (inDeviceShell()) void SystemBars.setStyle({ style: beside ? SystemBarsStyle.Default : chosen === 'dark' ? SystemBarsStyle.Dark : SystemBarsStyle.Light }).catch(() => { /* an older shell */ });
 }
 surroundings();
 
@@ -64,4 +66,11 @@ export const CONTROL = 44;
 export const PAGE_WIDTH = 760;
 export const WIDE_PAGE = 1200;
 /** Room for a phone's status bar; a browser has its own. */
-export const TOP_INSET = IS_WEB ? 8 : 52;
+/**
+ * Room for the phone's own strip at that edge (clock and battery, or the home bar), at least `least` and with `more` added.
+ * Capacitor sets the variable on Android, where an older WebView reports the wrong room itself; on an iPhone it is the browser's.
+ * React Native's types know no CSS lengths; the app is always drawn by a browser, which does.
+ */
+export const edge = (side: 'top' | 'bottom', { least = 0, more = 0 } = {}): number => (IS_WEB
+  ? Math.max(8, least) + more
+  : `calc(max(${least}px, var(--safe-area-inset-${side}, env(safe-area-inset-${side}, 0px))) + ${more}px)` as unknown as number);

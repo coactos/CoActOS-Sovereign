@@ -68,4 +68,26 @@ if (!manifest.includes('android:scheme="coactos"')) {
 ${manifest.slice(at)}`;
 }
 writeFileSync(manifestPath, manifest);
-console.log('[patch-android-backup] Android Auto Backup rules applied.');
+
+// The app draws behind the status bar and the navigation bar, as Android 15 and later always do.
+// Without it, older versions keep both strips white in dark mode, and leave room for the keyboard twice.
+const activityPath = join(root, 'android', 'app', 'src', 'main', 'java', 'org', 'coactos', 'sovereign', 'MainActivity.java');
+if (!readFileSync(activityPath, 'utf8').includes('EdgeToEdge.enable(this)')) {
+  writeFileSync(activityPath, `package org.coactos.sovereign;
+
+import android.os.Bundle;
+import androidx.activity.EdgeToEdge;
+import com.getcapacitor.BridgeActivity;
+
+public class MainActivity extends BridgeActivity {
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        // After the above, which sets the theme: asking sooner would fix the window to the launch theme, with a title bar.
+        EdgeToEdge.enable(this);
+    }
+}
+`);
+}
+console.log('[patch-android-backup] Android Auto Backup rules, links and edges applied.');

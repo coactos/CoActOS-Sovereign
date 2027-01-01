@@ -5,7 +5,7 @@ import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { appLock, needsUnlock } from '../app-lock';
 import { inDeviceShell } from '../device-bridge';
 import { Actions, Body, Button, Card, PageTitle, useTheme } from '../ui';
-import { PAGE_WIDTH, TOP_INSET } from '../theme';
+import { edge, PAGE_WIDTH } from '../theme';
 import { terms } from '../terms';
 import { TermsGate } from '../terms-gate';
 import { runProbe } from '../probe';
@@ -67,7 +67,7 @@ export function ErrorBoundary({ error, retry }: { error: Error; retry: () => Pro
   const [details, setDetails] = useState(false);
   // A screen that errors while loading its own data fails again on every retry, so there is also a way back.
   return (
-    <ScrollView style={{ backgroundColor: t.bg }} contentContainerStyle={{ width: '100%', maxWidth: PAGE_WIDTH, alignSelf: 'center', padding: 20, paddingTop: TOP_INSET + 20 }}>
+    <ScrollView style={{ backgroundColor: t.bg }} contentContainerStyle={{ width: '100%', maxWidth: PAGE_WIDTH, alignSelf: 'center', padding: 20, paddingTop: edge('top', { more: 20 }) }}>
       <PageTitle>Something went wrong</PageTitle>
       <Body muted>This page could not be shown. Nothing you saved is lost.</Body>
       <Actions>

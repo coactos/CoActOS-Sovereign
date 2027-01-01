@@ -9,7 +9,7 @@ import { PaymentRow } from '../../../payment-row';
 import { dayOf, itemPrice } from '../../../payment-words';
 import { orgParam } from '../../../session';
 import { useLoad } from '../../../use-load';
-import { Actions, Badge, Body, Button, Card, CardTitle, Checkbox, ErrorText, Field, Note, Row, Screen, SectionTitle, Segmented, useTheme } from '../../../ui';
+import { Actions, Badge, Body, Button, ConfirmButton, Card, CardTitle, Checkbox, ErrorText, Field, Note, Row, Screen, SectionTitle, Segmented, useTheme } from '../../../ui';
 
 type Act = ReturnType<typeof useLoad>['act'];
 
@@ -56,7 +56,7 @@ export default function PaymentSettings() {
               <Body muted>{i.kind === 'fee' ? 'Membership fee' : 'Donation'}, {i.amountMinor === null ? 'any amount' : itemPrice(i)}</Body>
               <Actions>
                 {i.kind === 'fee' ? <Button label="Who has paid" kind="secondary" onPress={() => router.push(`${base}/fee/${i.id}` as never)} /> : null}
-                <Button label="Stop collecting" kind="ghost" onPress={() => void act((x, tok) => x.api.archivePaymentItem(tok, i.id, true))} />
+                <ConfirmButton label="Stop collecting" kind="ghost" question={`Stop collecting “${i.name}”? Members no longer see it. You can collect it again later.`} yes="Stop collecting" onConfirm={() => void act((x, tok) => x.api.archivePaymentItem(tok, i.id, true))} />
               </Actions>
             </Card>
           ))}

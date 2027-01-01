@@ -5,7 +5,7 @@ import type { NewReport } from '@coactos/client-core';
 import { useOrg } from './org-context';
 import { orgParam } from './session';
 import { useLoad } from './use-load';
-import { Button, ErrorText, Note } from './ui';
+import { Button, ConfirmButton, ErrorText, Note } from './ui';
 
 /** What is being reported. `what`: how the form names it. */
 export type Draft = Omit<NewReport, 'reason' | 'note'> & { what: string };
@@ -33,7 +33,9 @@ export function ReportOrBlock({ did, name, person }: { did: string; name: string
     <>
       <ErrorText error={error} />
       {blocked ? <Note>{`You blocked ${name}. You can’t write to each other, and what they write in groups is covered.`}</Note> : null}
-      {person && data ? <Button label={blocked ? `Unblock ${name}` : `Block ${name}`} kind="link" full busy={busy} onPress={() => void set(!blocked)} /> : null}
+      {person && data ? (blocked
+        ? <Button label={`Unblock ${name}`} kind="link" full busy={busy} onPress={() => void set(false)} />
+        : <ConfirmButton label={`Block ${name}`} full busy={busy} question={`Block ${name}? You can’t write to each other, and what they write in groups is covered. You can unblock them later.`} yes="Block" onConfirm={() => void set(true)} />) : null}
       <Button label={`Report ${name}`} kind="link" full onPress={() => report({ subject: 'person', did, what: name })} />
     </>
   );

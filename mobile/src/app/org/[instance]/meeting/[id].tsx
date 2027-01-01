@@ -9,7 +9,7 @@ import { MEETING_KINDS, RSVP_WORDS, describeRecurrence, wallTime, zonedInstant, 
 import { useOrg } from '../../../../org-context';
 import { useLoad } from '../../../../use-load';
 import { orgParam } from '../../../../session';
-import { Actions, Badge, Body, Button, Card, ErrorText, Field, Screen, SectionTitle, useTheme } from '../../../../ui';
+import { Actions, Badge, Body, Button, ConfirmButton, Card, ErrorText, Field, Screen, SectionTitle, useTheme } from '../../../../ui';
 
 const when = (iso: string, opts: Intl.DateTimeFormatOptions = { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) =>
   new Date(iso).toLocaleString(undefined, opts);
@@ -87,8 +87,8 @@ export default function Meeting() {
                   onPress={() => void act((s, tok) => s.api.rsvp(tok, id, r as 'yes' | 'no', o.occurrenceStart))} />
               )) : null}
               {you.canRun && o.sessionStatus !== 'in_progress' ? <Button label="Move" kind="link" onPress={() => setMoving(moving === o.occurrenceStart ? null : o.occurrenceStart)} /> : null}
-              {you.canRun && o.sessionStatus !== 'in_progress' ? (
-                <Button label="Cancel this one" kind="link" onPress={() => void act(async (s, tok) => {
+              {you.canRun && m.recurrence && o.sessionStatus !== 'in_progress' ? (
+                <ConfirmButton label="Cancel this one" question={`Cancel “${m.title}” on ${new Date(o.startsAt).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}? The other meetings in the series stay.`} yes="Cancel this one" no="Keep it" onConfirm={() => void act(async (s, tok) => {
                   const r = await s.api.openMeetingSession(tok, id, o.occurrenceStart);
                   await s.api.changeMeetingSession(tok, r.session.id, { cancel: true });
                 })} />
@@ -123,8 +123,9 @@ export default function Meeting() {
 
       {you.canRun && !cancelled ? (
         <View style={{ marginTop: 16, marginBottom: 24 }}>
-          <Button label={m.recurrence ? 'Cancel the whole series' : 'Cancel the meeting'} kind="secondary"
-            onPress={() => void act((s, tok) => s.api.cancelMeeting(tok, id))} />
+          <ConfirmButton label={m.recurrence ? 'Cancel the whole series' : 'Cancel the meeting'} kind="secondary"
+            question={m.recurrence ? `Cancel every coming “${m.title}”? Everyone invited is told. It cannot be brought back.` : `Cancel “${m.title}”? Everyone invited is told. It cannot be brought back.`}
+            yes={m.recurrence ? 'Cancel the series' : 'Cancel the meeting'} no="Keep it" onConfirm={() => void act((s, tok) => s.api.cancelMeeting(tok, id))} />
         </View>
       ) : null}
     </Screen>

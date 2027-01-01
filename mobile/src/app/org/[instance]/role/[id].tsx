@@ -9,7 +9,7 @@ import { ROLE_ACTIONS, SKILL_LEVEL_LABELS } from '@coactos/client-core';
 import { BoardIcon } from '../../../../icons';
 import { RoleRequestCard } from '../../../../role-request-card';
 import { PERIOD_LABEL, money, spendingLeft, toMinor } from '../../../../role-words';
-import { Actions, Badge, Body, Button, Card, ErrorText, Field, PersonPicker, Row, Screen, SectionTitle, useTheme } from '../../../../ui';
+import { Actions, Badge, Body, Button, ConfirmButton, Card, ErrorText, Field, PersonPicker, Row, Screen, SectionTitle, useTheme } from '../../../../ui';
 
 /** Today where the person is, as YYYY-MM-DD. */
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
@@ -134,8 +134,9 @@ export default function Role() {
           <Text style={{ color: t.muted, fontSize: 14 }}>since {new Date(a.respondedAt!).toLocaleDateString()}</Text>
           {signedBy(a).length ? <Text style={{ color: t.ok, fontSize: 14 }}>✓ Signed by {signedBy(a).join(' and ')}</Text> : null}
           {can.assign || a.did === me?.did ? (
-            <Button label={a.did === me?.did ? 'Step down' : 'End this assignment'} kind="link"
-              onPress={() => void act((s, tok) => s.api.endRoleAssignment(tok, a.id))} />
+            <ConfirmButton label={a.did === me?.did ? 'Step down' : 'End this assignment'}
+              question={a.did === me?.did ? 'Step down from this role? You lose what it lets you do. To have it again, it has to be given to you again.' : `End this role for ${a.displayName}? They lose what it lets them do.`}
+              yes={a.did === me?.did ? 'Step down' : 'End it'} onConfirm={() => void act((s, tok) => s.api.endRoleAssignment(tok, a.id))} />
           ) : null}
         </View>
       ))}
