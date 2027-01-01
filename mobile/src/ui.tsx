@@ -1,5 +1,5 @@
 /** The parts every screen is made of. Colours and sizes come from theme.ts. */
-import { Children, cloneElement, Fragment, isValidElement, useState, type ReactElement, type ReactNode, type Ref } from 'react';
+import { Children, cloneElement, createContext, Fragment, isValidElement, useContext, useState, type ReactElement, type ReactNode, type Ref } from 'react';
 import {
   ActivityIndicator, Pressable, ScrollView, Text, TextInput, View,
   type TextInputProps,
@@ -7,7 +7,7 @@ import {
 import { Avatar } from './avatar';
 import * as Clipboard from 'expo-clipboard';
 import { Bell } from './bell';
-import { ChevronLeftIcon, ChevronRightIcon, LinkIcon } from './icons';
+import { ChevronLeftIcon, ChevronRightIcon, InfoIcon, LinkIcon, PlusIcon } from './icons';
 import { LobbyButton } from './lobby-button';
 import { OrgStrip } from './org-strip';
 import { CONTROL, HEADING, MONO, PAGE_WIDTH, TOP_INSET, useTheme, WIDE_PAGE } from './theme';
@@ -32,9 +32,20 @@ export function TopBar({ children, wide, below }: { children?: ReactNode; wide?:
   );
 }
 
-export function PageTitle({ children }: { children: ReactNode }) {
+/** `about` is opened with an information icon next to the title; `action` stands at the end of its line. */
+export function PageTitle({ children, about, action }: { children: string; about?: ReactNode; action?: ReactNode }) {
   const t = useTheme();
-  return <Text accessibilityRole="header" style={{ color: t.deep, fontFamily: HEADING, fontSize: 28, lineHeight: 34, fontWeight: '800', letterSpacing: -0.4, marginBottom: 14 }}>{children}</Text>;
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 14 }}>
+        <Text accessibilityRole="header" style={{ flexShrink: 1, color: t.deep, fontFamily: HEADING, fontSize: 28, lineHeight: 34, fontWeight: '800', letterSpacing: -0.4 }}>{children}</Text>
+        {about ? <IconButton label={`About ${children}`} bordered={false} icon={<InfoIcon color={t.accent} size={21} />} onPress={() => setOpen(!open)} /> : null}
+        {action ? <><View style={{ flex: 1 }} />{action}</> : null}
+      </View>
+      {about && open ? <View style={{ backgroundColor: t.tint, borderRadius: 18, padding: 18, paddingBottom: 6, marginBottom: 12 }}>{withActions(about)}</View> : null}
+    </>
+  );
 }
 
 /**
@@ -88,6 +99,89 @@ export function Fold({ title, preview, children }: { title: string; preview?: Re
   );
 }
 
+/**
+ * One line that opens into a list: what it is, how many there are, an explanation behind the information
+ * icon and a way to add one. Its content is made only while it is open.
+ */
+export function ListSection({ icon, title, summary, about, addLabel, onAdd, children }: {
+  icon: ReactNode; title: string; summary: string; about: string; addLabel: string; onAdd: () => void; children: ReactNode;
+}) {
+  const t = useTheme();
+  const [open, setOpen] = useState(false);
+  const [info, setInfo] = useState(false);
+  return (
+    <Card flush>
+      <View>
+        {/* The whole line opens it; the small buttons lie on top. */}
+        <Pressable onPress={() => setOpen(!open)} accessibilityRole="button" aria-expanded={open} accessibilityLabel={`${title}, ${summary}`}
+          style={({ pressed }) => ({ position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, backgroundColor: pressed ? t.tint : 'transparent' })} />
+        <View pointerEvents="box-none" style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 68, paddingLeft: 16, paddingRight: 10, paddingVertical: 8 }}>
+          <View pointerEvents="none">{icon}</View>
+          <View pointerEvents="box-none" style={{ flex: 1 }}>
+            <View pointerEvents="box-none" style={{ flexDirection: 'row', alignItems: 'center' }}>
+              <View pointerEvents="none" style={{ flexShrink: 1 }}><CardTitle>{title}</CardTitle></View>
+              <IconButton label={`About ${title}`} bordered={false} icon={<InfoIcon color={t.muted} size={18} />} onPress={() => setInfo(!info)} />
+            </View>
+            <View pointerEvents="none"><Text style={{ color: t.muted, fontSize: 14, lineHeight: 19, marginTop: -4 }}>{summary}</Text></View>
+          </View>
+          <IconButton label={addLabel} bordered={false} icon={<PlusIcon color={t.accent} size={22} />} onPress={onAdd} />
+          <View pointerEvents="none" style={{ transform: [{ rotate: open ? '-90deg' : '90deg' }] }}><ChevronRightIcon color={t.deep} size={22} /></View>
+        </View>
+      </View>
+      {info ? <View style={{ backgroundColor: t.tint, paddingHorizontal: 16, paddingTop: 12 }}><Body>{about}</Body></View> : null}
+      {open ? children : null}
+    </Card>
+  );
+}
+
+/** One thing in a `ListSection`. */
+export function SectionRow({ title, subtitle, onPress, badge }: { title: string; subtitle?: string; onPress: () => void; badge?: ReactNode }) {
+  const t = useTheme();
+  return (
+    <Pressable onPress={onPress} accessibilityRole="button"
+      style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 60, paddingHorizontal: 16, paddingVertical: 9, borderTopWidth: 1, borderTopColor: t.border, backgroundColor: pressed ? t.tint : 'transparent' })}>
+      <View style={{ flex: 1 }}>
+        <Text style={{ color: t.fg, fontSize: 16, lineHeight: 22, fontWeight: '600' }}>{title}</Text>
+        {subtitle ? <Text style={{ color: t.muted, fontSize: 14, lineHeight: 19 }}>{subtitle}</Text> : null}
+      </View>
+      {badge}
+      <ChevronRightIcon color={t.muted} size={18} />
+    </Pressable>
+  );
+}
+
+/** Anything else in a `ListSection`, with room around it. */
+export function SectionPart({ children }: { children: ReactNode }) {
+  const t = useTheme();
+  return <View style={{ borderTopWidth: 1, borderTopColor: t.border, paddingHorizontal: 16, paddingTop: 12 }}>{withActions(children)}</View>;
+}
+
+/** A small heading between two kinds of things in one `ListSection`. */
+export function SectionLabel({ children }: { children: string }) {
+  const t = useTheme();
+  return <Text accessibilityRole="header" style={{ color: t.muted, fontSize: 14, fontWeight: '700', borderTopWidth: 1, borderTopColor: t.border, paddingHorizontal: 16, paddingTop: 12, paddingBottom: 6 }}>{children}</Text>;
+}
+
+const FEW = 3;
+/** The first few, and the rest when asked for. `things` names them: "documents". */
+export function ShortList<T>({ items, things, render }: { items: readonly T[]; things: string; render: (item: T) => ReactNode }) {
+  const t = useTheme();
+  const [all, setAll] = useState(false);
+  // A button that would bring only one more takes as much room as that one.
+  const long = items.length > FEW + 1;
+  return (
+    <>
+      {(long && !all ? items.slice(0, FEW) : items).map(render)}
+      {long ? (
+        <Pressable onPress={() => setAll(!all)} accessibilityRole="button"
+          style={({ pressed }) => ({ minHeight: CONTROL + 2, alignItems: 'center', justifyContent: 'center', borderTopWidth: 1, borderTopColor: t.border, backgroundColor: pressed ? t.tint : 'transparent' })}>
+          <Text style={{ color: t.accent, fontSize: 15, fontWeight: '700' }}>{all ? 'Show fewer' : `Show all ${items.length} ${things}`}</Text>
+        </Pressable>
+      ) : null}
+    </>
+  );
+}
+
 /** The title of a card. */
 export function CardTitle({ children }: { children: ReactNode }) {
   const t = useTheme();
@@ -135,16 +229,22 @@ export function EmptyState({ icon, title, hint }: { icon?: ReactNode; title: str
 
 // ── buttons ─────────────────────────────────────────────────────────────────
 
+/** True inside `Actions`, which does the spacing there. Anywhere else a button brings its own, so none ever touches its neighbour. */
+const InActions = createContext(false);
+const ROOM = 10;
+
 /** Buttons that belong together: side by side, wrapping onto the next line when there is no room. */
 export function Actions({ children, even }: { children: ReactNode; /** All as wide as each other, filling the line. */ even?: boolean }) {
   if (even) {
     return (
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10, marginBottom: 10 }}>
+      <InActions.Provider value>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginVertical: ROOM }}>
         {Children.toArray(children).map((c, i) => <View key={i} style={{ flexGrow: 1, flexBasis: 140 }}>{isValidElement(c) && c.type === Button ? cloneElement(c as ReactElement<{ full?: boolean }>, { full: true }) : c}</View>)}
       </View>
+      </InActions.Provider>
     );
   }
-  return <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginTop: 10, marginBottom: 10 }}>{children}</View>;
+  return <InActions.Provider value><View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginVertical: ROOM }}>{children}</View></InActions.Provider>;
 }
 
 /** Takes conditional groups (`<>…</>`) and rows of buttons apart, so what is next to each other on screen is next to each other here. */
@@ -176,6 +276,7 @@ export function Button({ label, icon, onPress, kind = 'primary', busy, disabled,
 }) {
   const t = useTheme();
   const off = disabled || busy;
+  const spaced = useContext(InActions);
   const look = {
     primary: { bg: t.accent, line: t.accent, text: t.onAccent },
     secondary: { bg: t.card, line: t.accent, text: t.accent },
@@ -190,7 +291,7 @@ export function Button({ label, icon, onPress, kind = 'primary', busy, disabled,
       accessibilityRole="button"
       aria-disabled={!!off} aria-busy={!!busy}
       style={({ pressed }) => ({
-        flexDirection: 'row', alignItems: 'center', justifyContent: 'center', alignSelf: full ? 'stretch' : 'flex-start', maxWidth: '100%', minHeight: CONTROL, minWidth: CONTROL,
+        flexDirection: 'row', alignItems: 'center', justifyContent: 'center', alignSelf: full ? 'stretch' : 'flex-start', maxWidth: '100%', minHeight: CONTROL, minWidth: CONTROL, marginVertical: spaced ? 0 : ROOM,
         paddingHorizontal: 16, paddingVertical: 8, borderRadius: CONTROL / 2, borderWidth: 1.5, backgroundColor: look.bg, borderColor: look.line, opacity: off ? 0.45 : pressed ? 0.75 : 1,
       })}
     >

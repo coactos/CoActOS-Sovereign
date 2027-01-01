@@ -46,6 +46,7 @@ export type GovernedAction =
   | 'group.formalize'
   | 'role.define'
   | 'role.assign'
+  | 'content.share'
   | 'decision.start'
   | 'vote.start'
   | 'tension.raise'
@@ -82,6 +83,7 @@ export const GOVERNED_ACTIONS: readonly ActionInfo[] = [
   { action: 'group.formalize', label: 'Make a group formal', description: 'Turn a group into its own verified community. Signed on the phone.', orgOnly: true, inGroup: true },
   { action: 'role.define', label: 'Define roles', description: 'Create, edit and archive roles. In a Space, team or project, only people in it can, organization admins included.', orgOnly: false, inGroup: true },
   { action: 'role.assign', label: 'Assign roles', description: 'Offer roles to people, end others’ roles, and answer requests for a role. In a Space, team or project, only people in it can, organization admins included.', orgOnly: false, inGroup: true },
+  { action: 'content.share', label: 'Share links and documents', description: 'Add links and documents to a Space, team or project, and write in its documents. All its members can open them either way.', orgOnly: false, inGroup: true },
   { action: 'decision.start', label: 'Start a decision', description: 'Propose something and open a decision process (consent, advice, …).', orgOnly: false, inGroup: true },
   { action: 'vote.start', label: 'Start a quick vote', description: 'Open a quick vote (yes/no, choice, ranking).', orgOnly: false, inGroup: true },
   { action: 'tension.raise', label: 'Raise a tension', description: 'Name a gap between how things are and how they could be.', orgOnly: false, inGroup: true },
@@ -126,6 +128,7 @@ export const DEFAULT_RULES: Readonly<Record<GovernedAction, RuleCondition>> = {
   'group.formalize': { all: [{ actor_is_group_admin: true }, { actor_is_org_admin: true }] },
   'role.define': ADMINS,
   'role.assign': ADMINS,
+  'content.share': MEMBERS,
   'decision.start': MEMBERS,
   'vote.start': MEMBERS,
   'tension.raise': MEMBERS,
@@ -146,6 +149,40 @@ export const DEFAULT_RULES: Readonly<Record<GovernedAction, RuleCondition>> = {
  * organization admins; a group's roles are for its own.
  */
 const GROUP_DEFAULTS: Partial<Record<GovernedAction, RuleCondition>> = { 'role.define': OWN_ADMINS, 'role.assign': OWN_ADMINS };
+
+// ── what members can do, asked when a group is made ────────────────────────
+
+export interface MemberChoice { key: string; label: string; description: string; actions: readonly GovernedAction[] }
+/** The rules someone making a Space, team or project is asked about. All the others are on its Rules page. */
+export const MEMBER_CHOICES: readonly MemberChoice[] = [
+  { key: 'share', label: 'Share links and documents', description: 'Everyone in it can open them either way.', actions: ['content.share'] },
+  { key: 'propose', label: 'Start decisions and votes', description: 'And raise tensions.', actions: ['decision.start', 'vote.start', 'tension.raise'] },
+  { key: 'meet', label: 'Schedule meetings', description: '', actions: ['meeting.schedule'] },
+  { key: 'groups', label: 'Start teams and projects in it', description: '', actions: ['group.create'] },
+  { key: 'people', label: 'Add and remove people', description: 'Anyone can leave on their own.', actions: ['group.members'] },
+];
+/** `other`: a rule of the organization or the group above that is neither, such as one for the holders of a role. */
+export type MemberChoiceValue = 'members' | 'admins' | 'other';
+
+/** What a new group would get from the rules above it. Null when the server does not know these rules yet. */
+export function inheritedChoice(choice: MemberChoice, above: ReadonlyArray<{ action: GovernedAction; condition: RuleCondition; source: RuleSource }>): MemberChoiceValue | null {
+  const values = choice.actions.map((action): MemberChoiceValue | null => {
+    const rule = above.find((r) => r.action === action);
+    if (!rule) return null;
+    // Who is in a group is for its own admins, whatever the organization's rule says.
+    if (action === 'group.members' && rule.source.kind !== 'group') return 'admins';
+    const may = (groupMember: boolean, groupAdmin: boolean) => evaluateRule(rule.condition, { verifiedMember: true, groupMember, groupAdmin, orgAdmin: false, roleIds: new Set() });
+    return may(true, false) ? 'members' : may(true, true) ? 'admins' : 'other';
+  });
+  if (values.includes(null)) return null;
+  return values.every((v) => v === values[0]) ? values[0] : 'other';
+}
+
+/** The rule to set for a choice that differs from what is inherited. */
+export function choiceRule(action: GovernedAction, value: 'members' | 'admins'): RuleCondition {
+  if (action === 'group.members') return value === 'members' ? { actor_is_group_member: true } : OWN_ADMINS;
+  return value === 'members' ? MEMBERS : ADMINS;
+}
 
 // ── evaluation ─────────────────────────────────────────────────────────────
 

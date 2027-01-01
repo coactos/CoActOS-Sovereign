@@ -30,6 +30,7 @@ export default function Role() {
     };
   }, [id]);
   const [offering, setOffering] = useState(false);
+  const [archiving, setArchiving] = useState(false);
   const [message, setMessage] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
   const [spendNotice, setSpendNotice] = useState<string | null>(null);
@@ -47,6 +48,7 @@ export default function Role() {
   if (!data) return <Screen title="Role" onBack={() => router.back()}><ErrorText error={error} /></Screen>;
   const { role, assignments, interests, can, spending, tasks, requests, skillHolders, canHire } = data;
   const mine = assignments.find((a) => a.did === me?.did && (a.status === 'draft' || a.status === 'offered' || a.status === 'accepted'));
+  const holders = assignments.filter((a) => a.status === 'accepted').length;
   const myInterest = interests.find((i) => i.did === me?.did && i.status === 'open');
   const open = assignments.filter((a) => a.status === 'draft' || a.status === 'offered' || a.status === 'accepted');
   const signedBy = (a: (typeof assignments)[number]) => a.signatures.filter((x) => x.signedAt && !x.revokedAt).map((x) => x.displayName);
@@ -212,7 +214,18 @@ export default function Role() {
       {can.define && !role.archived ? (
         <>
           <Button label="Edit this role" kind="secondary" onPress={() => router.push(`${base}/edit-role/${id}` as never)} />
-          <Button label="Archive this role" kind="link" onPress={() => void act((s, tok) => s.api.archiveRole(tok, id))} />
+          {/* Last on the page, away from editing. */}
+          <View style={{ marginTop: 24 }}>
+            {archiving ? (
+              <>
+                <Body>{holders ? `${holders === 1 ? 'One person holds' : `${holders} people hold`} this role. It ends for them right away, and so do open offers and requests.` : 'Open offers and requests for this role end right away.'} An archived role can’t be brought back.</Body>
+                <Actions even>
+                  <Button label="Archive it" kind="danger" onPress={() => { setArchiving(false); void act((s, tok) => s.api.archiveRole(tok, id)); }} />
+                  <Button label="Keep it" kind="secondary" onPress={() => setArchiving(false)} />
+                </Actions>
+              </>
+            ) : <Button label="Archive this role" kind="link" onPress={() => setArchiving(true)} />}
+          </View>
         </>
       ) : null}
     </Screen>

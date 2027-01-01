@@ -1,4 +1,4 @@
-/** Assets (D-34): Space-scoped, admin-write, member-read, VTA-keyed. Skills: member-skills.test.ts. */
+/** Assets (D-34): Space-scoped, VTA-keyed, changed by who added them or an admin. Who may add: sharing.test.ts. Skills: member-skills.test.ts. */
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { InstanceClient } from '@coactos/client-core';
@@ -38,5 +38,5 @@ test('assets: a Space holds documents as a reference or pinned, with a version c
   assert.equal(a2.binding, 'pinned');
   assert.equal(a2.version, 2);
 
-  await assert.rejects(api().createSpaceAsset(await tok(grace), circle.id, { name: 'x', contentRef: 'https://x' }), (e) => status(e) === 403);
+  await assert.rejects(api().addSpaceAssetVersion(await tok(grace), circle.id, a.id, { contentRef: 'https://x' }), (e) => status(e) === 403);
 });

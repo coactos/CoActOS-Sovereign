@@ -13,6 +13,19 @@ export function backupReminder(s: BackupStatus, now: number): Reminder {
   return days >= 30 ? 'old' : days >= 7 ? 'changed' : 'none';
 }
 
+/** A new phone has little to lose in its first days. */
+const FIRST_DAYS = 3;
+/**
+ * Whether to say so in the notifications. Less often than on the backup's own page: only when none was ever
+ * made, or the last one is a month old and things changed since. `since` is when this phone began to
+ * count; `later` is until when the person asked not to hear of it.
+ */
+export function backupDue(s: BackupStatus, now: number, since: number, later: number): boolean {
+  if (now < later) return false;
+  const r = backupReminder(s, now);
+  return r === 'old' || (r === 'never' && daysSince(since, now) >= FIRST_DAYS);
+}
+
 export function lastBackupText(madeAt: number | null, now: number): string {
   if (madeAt === null) return 'No backup yet.';
   const days = daysSince(madeAt, now);

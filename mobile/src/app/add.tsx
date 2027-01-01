@@ -15,6 +15,7 @@ import { buildCoactosLink, parseCoactosLink, type CoactosLink } from '@coactos/c
 import { getDevice } from '../device';
 import { orgParam } from '../session';
 import { linkUsed } from '../open-link';
+import { currentOrg } from '../shell-client';
 import { QrScanner } from '../qr-scanner';
 import { Body, Button, Card, ErrorText, Field, Screen } from '../ui';
 
@@ -111,6 +112,7 @@ export default function Add() {
         }
         await d.instances.save({ url: joined.instance, orgName: joined.orgName, role: joined.role });
         linkUsed(buildCoactosLink(link));
+        currentOrg.set(joined.instance);
         router.replace(`/org/${orgParam(joined.instance)}`);
       }
     } catch (e) {

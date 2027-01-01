@@ -1,12 +1,11 @@
-/** The backup of this phone, in the Personal Space: when the last one was made, and making one. */
+/** The backup of this phone: when the last one was made, and making one. */
 import { useCallback, useState } from 'react';
 import { Text } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { backupStatus, confirmBackup, makeBackup, type MadeBackup } from './backup';
 import { backupReminder, lastBackupText, type BackupStatus } from './backup-reminder';
-import { waitingForChoice } from './restored-orgs';
-import { knownOrgs } from './session';
-import { Body, Button, Card, ErrorText, SectionTitle, useTheme } from './ui';
+import { checkPhone } from './phone-notices';
+import { Body, Button, Card, ErrorText, useTheme } from './ui';
 
 const REMINDERS = {
   none: null,
@@ -19,7 +18,6 @@ export function BackupSection() {
   const t = useTheme();
   const router = useRouter();
   const [status, setStatus] = useState<BackupStatus | null>(null);
-  const [waiting, setWaiting] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [made, setMade] = useState<MadeBackup | null>(null);
@@ -27,11 +25,6 @@ export function BackupSection() {
 
   const load = useCallback(() => {
     backupStatus().then(setStatus, (e: Error) => setError(e.message));
-    void (async () => {
-      const orgs = await knownOrgs();
-      const urls = await waitingForChoice(orgs.map((o) => o.url));
-      setWaiting(orgs.filter((o) => urls.includes(o.url)).map((o) => o.orgName));
-    })().catch(() => { /* shown again next time */ });
   }, []);
   useFocusEffect(load);
 
@@ -48,7 +41,7 @@ export function BackupSection() {
   const answer = async (elsewhere: boolean) => {
     setBusy(true); setError(null);
     try {
-      if (elsewhere) { await confirmBackup(made!); load(); }
+      if (elsewhere) { await confirmBackup(made!); load(); void checkPhone(true); }
       setNote(elsewhere ? `Good. Your backup is ${made!.name}. You need that file and your 24 words to restore it.`
         : 'Then it does not count as your backup yet. If this phone is lost, a copy on it is lost too. Make a backup again and choose another place.');
       setMade(null);
@@ -58,18 +51,11 @@ export function BackupSection() {
   const reminder = status ? REMINDERS[backupReminder(status, Date.now())] : null;
   return (
     <>
-      {waiting.length ? (
-        <Card>
-          <Body>You restored this phone. {waiting.join(' and ')} may still have skills or a profile of yours. Nothing is sent there until that is settled.</Body>
-          <Button label="See what is there" onPress={() => router.push('/restored' as never)} />
-        </Card>
-      ) : null}
-      <SectionTitle>Backup</SectionTitle>
       <Card>
         <Text style={{ color: t.fg, fontSize: 16, fontWeight: '600' }}>{status ? lastBackupText(status.madeAt, Date.now()) : 'Checking your last backup…'}</Text>
         {reminder ? <Body>{reminder}</Body> : null}
-        <Body muted>One encrypted file with your organizations, documents, assets, skills, profiles and connections. No organization gets it.</Body>
-        <Body muted>Only your 24 words open it, so keep those on paper, apart from the file. Not included: the files your assets point to, chat keys, and Spaces and invitations kept by this phone’s own trust agent.</Body>
+        <Body muted>One encrypted file with your organizations, documents, links, skills, profiles and connections. No organization gets it.</Body>
+        <Body muted>Only your 24 words open it, so keep those on paper, apart from the file. Not included: the things your links lead to, chat keys, and Spaces and invitations kept by this phone’s own trust agent.</Body>
         <ErrorText error={error} />
         {note ? <Body>{note}</Body> : null}
         {made ? (

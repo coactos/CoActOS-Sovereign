@@ -19,7 +19,7 @@ export const SPACE_MODULES = [
   { key: 'metrics',   label: 'Metrics',    description: 'Activity and outcomes over time.' },
   // Ported from the SaaS schemas (D-34), re-keyed to circle_id + identity_uuid (VTA uuid).
   { key: 'skills',    label: 'Skills',     description: 'The Space’s vocabulary and who holds each.' },
-  { key: 'assets',    label: 'Assets',     description: 'Files and links the Space keeps.' },
+  { key: 'assets',    label: 'Links',      description: 'Links its members share, to websites, folders and files.' },
   { key: 'documents', label: 'Documents',  description: 'Co-edited documents with an activity log.' },
   { key: 'workboards', label: 'Workboards', description: 'Kanban boards with tasks and columns.' },
   { key: 'finances', label: 'Finances', description: 'Budgets, revenues, expenses and the bank balance for this Space.' },

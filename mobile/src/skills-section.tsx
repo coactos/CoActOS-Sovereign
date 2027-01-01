@@ -9,13 +9,14 @@ import { sameOrg, skillsInOrg, skillsPending } from './org-skills';
 import { IS_WEB, knownOrgs } from './session';
 import { recordedSkills, syncSkills } from './skill-sync';
 import { useLoad } from './use-load';
-import { Actions, Body, Button, Card, Checkbox, ErrorText, Field, SectionTitle, Segmented, useTheme } from './ui';
+import { SkillsIcon } from './icons';
+import { Body, Button, Card, Checkbox, ErrorText, Field, ListSection, Screen, SectionPart, SectionRow, SectionTitle, Segmented, ShortList, useTheme } from './ui';
 
 const LEVEL_OPTIONS = SKILL_LEVELS.map((l) => [l, SKILL_LEVEL_LABELS[l]] as [SkillLevel, string]);
 const BLANK = { name: '', category: '', description: '', mastery: 'learning' as SkillLevel };
 
-function SkillForm({ initial, saveLabel, onSave, onCancel, busy }: {
-  initial: typeof BLANK; saveLabel: string; onSave: (v: typeof BLANK) => Promise<boolean>; onCancel?: () => void; busy: boolean;
+function SkillForm({ initial, saveLabel, onSave, busy }: {
+  initial: typeof BLANK; saveLabel: string; onSave: (v: typeof BLANK) => Promise<boolean>; busy: boolean;
 }) {
   const [v, setV] = useState(initial);
   return (
@@ -24,22 +25,28 @@ function SkillForm({ initial, saveLabel, onSave, onCancel, busy }: {
       <Field label="Category (optional)" value={v.category} onChangeText={(category) => setV({ ...v, category })} />
       <Field label="Description (optional)" value={v.description} onChangeText={(description) => setV({ ...v, description })} multiline />
       <Segmented label="Level" value={v.mastery} options={LEVEL_OPTIONS} onChange={(mastery) => setV({ ...v, mastery })} />
-      <Button label={saveLabel} busy={busy} disabled={!v.name.trim()} onPress={() => void onSave(v).then((ok) => { if (ok) setV(initial); })} />
-      {onCancel ? <Button label="Cancel" kind="ghost" onPress={onCancel} /> : null}
+      <Button label={saveLabel} busy={busy} disabled={!v.name.trim()} onPress={() => void onSave(v)} />
     </>
   );
 }
 
+/** What organizations see of one skill. */
+const shownTo = (s: Skill, orgs: { url: string; orgName: string }[]): string => {
+  const hidden = orgs.filter((o) => s.hiddenFrom.some((h) => sameOrg(h, o.url)));
+  if (!orgs.length) return s.category;
+  if (!hidden.length) return orgs.length === 1 ? `Shown to ${orgs[0].orgName}` : `Shown to all ${orgs.length} organizations`;
+  return hidden.length === orgs.length ? 'Only you see it' : `Hidden from ${hidden.map((o) => o.orgName).join(', ')}`;
+};
+
 export function SkillsSection() {
   const t = useTheme();
+  const router = useRouter();
   const [skills, setSkills] = useState<Skill[] | null>(null);
   const [sync, setSync] = useState<SkillSyncState | null>(null);
   const [orgs, setOrgs] = useState<{ url: string; orgName: string }[]>([]);
   const [offers, setOffers] = useState<SkillOffer[]>([]);
   const [suggestions, setSuggestions] = useState<SkillSuggestion[]>([]);
   const [skip, setSkip] = useState<string[]>([]);
-  const [editing, setEditing] = useState<string | null>(null);
-  const [removing, setRemoving] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -62,93 +69,109 @@ export function SkillsSection() {
     })();
   }, [load, send, ask]));
 
-  const change = async (fn: () => Promise<unknown>): Promise<boolean> => {
+  const decide = async (take: string[]) => {
     setBusy(true); setError(null); setMessage(null);
     try {
-      await fn();
+      const r = await skillStore.decide(offers, take);
+      setSuggestions([]); setSkip([]);
+      if (take.length) setMessage(`${r.added} added, ${r.raised} raised to the level on record.`);
       await load();
       void send().catch((e: Error) => setError(e.message));
-      return true;
-    } catch (e) { setError((e as Error).message); return false; } finally { setBusy(false); }
+    } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   };
 
-  const decide = (take: string[]) => change(async () => {
-    const r = await skillStore.decide(offers, take);
-    setSuggestions([]); setSkip([]);
-    if (take.length) setMessage(`${r.added} added, ${r.raised} raised to the level on record.`);
-  });
-
+  const partly = skills?.filter((s) => orgs.some((o) => s.hiddenFrom.some((h) => sameOrg(h, o.url)))).length ?? 0;
+  const waiting = sync && sync.revision > 0 ? orgs.filter((o) => skillsPending(sync, o.url).pending) : [];
+  const summary = !skills ? '…' : [
+    skills.length ? String(skills.length) : 'None yet',
+    partly ? `${partly} not shown everywhere` : '',
+    suggestions.length ? `${suggestions.length} to look at` : '',
+  ].filter(Boolean).join(' · ');
   return (
     <>
-      <SectionTitle>Your skills</SectionTitle>
-      <Body muted>Your skills are yours and come with you. Every organization you join gets a copy, and all its members can see it. Untick an organization to hide a skill from it.</Body>
       <ErrorText error={error} />
-      {message ? <Body muted>{message}</Body> : null}
-
-      {suggestions.length ? (
-        <Card>
-          <Text style={{ color: t.fg, fontSize: 16, fontWeight: '600' }}>Skills already on record for you</Text>
-          <Body muted>Your organizations have these levels for you. Some may have been set by an admin. Choose which to add to your own skills; all your organizations will then see them unless you hide them.</Body>
-          {suggestions.map((s) => (
-            <View key={s.key}>
-              <Checkbox label={`${s.name} · ${SKILL_LEVEL_LABELS[s.mastery]}`} checked={!skip.includes(s.key)}
-                onChange={(on) => setSkip(on ? skip.filter((k) => k !== s.key) : [...skip, s.key])} />
-              {s.levels.length > 1
-                ? <Body muted style={{ fontSize: 14 }}>Recorded as {s.levels.map((l) => SKILL_LEVEL_LABELS[l]).join(' and ')}; the highest is used.</Body> : null}
-              {s.current ? <Body muted style={{ fontSize: 14 }}>You have this as {SKILL_LEVEL_LABELS[s.current]}; adding it raises your level.</Body> : null}
-            </View>
-          ))}
-          <Button label="Add the ticked skills" busy={busy} disabled={suggestions.every((s) => skip.includes(s.key))}
-            onPress={() => void decide(suggestions.map((s) => s.key).filter((k) => !skip.includes(k)))} />
-          <Button label="Add none, and do not ask again" kind="ghost" onPress={() => void decide([])} />
-        </Card>
-      ) : null}
-
-      {sync && sync.revision > 0 ? orgs.map((o) => {
-        const { pending, error: why } = skillsPending(sync, o.url);
-        return (
-          <Text key={o.url} style={{ color: t.muted, fontSize: 14 }}>
-            {o.orgName}: {pending ? `waiting to be updated, will try again${why ? ` (${why})` : ''}` : 'up to date'}
-          </Text>
-        );
-      }) : null}
-
-      {skills?.length === 0 ? <Body muted>No skills yet.</Body> : null}
-      {skills?.map((s) => (
-        <Card key={s.uuid}>
-          {editing === s.uuid ? (
-            <SkillForm initial={{ name: s.name, category: s.category, description: s.description, mastery: s.mastery }} saveLabel="Save" busy={busy}
-              onSave={async (v) => { const ok = await change(() => skillStore.update(s.uuid, v)); if (ok) setEditing(null); return ok; }}
-              onCancel={() => setEditing(null)} />
-          ) : (
-            <>
-              <Text style={{ color: t.fg, fontSize: 16, fontWeight: '600' }}>{s.name} · {SKILL_LEVEL_LABELS[s.mastery]}</Text>
-              {s.category ? <Text style={{ color: t.muted, fontSize: 14 }}>{s.category}</Text> : null}
-              {s.description ? <Text style={{ color: t.muted, fontSize: 14 }}>{s.description}</Text> : null}
-              {orgs.map((o) => {
-                const visible = !s.hiddenFrom.some((h) => sameOrg(h, o.url));
-                return (
-                  <Checkbox key={o.url} label={`Shown to ${o.orgName}`} checked={visible}
-                    onChange={(on) => void change(() => skillStore.setHidden(s.uuid, o.url, !on))} />
-                );
-              })}
-              <Actions>
-                <Button label="Edit" kind="link" onPress={() => { setRemoving(null); setEditing(s.uuid); }} />
-                {removing === s.uuid ? (
-                  <>
-                    <Button label="Remove it everywhere" kind="link" busy={busy} onPress={() => { setRemoving(null); void change(() => skillStore.remove(s.uuid)); }} />
-                    <Button label="Keep it" kind="link" onPress={() => setRemoving(null)} />
-                  </>
-                ) : <Button label="Remove" kind="link" onPress={() => setRemoving(s.uuid)} />}
-              </Actions>
-            </>
-          )}
-        </Card>
-      ))}
-
-      <SectionTitle>Add a skill</SectionTitle>
-      <SkillForm initial={BLANK} saveLabel="Add skill" busy={busy} onSave={(v) => change(() => skillStore.create(v))} />
+      <ListSection icon={<SkillsIcon color={t.accent} size={22} />} title="Skills" summary={summary} addLabel="Add a skill" onAdd={() => router.push('/my-skill/new' as never)}
+        about="What you are good at, or learning. Your skills are yours and come with you: every organization you join gets a copy that all its members can see, so that people know who to ask. Open a skill to change it or to hide it from an organization.">
+        {suggestions.length ? (
+          <SectionPart>
+            <Text style={{ color: t.fg, fontSize: 16, fontWeight: '600' }}>Skills already on record for you</Text>
+            <Body muted>Your organizations have these levels for you. Some may have been set by an admin. Choose which to add to your own skills; all your organizations will then see them unless you hide them.</Body>
+            {suggestions.map((s) => (
+              <View key={s.key}>
+                <Checkbox label={`${s.name} · ${SKILL_LEVEL_LABELS[s.mastery]}`} checked={!skip.includes(s.key)}
+                  onChange={(on) => setSkip(on ? skip.filter((k) => k !== s.key) : [...skip, s.key])} />
+                {s.levels.length > 1
+                  ? <Body muted style={{ fontSize: 14 }}>Recorded as {s.levels.map((l) => SKILL_LEVEL_LABELS[l]).join(' and ')}; the highest is used.</Body> : null}
+                {s.current ? <Body muted style={{ fontSize: 14 }}>You have this as {SKILL_LEVEL_LABELS[s.current]}; adding it raises your level.</Body> : null}
+              </View>
+            ))}
+            <Button label="Add the ticked skills" busy={busy} disabled={suggestions.every((s) => skip.includes(s.key))}
+              onPress={() => void decide(suggestions.map((s) => s.key).filter((k) => !skip.includes(k)))} />
+            <Button label="Add none, and do not ask again" kind="ghost" onPress={() => void decide([])} />
+          </SectionPart>
+        ) : null}
+        {message ? <SectionPart><Body muted>{message}</Body></SectionPart> : null}
+        {waiting.length ? <SectionPart><Body muted style={{ fontSize: 14 }}>{waiting.map((o) => o.orgName).join(' and ')} {waiting.length === 1 ? 'does' : 'do'} not have your latest changes yet. They are sent again automatically.</Body></SectionPart> : null}
+        {skills?.length === 0 && !suggestions.length ? <SectionPart><Body muted>You have not added a skill yet.</Body></SectionPart> : null}
+        <ShortList items={skills ?? []} things="skills" render={(s) => (
+          <SectionRow key={s.uuid} title={`${s.name} · ${SKILL_LEVEL_LABELS[s.mastery]}`} subtitle={shownTo(s, orgs)} onPress={() => router.push(`/my-skill/${s.uuid}` as never)} />
+        )} />
+      </ListSection>
     </>
+  );
+}
+
+/** Adding, changing, hiding or removing one of the person's own skills. */
+export function SkillPage({ id }: { id: string }) {
+  const router = useRouter();
+  const isNew = id === 'new';
+  const [skill, setSkill] = useState<Skill | null>(null);
+  const [orgs, setOrgs] = useState<{ url: string; orgName: string }[]>([]);
+  const [removing, setRemoving] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const load = useCallback(async () => {
+    if (IS_WEB) return;
+    setOrgs(await knownOrgs());
+    if (isNew) return;
+    const s = (await skillStore.list()).find((x) => x.uuid === id);
+    if (!s) throw new Error('This skill is not on this phone.');
+    setSkill(s);
+  }, [id, isNew]);
+  useFocusEffect(useCallback(() => { load().catch((e: Error) => setError(e.message)); }, [load]));
+
+  const change = async (fn: () => Promise<unknown>): Promise<boolean> => {
+    setBusy(true); setError(null);
+    try { await fn(); void syncSkills().catch(() => { /* sent again when the Personal Space is opened */ }); return true; }
+    catch (e) { setError((e as Error).message); return false; } finally { setBusy(false); }
+  };
+  const leave = async (fn: () => Promise<unknown>) => { const ok = await change(fn); if (ok) router.back(); return ok; };
+
+  return (
+    <Screen title={isNew ? 'Add a skill' : 'My skill'} onBack={() => router.back()}>
+      <ErrorText error={error} />
+      {IS_WEB ? <Body>Your skills are on your phone. Open them in the CoActOS app.</Body> : null}
+      {!IS_WEB && isNew ? <SkillForm initial={BLANK} saveLabel="Add skill" busy={busy} onSave={(v) => leave(() => skillStore.create(v))} /> : null}
+      {skill ? (
+        <>
+          <SkillForm key={skill.uuid} initial={{ name: skill.name, category: skill.category, description: skill.description, mastery: skill.mastery }} saveLabel="Save" busy={busy}
+            onSave={(v) => leave(() => skillStore.update(skill.uuid, v))} />
+          {orgs.length ? <SectionTitle>Who sees it</SectionTitle> : null}
+          {orgs.map((o) => (
+            <Checkbox key={o.url} label={`Shown to ${o.orgName}`} checked={!skill.hiddenFrom.some((h) => sameOrg(h, o.url))}
+              onChange={(on) => void change(async () => { await skillStore.setHidden(skill.uuid, o.url, !on); await load(); })} />
+          ))}
+          <View style={{ height: 24 }} />
+          {removing ? (
+            <Card>
+              <Body>Remove {skill.name} from this phone and from every organization?</Body>
+              <Button label="Remove it everywhere" kind="danger" busy={busy} onPress={() => void leave(() => skillStore.remove(skill.uuid))} />
+              <Button label="Keep it" kind="secondary" onPress={() => setRemoving(false)} />
+            </Card>
+          ) : <Button label="Remove this skill" kind="danger" onPress={() => setRemoving(true)} />}
+        </>
+      ) : null}
+    </Screen>
   );
 }
 

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  DEFAULT_RULES, GOVERNED_ACTIONS, describeRule, evaluateRule, fromSimpleRule, resolveRule, toSimpleRule, validateRule,
+  DEFAULT_RULES, GOVERNED_ACTIONS, MEMBER_CHOICES, choiceRule, describeRule, evaluateRule, fromSimpleRule, inheritedChoice, resolveRule, toSimpleRule, validateRule,
   type RuleFacts,
 } from '../src/governance.ts';
 
@@ -88,4 +88,21 @@ test('the simple editor form round-trips and flags rules it cannot show', () => 
   for (const c of Object.values(DEFAULT_RULES)) assert.deepEqual(fromSimpleRule(toSimpleRule(c)!), c);
   assert.equal(toSimpleRule({ not: { actor_is_org_admin: true } }), null);
   assert.equal(fromSimpleRule({ mode: 'any', verifiedMember: false, groupMember: false, groupAdmin: false, orgAdmin: false, roleIds: [] }), null);
+});
+
+test('what a new group’s members can do: shown as inherited, and set when chosen otherwise', () => {
+  const above = (rules: Record<string, unknown>, kind: 'default' | 'org' | 'group' = 'org') => GOVERNED_ACTIONS.map(({ action }) => ({
+    action, condition: (rules[action] ?? DEFAULT_RULES[action]) as never, source: (rules[action] ? (kind === 'group' ? { kind, groupId: 'g' } : { kind }) : { kind: 'default' }) as never,
+  }));
+  const choice = (key: string) => MEMBER_CHOICES.find((c) => c.key === key)!;
+  assert.equal(inheritedChoice(choice('share'), above({})), 'members');
+  assert.equal(inheritedChoice(choice('people'), above({})), 'admins');
+  assert.equal(inheritedChoice(choice('people'), above({ 'group.members': { actor_is_group_member: true } })), 'admins', 'the organization’s rule does not open a group from outside');
+  assert.equal(inheritedChoice(choice('people'), above({ 'group.members': { actor_is_group_member: true } }, 'group')), 'members');
+  assert.equal(inheritedChoice(choice('share'), above({ 'content.share': { actor_holds_role: 'r1' } })), 'other');
+  assert.equal(inheritedChoice(choice('propose'), above({ 'vote.start': choiceRule('vote.start', 'admins') })), 'other', 'three rules that differ');
+  assert.equal(inheritedChoice(choice('share'), above({}).filter((r) => r.action !== 'content.share')), null, 'a server that does not know the rule');
+  for (const c of MEMBER_CHOICES) for (const v of ['members', 'admins'] as const) {
+    assert.equal(inheritedChoice(c, c.actions.map((action) => ({ action, condition: choiceRule(action, v), source: { kind: 'group', groupId: 'g' } }))), v);
+  }
 });

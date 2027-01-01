@@ -8,7 +8,7 @@
  * The SQL is stored inline (not read from disk) because the agent bundles it and
  * the device has no filesystem access to migration files at runtime.
  */
-export const APP_SCHEMA_VERSION = 10;
+export const APP_SCHEMA_VERSION = 11;
 
 export const APP_MIGRATIONS: ReadonlyArray<{ filename: string; sql: string }> = [
   {
@@ -363,6 +363,31 @@ CREATE TABLE own_agent (
   name        TEXT NOT NULL,
   about       TEXT NOT NULL DEFAULT '',
   created_at  INTEGER NOT NULL
+);
+`,
+  },
+  {
+    filename: '0011_shares.sql',
+    sql: `
+-- Which of the person's links and documents have a copy in a Space, team or project of an
+-- organization. id goes to that organization with the copy, so that it never learns the
+-- item's own id and two organizations cannot tell that they have the same one. remote_id:
+-- its copy, once known. sent: what the copy holds, to tell whether the original has changed.
+-- removing: to be taken back as soon as the organization can be reached. removed: someone
+-- there took the copy away.
+CREATE TABLE share (
+  id          TEXT PRIMARY KEY,
+  kind        TEXT NOT NULL CHECK (kind IN ('link','document')),
+  item_uuid   TEXT NOT NULL,
+  org         TEXT NOT NULL,
+  group_id    TEXT NOT NULL,
+  group_name  TEXT NOT NULL,
+  remote_id   TEXT,
+  sent        TEXT,
+  state       TEXT NOT NULL DEFAULT 'live' CHECK (state IN ('live','removing','removed')),
+  error       TEXT,
+  shared_at   INTEGER NOT NULL,
+  UNIQUE (kind, item_uuid, org, group_id)
 );
 `,
   },

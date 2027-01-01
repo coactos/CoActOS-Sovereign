@@ -1,18 +1,20 @@
 /** Writing a document: title, description, tags, a markdown body with a formatting bar, and its history. Where it is kept is up to the caller. */
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Pressable, ScrollView, Text, TextInput, View } from 'react-native';
-import { Body, Button, Field, Markdown, SectionTitle, useTheme } from './ui';
+import { Actions, Body, Button, Field, Markdown, SectionTitle, useTheme } from './ui';
 
 type Sel = { start: number; end: number };
 
 export interface DocumentFields { title: string; description: string; content: string; tags: string[] }
 
-export function DocumentEditor({ existing, onSave, onRemove, removeWarning, history }: {
+export function DocumentEditor({ existing, onSave, onRemove, removeWarning, history, extra }: {
   /** Null for a new document. */
   existing: DocumentFields | null;
   onSave: (v: DocumentFields) => Promise<unknown>;
   onRemove?: () => Promise<unknown>;
   removeWarning: string;
+  /** Shown between saving and the activity log. */
+  extra?: ReactNode;
   /** Lines of the activity log, newest first. */
   history: Array<{ id: number; at: string | number; text: string }>;
 }) {
@@ -53,7 +55,7 @@ export function DocumentEditor({ existing, onSave, onRemove, removeWarning, hist
 
   const fmt = (label: string, on: () => void, strong = false) => (
     <Pressable key={label} accessibilityRole="button" onPress={on}
-      style={{ paddingHorizontal: 12, paddingVertical: 7, borderRadius: 7, borderWidth: 1, borderColor: t.border, backgroundColor: t.card, marginRight: 6 }}>
+      style={{ paddingHorizontal: 12, paddingVertical: 7, borderRadius: 7, borderWidth: 1, borderColor: t.border, backgroundColor: t.card }}>
       <Text style={{ color: t.fg, fontSize: 14, fontWeight: strong ? '800' : '400' }}>{label}</Text>
     </Pressable>
   );
@@ -64,8 +66,11 @@ export function DocumentEditor({ existing, onSave, onRemove, removeWarning, hist
         <Field label="Description" value={description} onChangeText={setDescription} placeholder="What this is about" multiline />
         <Field label="Tags (comma-separated)" value={tags} onChangeText={setTags} placeholder="roadmap, governance" />
 
-        <SectionTitle>Body</SectionTitle>
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginBottom: 10 }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+          <SectionTitle>Body</SectionTitle>
+          <View style={{ paddingTop: 16 }}><Button label={preview ? 'Back to writing' : 'Preview'} kind="secondary" onPress={() => setPreview((p) => !p)} /></View>
+        </View>
+        {preview ? null : <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 6, marginBottom: 14 }}>
           {fmt('B', () => wrap('**', '**'), true)}
           {fmt('I', () => wrap('_', '_'))}
           {fmt('code', () => wrap('`', '`'))}
@@ -75,15 +80,11 @@ export function DocumentEditor({ existing, onSave, onRemove, removeWarning, hist
           {fmt('•', () => prefix('- '))}
           {fmt('1.', () => prefix('1. '))}
           {fmt('“', () => prefix('> '))}
-          <Pressable accessibilityRole="button" onPress={() => setPreview((p) => !p)}
-            style={{ paddingHorizontal: 12, paddingVertical: 7, borderRadius: 7, borderWidth: 1, borderColor: t.accent, marginLeft: 'auto' }}>
-            <Text style={{ color: t.accent, fontSize: 14, fontWeight: '600' }}>{preview ? 'Edit' : 'Preview'}</Text>
-          </Pressable>
-        </View>
+        </View>}
 
         {preview ? (
           <View style={{ borderWidth: 1, borderColor: t.border, borderRadius: 12, padding: 14, minHeight: 200 }}>
-            <Markdown text={content || '*Nothing written yet.*'} />
+            <Markdown text={content || 'Nothing written yet.'} />
           </View>
         ) : (
           <TextInput
@@ -93,15 +94,25 @@ export function DocumentEditor({ existing, onSave, onRemove, removeWarning, hist
           />
         )}
 
-        <Button label={existing ? 'Save changes' : 'Create document'} onPress={save} disabled={!title.trim() || preview} />
-        {existing && onRemove ? (removing ? (
-          <>
-            <Body>{removeWarning}</Body>
-            <Button label="Delete it" kind="secondary" onPress={() => void onRemove()} />
-            <Button label="Keep it" kind="ghost" onPress={() => setRemoving(false)} />
-          </>
-        ) : <Button label="Delete document" kind="link" onPress={() => setRemoving(true)} />) : null}
+        <View style={{ marginTop: 16 }}>
+          <Button label={existing ? 'Save changes' : 'Create document'} onPress={save} disabled={!title.trim() || preview} />
+        </View>
+        {extra}
         <DocumentHistory history={history} />
+        {/* Last on the page, so that nobody hits it while saving. */}
+        {existing && onRemove ? (
+          <View style={{ marginTop: 32 }}>
+            {removing ? (
+              <>
+                <Body>{removeWarning}</Body>
+                <Actions even>
+                  <Button label="Delete it" kind="danger" onPress={() => void onRemove()} />
+                  <Button label="Keep it" kind="secondary" onPress={() => setRemoving(false)} />
+                </Actions>
+              </>
+            ) : <Button label="Delete document" kind="link" onPress={() => setRemoving(true)} />}
+          </View>
+        ) : null}
       </ScrollView>
   );
 }

@@ -1,9 +1,10 @@
 /** Device-shell onboarding: create, restore or unlock the identity, then land in the Lobby. */
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'expo-router';
 import { Choices, Opening, Words } from '../opening';
 import { Button, ErrorText, Field, useTheme } from '../ui';
 import { LockIcon, SparkIcon } from '../icons';
+import { started } from '../getting-started';
 import { terms } from '../terms';
 import { restore } from '../backup';
 import { UnlockWithWords } from '../unlock-with-words';
@@ -38,6 +39,10 @@ export default function Shell() {
 
   const agentName = identityName.get() || identity?.name || '';
 
+  /** Someone who just made their identity is shown around first. */
+  const fresh = useRef(false);
+  const goIn = () => router.replace((fresh.current ? '/welcome' : '/spaces') as never);
+
   // The identity lives in the embedded agent and persists; on every launch detect it, and note
   // that its seed is still **sealed** until the passphrase (or biometrics) unseals it.
   const check = useCallback(() => {
@@ -66,6 +71,8 @@ export default function Shell() {
     try {
       const who = await createIdentity(name.trim(), passphrase);
       identityName.set(name.trim());
+      started.begin();
+      fresh.current = true;
       terms.accept();
       const next = afterPassphraseUnlock({
         name: who.name ?? name.trim(),
@@ -76,7 +83,7 @@ export default function Shell() {
       setUnlockedWith(next.unlockedWith);
       setOfferEnroll(next.offerEnroll);
       setLocked(false);
-      if (!next.offerEnroll) router.replace('/spaces');
+      if (!next.offerEnroll) goIn();
     }
     catch (e) { setError((e as Error).message); }
     finally { setBusy(false); }
@@ -101,7 +108,7 @@ export default function Shell() {
     setBusy(true); setError(null);
     try {
       const next = await openWith(agentName, passphrase);
-      if (!next.offerEnroll) router.replace('/spaces');
+      if (!next.offerEnroll) goIn();
     }
     catch (e) { setError(/wrong passphrase/i.test((e as Error).message) ? 'That is not the right passphrase. Please try again.' : (e as Error).message); }
     finally { setBusy(false); }
@@ -114,7 +121,7 @@ export default function Shell() {
       if (!got) return; // cancelled or not enrolled: they can type it instead
       setPassphrase(got.passphrase);
       const next = await openWith(got.name || agentName, got.passphrase);
-      if (!next.offerEnroll) router.replace('/spaces');
+      if (!next.offerEnroll) goIn();
     } catch (e) {
       setError(e instanceof BiometricError ? e.message : (e as Error).message);
     } finally { setBusy(false); }
@@ -129,7 +136,7 @@ export default function Shell() {
       setEnrolled(who);
       setOfferEnroll(null);
       setLocked(false);
-      router.replace('/spaces');
+      goIn();
     } catch (e) {
       setError(e instanceof BiometricError ? e.message : (e as Error).message);
     } finally { setBusy(false); }
@@ -198,7 +205,7 @@ export default function Shell() {
             full
             label="Not now"
             kind="secondary"
-            onPress={() => { setOfferEnroll(null); setUnlockedWith(null); setLocked(false); router.replace('/spaces'); }}
+            onPress={() => { setOfferEnroll(null); setUnlockedWith(null); setLocked(false); goIn(); }}
           />
         </Choices>
       </Opening>

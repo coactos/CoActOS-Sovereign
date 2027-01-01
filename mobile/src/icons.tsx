@@ -366,6 +366,32 @@ export function AwardIcon({ color, size = 24 }: { color: string; size?: number }
   ));
 }
 
+/** Settings — sliders. */
+export function SettingsIcon({ color, size = 24 }: { color: string; size?: number }) {
+  return icon(color, size, (
+    <>
+      <Path d="M4 7h9M17 7h3M4 17h3M11 17h9" />
+      <Circle cx="15" cy="7" r="2" />
+      <Circle cx="9" cy="17" r="2" />
+    </>
+  ));
+}
+
+/** Backup — an arrow into a tray. */
+export function BackupIcon({ color, size = 24 }: { color: string; size?: number }) {
+  return icon(color, size, <Path d="M12 3v12M7 10l5 5 5-5M4 20h16" />);
+}
+
+/** Find — a magnifying glass. */
+export function SearchIcon({ color, size = 24 }: { color: string; size?: number }) {
+  return icon(color, size, (
+    <>
+      <Circle cx="11" cy="11" r="7" />
+      <Line x1="16" y1="16" x2="21" y2="21" />
+    </>
+  ));
+}
+
 /** Notifications — a bell. */
 export function BellIcon({ color, size = 24 }: { color: string; size?: number }) {
   return icon(color, size, (

@@ -125,14 +125,14 @@ function OrgHeader() {
 }
 
 /** A top-level screen: where you are and the icon bar at the very top, then its title and content. */
-export function TabScreen({ active, title, children }: { active: TopTab; title: string; children: ReactNode }) {
+export function TabScreen({ active, title, about, action, children }: { active: TopTab; title: string; about?: ReactNode; action?: ReactNode; children: ReactNode }) {
   const t = useTheme();
   return (
     <View style={{ flex: 1, backgroundColor: t.bg }}>
       <OrgHeader />
       <TopTabs active={active} />
       <ScrollView contentContainerStyle={{ width: '100%', maxWidth: PAGE_WIDTH, alignSelf: 'center', paddingHorizontal: 20, paddingTop: 22, paddingBottom: 56 }} keyboardShouldPersistTaps="handled">
-        <PageTitle>{title}</PageTitle>
+        <PageTitle about={about} action={action}>{title}</PageTitle>
         {withActions(children)}
       </ScrollView>
     </View>

@@ -10,7 +10,7 @@ import { getDevice } from '../../../../device';
 import { countMembers, SPACE_MODULES, type SpaceModule } from '@coactos/client-core';
 import { Actions, ago, Badge, Body, Button, Card, CardTitle, ErrorText, Fold, IconButton, Identifier, ModuleRow, PersonPicker, Row, Screen, SectionTitle, Tiles, useTheme } from '../../../../ui';
 import { Avatar, Avatars } from '../../../../avatar';
-import { AgreementsIcon, AssetsIcon, BoardIcon, ChatIcon, DecisionsIcon, DocumentIcon, FinancesIcon, LobbyIcon, MeetingsIcon, MetricsIcon, PurposeIcon, RolesIcon, RulesIcon, SkillsIcon, TensionsIcon, VotesIcon } from '../../../../icons';
+import { AgreementsIcon, AssetsIcon, BoardIcon, ChatIcon, DecisionsIcon, DocumentIcon, FinancesIcon, LinkIcon, LobbyIcon, MeetingsIcon, MetricsIcon, PurposeIcon, RolesIcon, RulesIcon, SkillsIcon, TensionsIcon, VotesIcon } from '../../../../icons';
 
 const EVENT_TEXT: Record<string, string> = {
   created: 'created the group',
@@ -34,7 +34,7 @@ const SECTIONS: Record<'Productivity' | 'Governance', Array<{ key: SpaceModule; 
     { key: 'votes', label: 'Quick votes', path: 'votes', icon: VotesIcon },
     { key: 'metrics', label: 'Metrics', path: 'metrics', icon: MetricsIcon },
     { key: 'skills', label: 'Skills', path: 'skills', icon: SkillsIcon },
-    { key: 'assets', label: 'Assets', path: 'assets', icon: AssetsIcon },
+    { key: 'assets', label: 'Links', path: 'assets', icon: LinkIcon },
     { key: 'documents', label: 'Documents', path: 'documents', icon: DocumentIcon },
     { key: 'workboards', label: 'Workboards', path: 'workboards', icon: BoardIcon },
     { key: 'finances', label: 'Finances', path: 'finances', icon: FinancesIcon },

@@ -9,12 +9,15 @@ import { refreshPeople } from './people';
 import { knownOrgs } from './session';
 import { getDevice } from './device';
 import { currentOrg } from './shell-client';
+import { shareStore } from './personal-space';
+import { sameOrg } from './org-skills';
 import { PERSONAL_PLACE } from './place';
 import { Body, Button, Card, CardTitle, ErrorText } from './ui';
 
 /** This phone no longer lists the organization. */
 export async function forgetOrg(url: string): Promise<void> {
   void forgetPush(url);
+  await shareStore.forget(url).catch(() => { /* only tidies up */ });
   await (await getDevice()).instances.remove(url);
   if (currentOrg.get() === url) currentOrg.set((await knownOrgs())[0]?.url ?? PERSONAL_PLACE);
 }
@@ -24,6 +27,7 @@ export function LeaveOrRemove({ member, you }: { member: MemberSummary; you: boo
   const router = useRouter();
   const { me, session } = useOrg();
   const [preview, setPreview] = useState<DeparturePreview | null>(null);
+  const [shared, setShared] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // An admin has to stop being one before they can be removed. A server from before this has no such rule.
@@ -34,7 +38,11 @@ export function LeaveOrRemove({ member, you }: { member: MemberSummary; you: boo
     setBusy(true); setError(null);
     try { await what(); } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   };
-  const look = () => run(async () => setPreview(await session.api.departure(await session.token(), member.did)));
+  const look = () => run(async () => {
+    const found = await session.api.departure(await session.token(), member.did);
+    setShared(you ? (await shareStore.list()).filter((s) => sameOrg(s.org, session.instance) && s.status !== 'removed').length : 0);
+    setPreview(found);
+  });
   const go = () => run(async () => {
     if (you) {
       await session.api.leaveOrganization(await session.token());
@@ -59,6 +67,7 @@ export function LeaveOrRemove({ member, you }: { member: MemberSummary; you: boo
     <Card>
       <CardTitle>{you ? `Leave ${me.org.name}?` : `Remove ${member.displayName}?`}</CardTitle>
       {whatEnds(preview, me.org.name, you).map((line) => <Body key={line} style={{ marginTop: 6 }}>{line}</Body>)}
+      {shared ? <Body style={{ marginTop: 6 }}>{`${shared === 1 ? 'One link or document you shared there stays' : `${shared} links or documents you shared there stay`} in its Spaces, and you can no longer take ${shared === 1 ? 'it' : 'them'} back. To take ${shared === 1 ? 'it' : 'them'} back first, open ${shared === 1 ? 'it' : 'them'} in My Personal Space.`}</Body> : null}
       <ErrorText error={error} />
       <Button label={you ? 'Yes, leave' : `Yes, remove ${member.displayName}`} busy={busy} onPress={() => void go()} />
       <Button label={you ? 'Stay' : 'Cancel'} kind="secondary" disabled={busy} onPress={() => setPreview(null)} />

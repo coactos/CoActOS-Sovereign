@@ -6,8 +6,9 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import { feedsToExtend, mergeFeeds, notificationPath, type FeedItem, type OrgFeed } from '../notification-feed';
 import { setUnread, useNotifications, watchNotifications } from '../notification-center';
 import { openOrg, orgParam } from '../session';
-import { BellIcon, ChatIcon } from '../icons';
-import { ago, Body, Button, Card, EmptyState, ErrorText, Row, Screen, Segmented, useTheme } from '../ui';
+import { BackupIcon, BellIcon, ChatIcon } from '../icons';
+import { remindLater, usePhoneNotice } from '../phone-notices';
+import { ago, Body, Button, Card, CardTitle, EmptyState, ErrorText, Row, Screen, Segmented, useTheme } from '../ui';
 
 type Conversation = Awaited<ReturnType<InstanceClient['conversations']>>['conversations'][number];
 
@@ -15,6 +16,7 @@ export default function Notifications() {
   const t = useTheme();
   const router = useRouter();
   const orgs = useNotifications();
+  const phone = usePhoneNotice();
   const [show, setShow] = useState<'all' | 'unread'>('all');
   const [feeds, setFeeds] = useState<OrgFeed[] | null>(null);
   const [chats, setChats] = useState<Array<Conversation & { org: string; orgName: string }>>([]);
@@ -98,12 +100,25 @@ export default function Notifications() {
       <ErrorText error={error} />
       {failed.length ? <Body muted>Could not reach {failed.join(' or ')}, so its notifications are missing here.</Body> : null}
       {unread ? <Button label="Mark all as read" kind="link" busy={busy} onPress={() => void readAll()} /> : null}
+      {phone ? (
+        <Card>
+          <View style={{ flexDirection: 'row', gap: 12, marginBottom: 6 }}>
+            <BackupIcon color={t.accent} size={22} />
+            <View style={{ flex: 1 }}>
+              <CardTitle>{phone.title}</CardTitle>
+              <Text style={{ color: t.muted, fontSize: 15, lineHeight: 21, marginTop: 2 }}>{phone.body}</Text>
+            </View>
+          </View>
+          <Button label="Back up now" onPress={() => router.push('/backup' as never)} />
+          <Button label="In a week" kind="secondary" onPress={remindLater} />
+        </Card>
+      ) : null}
       {chats.map((c) => (
         <Row key={`${c.org} ${c.id}`} icon={<ChatIcon color={t.accent} size={20} />} title={c.title || 'Conversation'} strong
           subtitle={`${c.unread === 1 ? 'New message' : `${c.unread} new messages`}${orgs.length > 1 ? ` · ${c.orgName}` : ''}`}
           onPress={() => router.push(`/org/${orgParam(c.org)}/chat/${c.id}` as never)} />
       ))}
-      {feeds && !chats.length && !items.length && !failed.length ? (
+      {feeds && !phone && !chats.length && !items.length && !failed.length ? (
         <EmptyState icon={<BellIcon color={t.muted} size={32} />} title={show === 'unread' ? 'You’re all caught up' : 'Nothing yet'}
           hint={show === 'unread' ? undefined : 'You’ll hear here about messages, decisions, votes, tasks, roles, agreements and more.'} />
       ) : null}

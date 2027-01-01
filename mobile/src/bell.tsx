@@ -6,6 +6,7 @@ import { appLock } from './app-lock';
 import { inDeviceShell } from './device-bridge';
 import { BellIcon } from './icons';
 import { useNotifications, watchNotifications } from './notification-center';
+import { checkPhone, usePhoneNotice } from './phone-notices';
 import { isOpen } from './route-stack';
 import { CONTROL, useTheme } from './theme';
 
@@ -15,13 +16,14 @@ export function Bell() {
   const here = usePathname() === '/notifications';
   const navigation = useNavigationContainerRef();
   const orgs = useNotifications();
+  const phone = usePhoneNotice();
   const unlocked = useSyncExternalStore(appLock.subscribe, appLock.isUnlocked, appLock.isUnlocked);
   // Back to the list that is already open, so that going back and forth does not pile up pages behind Back.
   const open = () => (isOpen(navigation.getRootState(), 'notifications') ? router.dismissTo('/notifications' as never) : router.push('/notifications' as never));
-  useFocusEffect(useCallback(() => { void watchNotifications(); }, []));
-  // Notifications come from organizations: with none joined there is nothing to show.
-  if (!orgs.length || (inDeviceShell() && !unlocked)) return null;
-  const unread = orgs.reduce((n, o) => n + o.unread + o.messages, 0);
+  useFocusEffect(useCallback(() => { void watchNotifications(); void checkPhone(); }, []));
+  // Most notifications come from organizations: with none joined there is usually nothing to show.
+  if ((!orgs.length && !phone) || (inDeviceShell() && !unlocked)) return null;
+  const unread = orgs.reduce((n, o) => n + o.unread + o.messages, phone ? 1 : 0);
   return (
     <Pressable
       onPress={() => { if (!here) open(); }}

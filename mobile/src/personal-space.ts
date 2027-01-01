@@ -48,6 +48,7 @@ export const personalSpace = {
    */
   addVersion: (uuid: string, input: { contentRef?: string; contentDigest?: string | null; binding?: Asset['binding']; note?: string | null }) =>
     request<AssetVersion>('app.asset.addVersion', { uuid, ...input }),
+  rename: (uuid: string, name: string) => request<void>('app.asset.rename', { uuid, name }),
   setStatus: (uuid: string, status: Asset['status']) =>
     request<void>('app.asset.setStatus', { uuid, status }),
   grant: (uuid: string, subjectKind: AssetPermission['subjectKind'], subjectRef: string) =>
@@ -132,6 +133,27 @@ export interface OwnDocumentSummary {
 export interface OwnDocument extends OwnDocumentSummary { content: string }
 export interface OwnDocumentEvent { id: number; kind: 'created' | 'updated' | 'imported'; at: number; note: string }
 export interface OwnDocumentInput { title: string; description?: string; content?: string; docType?: DocumentType; tags?: string[] }
+
+export type ShareKind = 'link' | 'document';
+/** `waiting`: not there yet. `changed`: the original has changed since. `removing`: still to be taken back. `removed`: taken away by someone there. */
+export type ShareStatus = 'waiting' | 'shared' | 'changed' | 'removing' | 'removed';
+/** A copy of a link or document of the person's in a Space, team or project. */
+export interface ItemShare {
+  id: string; kind: ShareKind; itemUuid: string; org: string; groupId: string; groupName: string;
+  remoteId: string | null; status: ShareStatus; error: string | null; sharedAt: number;
+}
+export type ShareContent = { mark: string } & (
+  | { kind: 'link'; link: { name: string; kind: Asset['kind']; contentRef: string; contentDigest: string | null; mime: string | null } }
+  | { kind: 'document'; document: Required<OwnDocumentInput> });
+/** `uuid`, because `id` is what the bridge calls the request itself. */
+export const shareStore = {
+  list: () => request<ItemShare[]>('app.share.list', {}),
+  add: (share: Pick<ItemShare, 'kind' | 'itemUuid' | 'org' | 'groupId' | 'groupName'>) => request<ItemShare>('app.share.add', { share }),
+  content: (id: string) => request<ShareContent>('app.share.content', { uuid: id }),
+  record: (id: string, outcome: { remoteId: string; mark: string } | { error: string } | 'removed' | 'gone') => request<void>('app.share.record', { uuid: id, outcome }),
+  takeBack: (id: string) => request<void>('app.share.takeBack', { uuid: id }),
+  forget: (org: string) => request<void>('app.share.forget', { org }),
+};
 
 /** The person's own documents. They exist only in this phone's app DB. */
 export const documentStore = {

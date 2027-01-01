@@ -18,10 +18,10 @@ export default function Documents() {
   const { circleId } = useLocalSearchParams<{ circleId?: string }>();
   const { data, error, session } = useLoad(
     async (s, tok) => {
-      const [{ documents }, { assets }] = await Promise.all([
+      const [{ documents, canAdd }, { assets }] = await Promise.all([
         s.api.documents(tok, circleId), circleId ? Promise.resolve({ assets: [] }) : s.api.myAssets(tok),
       ]);
-      return { documents, assets };
+      return { documents, assets, canAdd };
     },
     [circleId],
   );
@@ -33,7 +33,7 @@ export default function Documents() {
   const row = (d: DocumentSummary) => (
     <Row key={d.id} icon={<DocumentIcon color={t.fg} size={20} />}
       title={d.title}
-      subtitle={`${DOCUMENT_TYPE_LABELS[d.docType]} · v${d.version}${d.draftedBy ? ` · drafted by ${d.draftedBy} (AI agent)` : ''} · edited ${new Date(d.updatedAt).toLocaleDateString()}`}
+      subtitle={`${DOCUMENT_TYPE_LABELS[d.docType]} · v${d.version}${d.sharedBy ? ` · shared by ${d.mine ? 'you' : d.sharedBy}` : ''}${d.draftedBy ? ` · drafted by ${d.draftedBy} (AI agent)` : ''} · edited ${new Date(d.updatedAt).toLocaleDateString()}`}
       onPress={() => router.push(`${base}/document/${d.id}${scope}` as never)} />
   );
 
@@ -42,10 +42,11 @@ export default function Documents() {
       <ErrorText error={error} />
       <Body muted>
         {circleId
-          ? 'Write and co-edit documents here. Every change is logged, so a document\'s history is visible.'
+          ? 'What is written here can be edited by everyone who may write here, and its history shows every change. What someone shared from their own documents is changed only by them.'
           : `Documents an earlier version of the app kept on ${org}’s server for you. Other members cannot open them. New ones are kept only on your phone; copy these there in My Personal Space${IS_WEB ? ', in the app' : ''}.`}
       </Body>
-      {circleId ? <Button label="New document" onPress={() => router.push(`${base}/document/new${scope}` as never)} /> : null}
+      {circleId && data && data.canAdd === false ? <Body muted>Adding documents here is for some of its members. Its rules say whom.</Body> : null}
+      {circleId && data && data.canAdd !== false ? <Button label="New document" onPress={() => router.push(`${base}/document/new${scope}` as never)} /> : null}
       <SectionTitle>Documents</SectionTitle>
       {data && !data.documents.length ? <Body muted>Nothing here yet.</Body> : null}
       {data?.documents.map(row)}

@@ -3,18 +3,18 @@
  * that an earlier app kept on this organization's server.
  */
 import { useState } from 'react';
-import { ScrollView, Text } from 'react-native';
+import { ScrollView, Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import type { DocumentEvent } from '@coactos/client-core';
+import type { DocumentDetail, DocumentEvent } from '@coactos/client-core';
 import { DocumentEditor, DocumentHistory } from '../../../../document-editor';
-import { documentStore } from '../../../../personal-space';
+import { documentStore, shareStore } from '../../../../personal-space';
 import { IS_WEB } from '../../../../session';
 import { useReport } from '../../../../report';
 import { useLoad } from '../../../../use-load';
 import { Body, Button, ErrorText, Markdown, Screen, useTheme } from '../../../../ui';
 
 const lines = (events: DocumentEvent[]) => events.map((e) => ({
-  id: e.id, at: e.at, text: `${e.actorDisplayName ?? 'Someone'} ${e.kind === 'created' ? 'created' : 'edited'} ${e.note}`,
+  id: e.id, at: e.at, text: `${e.actorDisplayName ?? 'Someone'}: ${e.note}`,
 }));
 
 export default function DocumentScreen() {
@@ -28,24 +28,54 @@ function SpaceDocument({ id, circleId }: { id: string; circleId: string }) {
   const { data, error, act } = useLoad(async (s, tok) => {
     const existing = isNew ? null : (await s.api.document(tok, id, circleId)).document;
     const events = isNew ? [] : (await s.api.documentEvents(tok, id, circleId)).events;
-    return { existing, events };
+    const mine = existing?.shareId && !IS_WEB ? (await shareStore.list()).find((x) => x.id === existing.shareId)?.itemUuid ?? null : null;
+    return { existing, events, mine };
   }, [id, circleId]);
   const back = (ok: boolean) => { if (ok) router.back(); };
   const report = useReport();
   return (
-    <Screen title={isNew ? 'New document' : 'Document'} onBack={() => router.back()}>
+    <Screen title={isNew ? 'New document' : data?.existing?.canChange === false ? data.existing.title : 'Document'} onBack={() => router.back()}>
       <ErrorText error={error} />
-      {isNew || data?.existing ? (
+      {data?.existing?.canChange === false ? (
+        <ReadOnly d={data.existing} mine={data.mine} events={data.events}
+          onRemove={data.existing.canRemove ? () => act((s, tok) => s.api.deleteDocument(tok, id, circleId)).then(back) : undefined} />
+      ) : isNew || data?.existing ? (
         <DocumentEditor
           existing={data?.existing ?? null}
           onSave={(v) => act((s, tok) => (isNew ? s.api.createDocument(tok, circleId, v) : s.api.updateDocument(tok, id, v, circleId))).then(back)}
-          onRemove={() => act((s, tok) => s.api.deleteDocument(tok, id, circleId)).then(back)}
+          onRemove={data?.existing?.canRemove === false ? undefined : () => act((s, tok) => s.api.deleteDocument(tok, id, circleId)).then(back)}
           removeWarning="Delete this document for everyone in the Space? This cannot be undone."
           history={lines(data?.events ?? [])}
         />
       ) : null}
       {report && data?.existing ? <Button label="Report this document" kind="link" onPress={() => report({ subject: 'document', documentId: id, what: data.existing!.title })} /> : null}
     </Screen>
+  );
+}
+
+/** One that someone shared from their own documents, or in a place where only some may write. */
+function ReadOnly({ d, mine, events, onRemove }: { d: DocumentDetail; mine: string | null; events: DocumentEvent[]; onRemove?: () => Promise<unknown> }) {
+  const t = useTheme();
+  const router = useRouter();
+  const [removing, setRemoving] = useState(false);
+  return (
+    <>
+      <Body muted>{!d.shared ? 'Writing here is for some of its members. Its rules say whom.'
+        : d.mine ? `You shared this. Everyone here can read it, and you change it ${mine ? 'in your own document' : 'on the phone you shared it from'}.`
+          : `Shared by ${d.sharedBy ?? 'someone who has left'}, who is the only one who can change it.`}</Body>
+      {mine ? <Button label="Open my document" onPress={() => router.push(`/personal-document/${mine}` as never)} /> : null}
+      {d.description ? <Text style={{ color: t.muted, fontSize: 14 }}>{d.description}</Text> : null}
+      {d.tags.length ? <Text style={{ color: t.muted, fontSize: 14 }}>{d.tags.join(', ')}</Text> : null}
+      <View style={{ marginVertical: 16 }}><Markdown text={d.content || 'Nothing written yet.'} /></View>
+      {onRemove ? (removing ? (
+        <>
+          <Body>{d.mine ? 'Take this back from here? Your own document stays on your phone.' : 'Remove this for everyone here?'}</Body>
+          <Button label={d.mine ? 'Take it back' : 'Remove it'} kind="danger" onPress={() => void onRemove()} />
+          <Button label="Leave it" kind="secondary" onPress={() => setRemoving(false)} />
+        </>
+      ) : <Button label={d.mine ? 'Take it back' : 'Remove from here'} kind="link" onPress={() => setRemoving(true)} />) : null}
+      <DocumentHistory history={lines(events)} />
+    </>
   );
 }
 
@@ -74,7 +104,7 @@ function KeptDocument({ id }: { id: string }) {
             {data.onPhone ? <Button label="Open the one on this phone" onPress={() => router.push(`/personal-document/${data.onPhone}` as never)} /> : null}
             {d.description ? <Text style={{ color: t.muted, fontSize: 14 }}>{d.description}</Text> : null}
             {d.tags.length ? <Text style={{ color: t.muted, fontSize: 14 }}>{d.tags.join(', ')}</Text> : null}
-            <Markdown text={d.content || '*Nothing written yet.*'} />
+            <Markdown text={d.content || 'Nothing written yet.'} />
             {removing ? (
               <>
                 <Body>{data.onPhone

@@ -54,6 +54,7 @@ export function registerAppOps(channel, run, send, getStore, getLayer) {
     spaceUuid: p.spaceUuid, kind: p.kind, name: String(p.name ?? ''), contentRef: String(p.contentRef ?? ''),
     contentDigest: p.contentDigest ?? null, mime: p.mime ?? null, size: p.size ?? null, binding: p.binding,
   }));
+  aon('app.asset.rename', (s, p) => s.renameAsset(String(p.uuid ?? ''), String(p.name ?? '')));
   aon('app.asset.setStatus', (s, p) => s.setAssetStatus(String(p.uuid ?? ''), p.status));
   aon('app.asset.setAttestation', (s, p) => s.setAssetAttestation(String(p.uuid ?? ''), String(p.attestationUuid ?? ''), p.contentDigest ?? null));
   aon('app.asset.grant', (s, p) => s.grant(String(p.uuid ?? ''), p.subjectKind, String(p.subjectRef ?? '')));
@@ -86,6 +87,14 @@ export function registerAppOps(channel, run, send, getStore, getLayer) {
   aon('app.document.remove', (s, p) => s.removeDocument(String(p.uuid ?? '')));
   aon('app.document.imported', (s, p) => s.importedDocuments(String(p.org ?? '')));
   aon('app.document.import', (s, p) => s.importDocument(String(p.org ?? ''), p.document));
+
+  // Which Spaces have a copy of a link or document.
+  aon('app.share.list', (s) => s.listShares());
+  aon('app.share.add', (s, p) => s.addShare(p.share));
+  aon('app.share.content', (s, p) => s.shareContent(String(p.uuid ?? '')));
+  aon('app.share.record', (s, p) => s.recordShare(String(p.uuid ?? ''), p.outcome));
+  aon('app.share.takeBack', (s, p) => s.takeBackShare(String(p.uuid ?? '')));
+  aon('app.share.forget', (s, p) => s.forgetShares(String(p.org ?? '')));
 
   // The person's own AI agents.
   aon('app.ownAgent.list', (s) => s.listOwnAgents());

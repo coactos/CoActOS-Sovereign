@@ -14,7 +14,7 @@ import type { CircleDetail, CommunityPolicy, Petition, SpaceListing } from '@coa
 import { SPACE_MODULES, type SpaceModule } from '@coactos/client-core';
 import { Actions, Badge, Body, Button, Card, ErrorText, Field, Fold, Identifier, ModuleRow, Note, Row, Screen, SectionTitle, shortDid, Tiles, useTheme } from '../../ui';
 import { Avatar, Avatars } from '../../avatar';
-import { AgreementsIcon, AssetsIcon, ChatIcon, DecisionsIcon, DocumentIcon, GroupsIcon, LinkIcon, LobbyIcon, MeetingsIcon, MembersIcon, MetricsIcon, PurposeIcon, RolesIcon, RulesIcon, SkillsIcon, TensionsIcon, VotesIcon } from '../../icons';
+import { AgreementsIcon, ChatIcon, DecisionsIcon, DocumentIcon, GroupsIcon, LinkIcon, LobbyIcon, MeetingsIcon, MembersIcon, MetricsIcon, PurposeIcon, RolesIcon, RulesIcon, SkillsIcon, TensionsIcon, VotesIcon } from '../../icons';
 import { spaces, type GovernanceProposal, type Space, type SpaceDetail } from '../../spaces';
 import { inDeviceShell } from '../../device-bridge';
 import { knownOrgs, orgParam } from '../../session';
@@ -32,7 +32,7 @@ const SECTIONS: Record<'Productivity' | 'Governance', Section[]> = {
     { label: 'Meetings', path: 'meetings', scoped: true, icon: MeetingsIcon },
     { label: 'Quick votes', path: 'votes', scoped: true, icon: VotesIcon },
     { label: 'Metrics', path: 'metrics', scoped: true, icon: MetricsIcon },
-    { label: 'Assets', path: 'assets', scoped: true, icon: AssetsIcon },
+    { label: 'Links', path: 'assets', scoped: true, icon: LinkIcon },
     { label: 'Documents', path: 'documents', scoped: true, icon: DocumentIcon },
   ],
   Governance: [

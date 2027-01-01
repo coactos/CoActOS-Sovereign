@@ -7,7 +7,7 @@ import { Text, View } from 'react-native';
 import { Body, Button, Card, ErrorText, Field, Screen, useTheme } from '../ui';
 
 /** Show the 24 words, then check three of them before continuing. */
-export function RecoveryPhraseScreen({ mnemonic, onDone, confirm = true }: { mnemonic: string; onDone: () => void; confirm?: boolean }) {
+export function RecoveryPhraseScreen({ mnemonic, onDone, onBack, confirm = true }: { mnemonic: string; onDone: () => void; onBack?: () => void; confirm?: boolean }) {
   const t = useTheme();
   const words = mnemonic.split(' ');
   const [checking, setChecking] = useState(false);
@@ -26,7 +26,7 @@ export function RecoveryPhraseScreen({ mnemonic, onDone, confirm = true }: { mne
       else setError('One or more words do not match. Check your written copy.');
     };
     return (
-      <Screen title="Check your recovery phrase" onBack={() => setChecking(false)}>
+      <Screen title="Check your 24 words" onBack={() => setChecking(false)}>
         {picks.map((p, i) => (
           <Field key={p} label={`Word #${p + 1}`} value={answers[i]} autoCapitalize="none" autoCorrect={false}
             onChangeText={(v) => { setError(null); setAnswers((a) => a.map((x, j) => (j === i ? v : x))); }} />
@@ -38,7 +38,7 @@ export function RecoveryPhraseScreen({ mnemonic, onDone, confirm = true }: { mne
   }
 
   return (
-    <Screen title="Your recovery phrase">
+    <Screen title="Your 24 words" onBack={onBack}>
       <Body>
         You need these 24 words to bring your identity back if you lose this phone, and to open a backup file. Write them
         down on paper and keep them somewhere safe. Anyone with these words can act as you. Never share them. Type them only into the CoActOS app, never into a website.

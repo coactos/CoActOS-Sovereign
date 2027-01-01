@@ -9,6 +9,7 @@ import { syncProfiles } from '../profile-sync';
 import { orgAddress, organizationAt } from '../restore-rules';
 import { settle, unsettledAt, type Unsettled } from '../restored-orgs';
 import { instances, shellClient, type SavedInstance } from '../shell-client';
+import { started } from '../getting-started';
 import { syncSkills } from '../skill-sync';
 import { Body, Button, Card, ErrorText, Field, Screen, SectionTitle, useTheme } from '../ui';
 
@@ -22,7 +23,7 @@ export default function RestoredScreen() {
 
   useFocusEffect(useCallback(() => {
     setOrgs(instances.list());
-    restoredData.state().then(setState, (e: Error) => setError(e.message));
+    restoredData.state().then((s) => { setState(s); if (s) started.wordsWritten(); }, (e: Error) => setError(e.message));
   }, []));
 
   const add = async () => {
@@ -39,21 +40,21 @@ export default function RestoredScreen() {
     <Screen title="Your identity is back">
       {state?.source === 'backup' ? (
         <>
-          <Body>Everything from your backup of {new Date(state.backupAt!).toLocaleString()} is on this phone: your organizations, documents, assets, skills, profiles and connections.</Body>
-          <Body muted>Not in a backup: files your assets point to, and Spaces and invitations kept by this phone’s own trust agent, which starts again with an identity of its own.</Body>
+          <Body>Everything from your backup of {new Date(state.backupAt!).toLocaleString()} is on this phone: your organizations, documents, links, skills, profiles and connections.</Body>
+          <Body muted>Not in a backup: the things your links lead to, and Spaces and invitations kept by this phone’s own trust agent, which starts again with an identity of its own.</Body>
         </>
       ) : state?.source === 'phone' ? (
         <>
-          <Body>Your documents, assets, skills and connections are unlocked.</Body>
+          <Body>Your documents, links, skills and connections are unlocked.</Body>
           <Body muted>Your phone’s backup does not hold keys, or what is kept with them: your profiles, and Spaces and invitations kept by this phone’s own trust agent. An organization that has your profile can give it back below. If an organization is missing, add it by its address.</Body>
         </>
       ) : state ? (
         <>
           <Body>You can use your organizations again, without a new invitation.</Body>
-          <Body muted>Your words alone do not bring back documents, assets, private profile details or connections from your old phone. If you find a backup file, it can only be used on a phone without an identity.</Body>
+          <Body muted>Your words alone do not bring back documents, links, private profile details or connections from your old phone. If you find a backup file, it can only be used on a phone without an identity.</Body>
         </>
       ) : null}
-      <Body muted>Your messages come back from your organizations when you open a chat. To keep what is on this phone safe from now on, make a new backup in your Personal Space.</Body>
+      <Body muted>Your messages come back from your organizations when you open a chat. To keep what is on this phone safe from now on, make a new backup: Settings, Back up this phone.</Body>
 
       <SectionTitle>Your organizations</SectionTitle>
       {orgs.length === 0 ? <Body muted>None on this phone yet.</Body> : null}

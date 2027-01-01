@@ -12,7 +12,7 @@ export type {
   JoinRequest, JoinRequestStatus,
   SpaceMirror, SpaceMirrorInput, SpaceMirrorResult,
   DocumentToImport, DocumentType, NewDocument, OwnAgent, OwnDocument, OwnDocumentEvent, ProfileSyncState,
-  HeldByOrg, RestoreChoice, RestoreState,
+  HeldByOrg, RestoreChoice, RestoreState, ItemShare, ShareContent, ShareKind, ShareStatus,
   NewSkill, Skill, SkillLevel, SkillOffer, SkillSuggestion, SkillSyncState,
 } from './store.js';
 export { APP_MIGRATIONS, APP_SCHEMA_VERSION } from './migrations.js';

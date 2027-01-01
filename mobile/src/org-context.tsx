@@ -2,6 +2,7 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import type { Me } from '@coactos/client-core';
 import { knownOrgs, openOrg, type OrgSession } from './session';
+import { syncShares } from './share-sync';
 import { syncProfiles } from './profile-sync';
 import { syncSkills } from './skill-sync';
 
@@ -38,6 +39,7 @@ export function OrgProvider({ instance, children }: { instance: string; children
       // Opening an organization (which joining one ends with) brings its copy of your skills and profile up to date.
       void syncSkills(instance);
       void syncProfiles(instance);
+      void syncShares(instance);
     } catch (e) {
       setError((e as Error).message);
       if ((e as { status?: number }).status === 401 || /not linked/i.test((e as Error).message)) setSignedOut(true);

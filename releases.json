@@ -1,5 +1,18 @@
 [
   {
+    "version": "1.0.24",
+    "date": "2027-01-01",
+    "security": false,
+    "notes": [
+      "A new person is welcomed to the app: what it is for, how to find, join or start an organization, and how to keep an identity safe. A short list of first steps stays in the Personal Space until they are done. It needs the new app.",
+      "The Personal Space is tidier: documents, skills, profiles and AI agents are one line each and open into a list, with their explanations behind an information icon. What was called assets is now called links, and is kept with the documents. It needs the new app.",
+      "Settings have a page of their own, with the backup in it, and the app reminds people in the notifications when a backup is due. It needs the new app.",
+      "People can share a link or document from their Personal Space in any Space, team or project they are in, see where it is shared, and take it back. A shared link follows the original; a document’s copy changes when its owner updates it.",
+      "A new rule, “Share links and documents”, lets every member of a Space add links and documents. Admins can limit it. Adding links used to be for admins only.",
+      "Whoever creates a Space, team or project chooses what its members can do there, and can change it later under Rules. It needs the new app."
+    ]
+  },
+  {
     "version": "1.0.23",
     "date": "2026-12-31",
     "security": false,

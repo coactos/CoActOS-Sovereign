@@ -36,11 +36,20 @@ export interface DocumentSummary {
   updatedBy: string | null;
   createdAt: string;
   updatedAt: string;
+  // For a Space's documents, and missing from servers before 1.0.24.
+  /** A copy of a document in someone's Personal Space. Only their phone changes it. */
+  shared?: boolean;
+  sharedBy?: string | null;
+  mine?: boolean;
+  /** Only for the person's own: what their phone calls this act of sharing. */
+  shareId?: string;
 }
 
 /** A document with its full markdown content. */
 export interface DocumentDetail extends DocumentSummary {
   content: string;
+  canChange?: boolean;
+  canRemove?: boolean;
 }
 
 /** One entry in a document's activity log. */

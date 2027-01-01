@@ -61,7 +61,7 @@ export default function NewAgreement() {
       {[...AGREEMENT_TEMPLATES.map((x) => ({ k: x.kind as AgreementKind | 'blank', title: x.title, description: x.description })),
         { k: 'blank' as const, title: 'Blank', description: 'Write your own' }].map((x) => (
         <Pressable key={x.k} accessibilityRole="radio" aria-checked={kind === x.k} onPress={() => pick(x.k)}
-          style={{ padding: 10, borderRadius: 8, borderWidth: 1, borderColor: kind === x.k ? t.accent : t.border, marginBottom: 6 }}>
+          style={{ padding: 10, borderRadius: 8, borderWidth: 1, borderColor: kind === x.k ? t.accent : t.border, marginBottom: 10 }}>
           <Text style={{ color: kind === x.k ? t.accent : t.fg, fontWeight: '600' }}>{x.title}</Text>
           <Text style={{ color: t.muted, fontSize: 14 }}>{x.description}</Text>
         </Pressable>

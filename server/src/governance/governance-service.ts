@@ -303,7 +303,7 @@ export class GovernanceService {
  * The only governed acts open to an AI agent, and only in the group of the role it is acting in. Of finances it can only read.
  * The group's own rule for them still has to allow it. Everything else is refused whatever the rules say.
  */
-const AGENT_MAY: ReadonlySet<GovernedAction> = new Set(['decision.start', 'tension.raise', 'finance.view']);
+const AGENT_MAY: ReadonlySet<GovernedAction> = new Set(['content.share', 'decision.start', 'tension.raise', 'finance.view']);
 const agentMay = (m: AuthedMember, action: GovernedAction, groupId: string | null) =>
   !m.agent || (AGENT_MAY.has(action) && m.actingAs !== undefined && m.actingAs.circleId === groupId);
 

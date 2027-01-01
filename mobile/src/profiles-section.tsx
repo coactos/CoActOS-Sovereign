@@ -1,5 +1,5 @@
 /** Your profiles, kept on this phone: what each says, which details it shares, and which organizations get it. */
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import { isPayDetail, isShared, PAY_SERVICES, payDetailKey, payLink, profileFor } from '@coactos/client-core';
@@ -12,9 +12,10 @@ import { knownOrgs } from './session';
 import { Actions, Badge, Body, Button, Card, CardTitle, Checkbox, ErrorText, Field, Note, Segmented, useTheme } from './ui';
 
 /** What is open under a profile: only one thing at a time. */
-type Doing = { kind: 'about'; label: string; purpose: string } | { kind: 'detail' } | { kind: 'pay' } | { kind: 'remove' } | { kind: 'claim'; uuid: string; value: string } | null;
+type Doing = { kind: 'about'; label: string; purpose: string } | { kind: 'detail' } | { kind: 'pay' } | { kind: 'remove' } | { kind: 'claim'; uuid: string; value: string; removing?: boolean } | null;
 
-export function ProfilesSection({ onSent }: { onSent: () => void }) {
+/** `start` is the profile to show opened, or `new` to begin with making one. */
+export function ProfilesSection({ onSent, start }: { onSent: () => void; start?: string }) {
   const t = useTheme();
   const [profiles, setProfiles] = useState<ProfileRow[] | null>(null);
   const [usedBy, setUsedBy] = useState<Record<string, string[]>>({});
@@ -24,7 +25,7 @@ export function ProfilesSection({ onSent }: { onSent: () => void }) {
   const [doing, setDoing] = useState<Doing>(null);
   const [claimKey, setClaimKey] = useState('');
   const [claimValue, setClaimValue] = useState('');
-  const [label, setLabel] = useState<string | null>(null);
+  const [label, setLabel] = useState<string | null>(start === 'new' ? '' : null);
   const [error, setError] = useState<string | null>(null);
 
   const reload = useCallback(async () => {
@@ -40,6 +41,10 @@ export function ProfilesSection({ onSent }: { onSent: () => void }) {
     } catch (e) { setError((e as Error).message); }
   }, []);
   useFocusEffect(useCallback(() => { void reload(); }, [reload]));
+  useEffect(() => {
+    if (!start || start === 'new') return;
+    profile.claims(start).then((c) => { setClaims(c); setOpenUuid(start); }, (e: Error) => setError(e.message));
+  }, [start]);
 
   const toggle = async (p: ProfileRow) => {
     setError(null); setDoing(null); setClaimKey(''); setClaimValue('');
@@ -86,10 +91,20 @@ export function ProfilesSection({ onSent }: { onSent: () => void }) {
           <Field label={c.claimKey} value={doing.value} onChangeText={(value) => setDoing({ ...doing, value })} />
           <Checkbox label="Share it with organizations that get this profile" checked={isShared(c)}
             onChange={(on) => void change(() => profile.updateClaim(c.uuid, { disclosure: on ? 'always' : 'discretionary' }))} />
-          <Actions even>
-            <Button label="Save" onPress={() => void change(() => profile.updateClaim(c.uuid, { claimValue: doing.value.trim() || null }))} />
-            <Button label="Remove" kind="danger" onPress={() => void change(() => profile.removeClaim(c.uuid))} />
-          </Actions>
+          {doing.removing ? (
+            <>
+              <Body>{`Remove “${c.claimKey}” from this profile?${isShared(c) ? ' Organizations that get this profile will no longer see it.' : ''} This can’t be undone.`}</Body>
+              <Actions even>
+                <Button label="Remove it" kind="danger" onPress={() => void change(() => profile.removeClaim(c.uuid))} />
+                <Button label="Keep it" kind="secondary" onPress={() => setDoing({ ...doing, removing: false })} />
+              </Actions>
+            </>
+          ) : (
+            <Actions even>
+              <Button label="Save" onPress={() => void change(() => profile.updateClaim(c.uuid, { claimValue: doing.value.trim() || null }))} />
+              <Button label="Remove" kind="secondary" onPress={() => setDoing({ ...doing, removing: true })} />
+            </Actions>
+          )}
         </View>
       ) : null}
     </View>

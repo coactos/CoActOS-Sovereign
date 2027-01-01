@@ -8,7 +8,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { DEFAULT_SPACE_MODULES, SPACE_MODULES, type CircleSummary, type InstanceClient, type Me, type Petition } from '@coactos/client-core';
-import { Actions, Body, Button, Card, CardTitle, EmptyState, ErrorText, Field, IconButton, ModuleRow, Row, SectionTitle, shortDid, useTheme } from '../ui';
+import { Actions, Body, Button, Card, CardTitle, EmptyState, ErrorText, Field, Fold, IconButton, ModuleRow, Row, SectionTitle, shortDid, useTheme } from '../ui';
 import { TabScreen } from '../tabs';
 import { OrgTiles } from '../org-tiles';
 import { homeOf, PERSONAL_PLACE, placeFor } from '../place';
@@ -19,7 +19,8 @@ import { GroupsIcon, InfoIcon, PlusIcon, ScanIcon, SparkIcon } from '../icons';
 import { connections, type Relationship } from '../connections';
 import { profile } from '../profile';
 import { inDeviceShell } from '../device-bridge';
-import { browserClient, IS_WEB, orgParam, WEB_INSTANCE } from '../session';
+import { browserClient, IS_WEB, knownOrgs, openOrg, orgParam, WEB_INSTANCE, type OrgSession } from '../session';
+import { MemberChoices, setMemberChoices, type Picked } from '../member-choices';
 import { currentOrg } from '../shell-client';
 import { BackupNotice } from '../backup-notice';
 import { VersionNotice } from '../version-notice';
@@ -46,6 +47,9 @@ export default function Lobby() {
   const [pending, setPending] = useState<Array<{ circleId: string; name: string; instance: string; orgName: string }>>([]);
   const [showOrgs, setShowOrgs] = useState(false);
   const [found, setFound] = useState(false);
+  /** Where the new Space is being made, and what its members may do there. */
+  const [asking, setAsking] = useState<OrgSession | null>(null);
+  const [picked, setPicked] = useState<Picked>({});
   const [inviteTarget, setInviteTarget] = useState<Space | null>(null);
   const [inviteOobi, setInviteOobi] = useState<string | null>(null);
   const [inviteDid, setInviteDid] = useState('');
@@ -54,6 +58,13 @@ export default function Lobby() {
   const [busy, setBusy] = useState(false);
   const place = placeFor(currentOrg.get(), orgs);
   const activeUrl = place.kind === 'org' ? place.org.url : null;
+  useEffect(() => {
+    setAsking(null); setPicked({});
+    if (!found || !activeUrl) return;
+    let here = true;
+    openOrg(activeUrl).then((s) => { if (here) setAsking(s); }, () => { /* creating says what is wrong */ });
+    return () => { here = false; };
+  }, [found, activeUrl]);
   const [activeMeta, setActiveMeta] = useState<{ url: string; me: Me; ai: boolean } | null>(null);
   /** Goes up when an organization is taken off this phone, so that the pull-down reads the list again. */
   const [forgotten, setForgotten] = useState(0);
@@ -138,6 +149,8 @@ export default function Lobby() {
     if (!IS_WEB && homeOf(currentOrg.get()) !== '/spaces') { router.replace('/personal'); return; }
     void (async () => {
       try {
+        // Nor is there one before the first organization: the Personal Space says how to find it.
+        if (!IS_WEB && !(await knownOrgs()).length && !(await spaces.list()).length && !(await spaces.invitations()).length) { router.replace('/personal' as never); return; }
         if (IS_WEB) {
           // A linked browser has one organization: the page's instance. Its formal
           // circles are its Spaces. The Personal Space stays on the phone.
@@ -346,6 +359,8 @@ export default function Lobby() {
         api = c.client(o.url);
       }
       const { circle } = await api.createCircle(token, { name, kind: 'team' });
+      const unset = asking ? await setMemberChoices(asking, circle.id, picked) : [];
+      setPicked({});
       // Persist the module selection made at founding.
       const selected = selectedModules[o.url] ?? new Set<string>(DEFAULT_SPACE_MODULES);
       await api.setSpaceModules(token, circle.id, SPACE_MODULES.map((m) => ({ module: m.key, enabled: selected.has(m.key) })));
@@ -360,6 +375,7 @@ export default function Lobby() {
         await (await import('../shell-client')).shellClient().engine().syncCredentials(o.url).catch(() => {});
         setMessage(`Space founded — “${name}” is now in ${o.orgName}.`);
       }
+      if (unset.length) setError(`What members can do could not be set for: ${unset.join(', ')}. You can set it under Rules.`);
       reload();
     } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   };
@@ -388,10 +404,10 @@ export default function Lobby() {
       {!IS_WEB ? <Button label="Scan a code" kind="secondary" icon={<ScanIcon color={t.accent} size={18} />} onPress={() => router.push('/add' as never)} /> : null}
       {activeUrl && activeMeta?.ai ? <Button label="Ask the assistant" kind="link" icon={<SparkIcon color={t.accent} size={18} />} onPress={() => router.push(`/org/${orgParam(activeUrl)}/assistant` as never)} /> : null}
       {orgs.length === 0 ? (
-        <Body muted style={{ fontSize: 14 }}>
-          A Space lives in an organization, which needs a CoActOS server. Connect to one first (Profile → Connect to an
-          organization) to found a Space.
-        </Body>
+        <>
+          <Body muted>A Space lives in an organization. Join or start one first.</Body>
+          <Button label="Find an organization" kind="secondary" onPress={() => router.push('/find-organization' as never)} />
+        </>
       ) : null}
       {found ? (
         <Card>
@@ -402,14 +418,16 @@ export default function Lobby() {
                 value={newNames[o.url] ?? ''}
                 onChangeText={(v) => setNewNames((m) => ({ ...m, [o.url]: v }))}
               />
-              <CardTitle>What it can do</CardTitle>
-              <Body muted>Everything is on. Uncheck what this Space doesn’t need; an admin can switch it on later.</Body>
+              {asking ? <MemberChoices session={asking} parentId={null} aboveName={o.orgName} picked={picked} onPick={setPicked} /> : null}
+              <Fold title="What it offers" preview={<Body muted style={{ marginBottom: 0 }}>Everything is on. An admin can change it later.</Body>}>
+              <Body muted>Uncheck what this Space doesn’t need.</Body>
               <View style={{ marginBottom: 6 }}>
                 {SPACE_MODULES.map((m) => (
                   <ModuleRow key={m.key} label={m.label} description={m.description}
                     checked={selectFor(o.url).has(m.key)} onChange={(v) => toggleModule(o.url, m.key, v)} />
                 ))}
               </View>
+              </Fold>
               <Button
                 label="Create Space"
                 onPress={() => foundSpace(o)}

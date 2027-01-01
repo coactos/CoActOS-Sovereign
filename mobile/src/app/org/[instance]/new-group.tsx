@@ -6,6 +6,7 @@ import { useOrg } from '../../../org-context';
 import { useLoad } from '../../../use-load';
 import { orgParam } from '../../../session';
 import { Body, Button, Checkbox, ErrorText, Field, Screen, SectionTitle, Segmented } from '../../../ui';
+import { MemberChoices, setMemberChoices, type Picked } from '../../../member-choices';
 import { DraftWithAssistant, useDraft } from '../../../ai-drafts';
 
 type SuggestedRole = { name: string; purpose: string; responsibilities: string[]; accountabilities: string[] };
@@ -15,7 +16,8 @@ type SuggestedTask = { name: string; description: string; role: string; priority
 export default function NewGroup() {
   const router = useRouter();
   const { parentId } = useLocalSearchParams<{ parentId?: string }>();
-  const { session } = useOrg();
+  const { session, me } = useOrg();
+  const [picked, setPicked] = useState<Picked>({});
   const { data } = useLoad((s, tok) => (parentId ? s.api.circle(tok, parentId) : Promise.resolve(null)), [parentId]);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
@@ -45,6 +47,7 @@ export default function NewGroup() {
       const d = await session.api.createCircle(await session.token(), {
         name, description, kind, parentId: parentId || undefined, ...(kind === 'project' ? { status } : {}),
       });
+      const unset = await setMemberChoices(session, d.circle.id, picked);
       // Roles suggested by the assistant and kept by the person.
       const made = new Map<string, string>();
       const missed: string[] = [];
@@ -66,9 +69,9 @@ export default function NewGroup() {
           if (!task) missed.push(x.name);
         }
       }
-      if (missed.length) {
+      if (missed.length || unset.length) {
         setCreated(d.circle.id);
-        setError(`The project was created, but these could not be added: ${missed.join(', ')}.`);
+        setError([`The ${kind} was created.`, missed.length ? `These could not be added: ${missed.join(', ')}.` : '', unset.length ? `What members can do could not be set for: ${unset.join(', ')}. You can set it under Rules.` : ''].filter(Boolean).join(' '));
         setBusy(false);
         return;
       }
@@ -112,8 +115,9 @@ export default function NewGroup() {
           <Body muted style={{ fontSize: 14 }}>Ticked tasks go on the project’s workboard, given to the role in brackets. You can change them afterwards.</Body>
         </>
       ) : null}
+      {session && !created ? <MemberChoices session={session} parentId={parentId ?? null} aboveName={data?.circle.name ?? me?.org.name ?? 'the organization'} picked={picked} onPick={setPicked} /> : null}
       <ErrorText error={error} />
-      {created ? <Button label="Open the project" onPress={() => router.replace(`/org/${orgParam(session!.instance)}/group/${created}` as never)} />
+      {created ? <Button label={`Open the ${kind}`} onPress={() => router.replace(`/org/${orgParam(session!.instance)}/group/${created}` as never)} />
         : <Button label="Create" onPress={create} busy={busy} disabled={!name.trim()} />}
     </Screen>
   );

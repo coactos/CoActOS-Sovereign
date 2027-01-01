@@ -10,6 +10,7 @@
 import { randomUUID } from 'node:crypto';
 import { IdentityError } from '../identity/member-identity.js';
 import type { AuthedMember } from '../identity/member-service.js';
+import { requireModule, shareIdOf } from '../circles/asset-service.js';
 import type { Db } from '../db/sqlite.js';
 import type { GovernanceService } from '../governance/governance-service.js';
 import type { DocumentType } from '@coactos/client-core/documents';
@@ -17,6 +18,8 @@ import type { DocumentType } from '@coactos/client-core/documents';
 const TYPES = new Set(['note', 'meeting_notes', 'specification', 'report', 'guideline', 'reference', 'plan', 'other']);
 /** The AI agent that drafted it, if one did. */
 const DRAFTED_BY = "(SELECT a.display_name FROM app.members a WHERE a.identity_uuid = d.created_by AND a.kind = 'ai_agent') AS drafted_by";
+/** Who shared it from their own documents, if it is such a copy. */
+const SHARED_BY = '(SELECT a.display_name FROM app.members a WHERE a.identity_uuid = d.created_by AND d.share_id IS NOT NULL) AS shared_by';
 const KINDS = new Set(['created', 'updated']);
 
 export class DocumentService {
@@ -30,14 +33,14 @@ export class DocumentService {
 
   // ── listing ───────────────────────────────────────────────────────────────
 
-  async listGroup(m: AuthedMember, circleId: string): Promise<{ documents: unknown[] }> {
+  async listGroup(m: AuthedMember, circleId: string): Promise<{ canAdd: boolean; documents: unknown[] }> {
     await this.#assertCircleMember(circleId, m);
     const rows = (await this.#db.query(
-      `SELECT d.*, m.display_name AS updated_by_name, ${DRAFTED_BY}
+      `SELECT d.*, m.display_name AS updated_by_name, ${DRAFTED_BY}, ${SHARED_BY}
          FROM app.documents d LEFT JOIN app.members m ON m.identity_uuid = d.updated_by
         WHERE d.circle_id = $1 ORDER BY d.updated_at DESC`, [circleId],
     )).rows;
-    return { documents: rows.map((r) => summarize(r)) };
+    return { canAdd: await this.#gov.can(m, 'content.share', circleId), documents: rows.map((r) => ({ ...summarize(r), ...own(r, m) })) };
   }
 
   async listPersonal(m: AuthedMember): Promise<{ documents: unknown[] }> {
@@ -52,17 +55,25 @@ export class DocumentService {
 
   async create(m: AuthedMember, circleId: string, body: Record<string, unknown>) {
     await this.#assertCircleMember(circleId, m);
+    await this.#gov.require(m, 'content.share', circleId);
+    const shareId = shareIdOf(body.shareId);
+    if (shareId) {
+      const there = (await this.#db.query('SELECT id, circle_id FROM app.documents WHERE created_by = $1 AND share_id = $2', [m.identityUuid, shareId])).rows[0];
+      if (there && there.circle_id !== circleId) throw new IdentityError('This was already shared somewhere else.', 409);
+      if (there) return this.get(m, there.id as string);
+      await requireModule(this.#db, circleId, 'documents', 'Documents are');
+    }
     const { title, description, content, docType, tags } = this.#fields(body);
     const id = randomUUID();
     const client = await this.#db.connect();
     try {
       await client.query('BEGIN');
       await client.query(
-        `INSERT INTO app.documents (id, circle_id, title, description, content, doc_type, tags, created_by)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-        [id, circleId, title, description, content, docType, JSON.stringify(tags), m.identityUuid],
+        `INSERT INTO app.documents (id, circle_id, title, description, content, doc_type, tags, created_by, share_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+        [id, circleId, title, description, content, docType, JSON.stringify(tags), m.identityUuid, shareId],
       );
-      await this.#event(client, id, m.identityUuid, 'created', 'Created.');
+      await this.#event(client, id, m.identityUuid, 'created', shareId ? 'Shared from their own documents.' : 'Created.');
       await client.query('COMMIT');
     } catch (err) {
       await client.query('ROLLBACK').catch(() => {});
@@ -76,10 +87,13 @@ export class DocumentService {
   // ── read ──────────────────────────────────────────────────────────────────
 
   async get(m: AuthedMember, docId: string): Promise<{ document: unknown }> {
-    const d = (await this.#db.query(`SELECT d.*, ${DRAFTED_BY} FROM app.documents d WHERE d.id = $1`, [docId])).rows[0];
+    const d = (await this.#db.query(`SELECT d.*, ${DRAFTED_BY}, ${SHARED_BY} FROM app.documents d WHERE d.id = $1`, [docId])).rows[0];
     if (!d) throw new IdentityError('No such document.', 404);
     await this.#assertMayAccess(m, d);
-    return { document: detail(d) };
+    if (!d.circle_id) return { document: detail(d) };
+    const circleId = d.circle_id as string;
+    const canWrite = await this.#gov.can(m, 'content.share', circleId);
+    return { document: { ...detail(d), ...own(d, m), canChange: !d.share_id && canWrite, canRemove: d.created_by === m.identityUuid || await this.#gov.can(m, 'group.edit', circleId) } };
   }
 
   async events(m: AuthedMember, docId: string): Promise<{ events: unknown[] }> {
@@ -105,6 +119,11 @@ export class DocumentService {
     const d = (await this.#db.query('SELECT * FROM app.documents WHERE id = $1', [docId])).rows[0];
     if (!d) throw new IdentityError('No such document.', 404);
     await this.#assertMayAccess(m, d);
+    if (d.circle_id) {
+      if (d.share_id && d.created_by !== m.identityUuid) throw new IdentityError('This was shared from someone’s own documents, so only they can change it.', 403);
+      if (d.share_id && d.share_id !== body.shareId) throw new IdentityError('This is a copy of a document of yours. Change that one, in your Personal Space on your phone.', 403);
+      await this.#gov.require(m, 'content.share', d.circle_id as string);
+    }
 
     const updates: string[] = [];
     const vals: unknown[] = [];
@@ -132,7 +151,8 @@ export class DocumentService {
       const owner = d.created_by === m.identityUuid;
       if (!owner) await this.#gov.require(m, 'group.edit', d.circle_id as string);
       const cm = await this.#db.query('SELECT 1 FROM app.circle_members WHERE circle_id = $1 AND identity_uuid = $2', [d.circle_id, m.identityUuid]);
-      if (!cm.rowCount) throw new IdentityError('You are not a member of this group.', 403);
+      // What someone shared from their own documents stays theirs to take back, also after they leave the group.
+      if (!cm.rowCount && !(owner && d.share_id)) throw new IdentityError('You are not a member of this group.', 403);
     } else if (d.created_by !== m.identityUuid) {
       throw new IdentityError('This document is private.', 403);
     }
@@ -198,6 +218,12 @@ function tagList(v: unknown): string[] {
 function iso(v: unknown): string {
   return v instanceof Date ? v.toISOString() : String(v ?? '');
 }
+
+/** What a Space's document is to the viewer. */
+const own = (d: Record<string, unknown>, m: AuthedMember) => {
+  const mine = d.created_by === m.identityUuid;
+  return { shared: Boolean(d.share_id), sharedBy: d.shared_by ?? null, mine, ...(mine && d.share_id ? { shareId: d.share_id } : {}) };
+};
 
 function summarize(d: Record<string, unknown>) {
   return {

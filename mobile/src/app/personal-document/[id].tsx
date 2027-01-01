@@ -4,6 +4,8 @@ import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { DocumentEditor, type DocumentFields } from '../../document-editor';
 import { documentStore, type OwnDocument, type OwnDocumentEvent } from '../../personal-space';
 import { IS_WEB } from '../../session';
+import { SharedIn, placesOf, useShares } from '../../shared-in';
+import { syncShares } from '../../share-sync';
 import { Body, ErrorText, Screen } from '../../ui';
 
 export default function PersonalDocument() {
@@ -12,6 +14,7 @@ export default function PersonalDocument() {
   const isNew = id === 'new';
   const [data, setData] = useState<{ document: OwnDocument; events: OwnDocumentEvent[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const { shares, load: loadShares } = useShares('document', id);
 
   useFocusEffect(useCallback(() => {
     if (IS_WEB || isNew) return;
@@ -30,9 +33,15 @@ export default function PersonalDocument() {
       {!IS_WEB && (isNew || data) ? (
         <DocumentEditor
           existing={data?.document ?? null}
-          onSave={(v: DocumentFields) => run(() => (isNew ? documentStore.create(v) : documentStore.update(id, v)))}
-          onRemove={() => run(() => documentStore.remove(id))}
-          removeWarning="Delete this document? It is only on this phone, so this cannot be undone."
+          onSave={async (v: DocumentFields) => {
+            if (!placesOf(shares)) return run(() => (isNew ? documentStore.create(v) : documentStore.update(id, v)));
+            // Stay, because the shared copies can now be brought up to date.
+            setError(null);
+            try { await documentStore.update(id, v); setData(await documentStore.get(id)); await loadShares(); } catch (e) { setError((e as Error).message); }
+          }}
+          onRemove={() => run(async () => { await documentStore.remove(id); void syncShares(); })}
+          removeWarning={placesOf(shares) ? `Delete this document? It is taken back from ${placesOf(shares)} too, and this cannot be undone.` : 'Delete this document? It is only on this phone, so this cannot be undone.'}
+          extra={data ? <SharedIn kind="document" itemUuid={id} shares={shares} reload={loadShares} /> : null}
           history={(data?.events ?? []).map((e) => ({ id: e.id, at: e.at, text: e.note }))}
         />
       ) : null}

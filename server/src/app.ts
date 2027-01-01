@@ -646,6 +646,10 @@ document.addEventListener('click', function (e) {
     assets.list(req.member!, req.params.id));
   app.post<Id & { Body: Record<string, unknown> }>(`${API}/circles/:id/assets`, { preHandler: requireMember }, async (req) =>
     assets.create(req.member!, req.params.id, req.body ?? {}));
+  app.patch<{ Params: { id: string; assetId: string } } & { Body: Record<string, unknown> }>(`${API}/circles/:id/assets/:assetId`, { preHandler: requireMember }, async (req) =>
+    assets.update(req.member!, req.params.id, req.params.assetId, req.body ?? {}));
+  app.delete<{ Params: { id: string; assetId: string } }>(`${API}/circles/:id/assets/:assetId`, { preHandler: requireMember }, async (req) =>
+    assets.remove(req.member!, req.params.id, req.params.assetId));
   app.post<{ Params: { id: string; assetId: string } } & { Body: Record<string, unknown> }>(`${API}/circles/:id/assets/:assetId/versions`, { preHandler: requireMember }, async (req) =>
     assets.addVersion(req.member!, req.params.id, req.params.assetId, req.body ?? {}));
   // A group's workboards and tasks (D-34) — multiple boards per team/project, member-writable.

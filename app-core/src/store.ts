@@ -186,6 +186,20 @@ export interface OwnAgent { did: string; /** What its keys are made with, beside
 type OwnAgentRow = { did: string; label: string; log: string; name: string; about: string; created_at: number };
 const toOwnAgent = (r: OwnAgentRow): OwnAgent => ({ did: r.did, label: r.label, log: JSON.parse(r.log) as string[], name: r.name, about: r.about, createdAt: r.created_at });
 
+export type ShareKind = 'link' | 'document';
+/** `waiting`: not there yet. `changed`: the original has changed since. `removing`: still to be taken back. `removed`: taken away by someone there. */
+export type ShareStatus = 'waiting' | 'shared' | 'changed' | 'removing' | 'removed';
+/** A copy of a link or document of the person's in a Space, team or project. */
+export interface ItemShare {
+  id: string; kind: ShareKind; itemUuid: string; org: string; groupId: string; groupName: string;
+  remoteId: string | null; status: ShareStatus; error: string | null; sharedAt: number;
+}
+/** What is sent, and the mark to hand back once it has arrived. */
+export type ShareContent = { mark: string } & (
+  | { kind: 'link'; link: { name: string; kind: AssetKind; contentRef: string; contentDigest: string | null; mime: string | null } }
+  | { kind: 'document'; document: Required<NewDocument> });
+interface ShareRow { id: string; kind: ShareKind; item_uuid: string; org: string; group_id: string; group_name: string; remote_id: string | null; sent: string | null; state: 'live' | 'removing' | 'removed'; error: string | null; shared_at: number }
+
 /** One of the person's own documents. Times are in milliseconds. */
 export interface OwnDocument extends Required<NewDocument> { uuid: string; version: number; createdAt: number; updatedAt: number }
 export interface OwnDocumentEvent { id: number; kind: 'created' | 'updated' | 'imported'; at: number; note: string }
@@ -237,6 +251,12 @@ const skillKey = (name: string) => name.normalize('NFC').trim().replace(/\s+/g, 
 function orgKey(org: string): string {
   const u = new URL(org);
   return (u.origin + u.pathname).replace(/\/+$/, '');
+}
+
+/** A short stand-in for something long, to compare by. */
+async function digest(value: unknown): Promise<string> {
+  const hash = await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(value)));
+  return [...new Uint8Array(hash)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
 function toDocument(r: DocumentRow): OwnDocument {
@@ -475,7 +495,17 @@ export class AppStore {
   }
 
   async setAssetStatus(uuid: string, status: AssetStatus): Promise<void> {
-    await this.#db.run('UPDATE asset SET status = ?, updated_at = ? WHERE uuid = ?', status, now(), uuid);
+    await this.#tx(async (tx) => {
+      await tx.run('UPDATE asset SET status = ?, updated_at = ? WHERE uuid = ?', status, now(), uuid);
+      if (status === 'deleted') await this.#takeBackAll(tx, 'link', uuid);
+    });
+  }
+
+  /** A signature covers the name, so it no longer holds after this. */
+  async renameAsset(uuid: string, name: string): Promise<void> {
+    const next = name.trim();
+    if (!next || next.length > 200) throw new Error('Give this a name of at most 200 characters.');
+    await this.#db.run('UPDATE asset SET name = ?, attestation_uuid = NULL, updated_at = ? WHERE uuid = ? AND name != ?', next, now(), uuid, next);
   }
 
   // ── Sharing (revocable permissions) ───────────────────────────────────────
@@ -571,7 +601,84 @@ export class AppStore {
   }
 
   async removeDocument(uuid: string): Promise<void> {
-    await this.#tx((tx) => tx.run('DELETE FROM document WHERE uuid = ?', uuid));
+    await this.#tx(async (tx) => {
+      await tx.run('DELETE FROM document WHERE uuid = ?', uuid);
+      await this.#takeBackAll(tx, 'document', uuid);
+    });
+  }
+
+  // ── Copies shared with organizations ──────────────────────────────────────
+
+  async listShares(): Promise<ItemShare[]> {
+    return this.#tx(async (tx) => Promise.all((await tx.all<ShareRow>('SELECT * FROM share ORDER BY shared_at, id')).map((r) => this.#share(tx, r))));
+  }
+
+  /** Note that a copy is to go there. Sending it is the app's work (`shareContent`, `recordShare`). */
+  async addShare(input: { kind: ShareKind; itemUuid: string; org: string; groupId: string; groupName: string }): Promise<ItemShare> {
+    const org = orgKey(input.org);
+    if (!input.groupId || !input.groupName) throw new Error('Choose where to share this.');
+    return this.#tx(async (tx) => {
+      await this.#shareContent(tx, input.kind, input.itemUuid);
+      const held = await tx.get<ShareRow>('SELECT * FROM share WHERE kind = ? AND item_uuid = ? AND org = ? AND group_id = ?', input.kind, input.itemUuid, org, input.groupId);
+      if (held?.state === 'live') return this.#share(tx, held);
+      if (held?.state === 'removing') throw new Error('It is still being taken back there. Try again in a moment.');
+      if (held) await tx.run('DELETE FROM share WHERE id = ?', held.id);
+      const id = generateUuid();
+      await tx.run('INSERT INTO share (id, kind, item_uuid, org, group_id, group_name, shared_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        id, input.kind, input.itemUuid, org, input.groupId, input.groupName, Date.now());
+      return this.#share(tx, (await tx.get<ShareRow>('SELECT * FROM share WHERE id = ?', id))!);
+    });
+  }
+
+  async shareContent(id: string): Promise<ShareContent> {
+    return this.#tx(async (tx) => {
+      const r = await tx.get<ShareRow>('SELECT * FROM share WHERE id = ?', id);
+      if (!r) throw new Error('This is no longer shared.');
+      return this.#shareContent(tx, r.kind, r.item_uuid);
+    });
+  }
+
+  async recordShare(id: string, outcome: { remoteId: string; mark: string } | { error: string } | 'removed' | 'gone'): Promise<void> {
+    await this.#tx(async (tx) => {
+      if (outcome === 'gone') await tx.run('DELETE FROM share WHERE id = ?', id);
+      else if (outcome === 'removed') await tx.run("UPDATE share SET state = 'removed', error = NULL WHERE id = ? AND state = 'live'", id);
+      else if ('error' in outcome) await tx.run('UPDATE share SET error = ? WHERE id = ?', outcome.error, id);
+      else await tx.run('UPDATE share SET remote_id = ?, sent = ?, error = NULL WHERE id = ?', outcome.remoteId, outcome.mark, id);
+    });
+  }
+
+  /** The row goes once the organization has let go of its copy. */
+  async takeBackShare(id: string): Promise<void> {
+    await this.#tx((tx) => tx.run("UPDATE share SET state = 'removing', error = NULL WHERE id = ? AND state = 'live'", id));
+  }
+
+  /** The person is no longer in this organization, so nothing there can be changed from here. */
+  async forgetShares(org: string): Promise<void> {
+    const key = orgKey(org);
+    await this.#tx((tx) => tx.run('DELETE FROM share WHERE org = ?', key));
+  }
+
+  /** The original is gone, so its copies go too. */
+  async #takeBackAll(tx: DataSource, kind: ShareKind, itemUuid: string): Promise<void> {
+    await tx.run("DELETE FROM share WHERE kind = ? AND item_uuid = ? AND state = 'removed'", kind, itemUuid);
+    await tx.run("UPDATE share SET state = 'removing', error = NULL WHERE kind = ? AND item_uuid = ?", kind, itemUuid);
+  }
+
+  async #share(tx: DataSource, r: ShareRow): Promise<ItemShare> {
+    const status: ShareStatus = r.state !== 'live' ? r.state : !r.remote_id ? 'waiting'
+      : (await this.#shareContent(tx, r.kind, r.item_uuid)).mark === r.sent ? 'shared' : 'changed';
+    return { id: r.id, kind: r.kind, itemUuid: r.item_uuid, org: r.org, groupId: r.group_id, groupName: r.group_name, remoteId: r.remote_id, status, error: r.error, sharedAt: r.shared_at };
+  }
+
+  async #shareContent(tx: DataSource, kind: ShareKind, uuid: string): Promise<ShareContent> {
+    if (kind === 'document') {
+      const { title, description, content, docType, tags } = (await this.#readDocument(tx, uuid)).document;
+      return { kind, document: { title, description, content, docType, tags }, mark: await digest([title, description, content, docType, tags]) };
+    }
+    const r = await tx.get<AssetRow>("SELECT * FROM asset WHERE uuid = ? AND status != 'deleted'", uuid);
+    if (!r) throw new Error('This link is not on this phone.');
+    const a = toAsset(r);
+    return { kind: 'link', link: { name: a.name, kind: a.kind, contentRef: a.contentRef, contentDigest: a.contentDigest, mime: a.mime }, mark: await digest([a.name, a.contentRef, a.contentDigest]) };
   }
 
   /** Which of an organization's copies are here, as its own document ids. */
@@ -877,6 +984,7 @@ export class AppStore {
   async contentMark(): Promise<unknown[]> {
     return this.#tx(async (tx) => {
       const agents = await tx.all('SELECT did, name, about FROM own_agent ORDER BY did');
+      const shares = await tx.all("SELECT id FROM share WHERE state = 'live' ORDER BY id");
       return [
         await tx.all('SELECT uuid, version, updated_at FROM document ORDER BY uuid'),
         await tx.all('SELECT uuid, name, description, category, mastery FROM skill ORDER BY uuid'),
@@ -884,7 +992,9 @@ export class AppStore {
         await tx.all('SELECT uuid, version, status, attestation_uuid FROM asset ORDER BY uuid'),
         await tx.all('SELECT uuid, revoked_at FROM asset_permission ORDER BY uuid'),
         await tx.all('SELECT org, profile_uuid FROM profile_choice ORDER BY org'),
-        ...(agents.length ? [agents] : []), // left out when there are none, so that a backup from before them is not called old
+        // Left out when there are none, so that a backup from before them is not called old.
+        ...(agents.length ? [agents] : []),
+        ...(shares.length ? [{ shares }] : []),
       ];
     });
   }

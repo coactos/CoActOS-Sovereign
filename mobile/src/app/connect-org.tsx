@@ -1,5 +1,5 @@
 /**
- * Connect to an organization (Profile → Connect to an organization).
+ * Connect to an organization (Join or start an organization → I am already a member somewhere).
  *
  * Set up a new organization (you become its founding admin), join one you were invited to, or
  * sign in to an organization you already belong to — all on the app's normal screen: the icon
@@ -11,7 +11,7 @@ import { useRouter } from 'expo-router';
 import { Body, Button, Card, ErrorText, Field } from '../ui';
 import { TabScreen } from '../tabs';
 import { QrScanner } from '../qr-scanner';
-import { shellClient, instances } from '../shell-client';
+import { currentOrg, shellClient, instances } from '../shell-client';
 import { orgAddress } from '../restore-rules';
 import { waitingForChoice } from '../restored-orgs';
 import { orgParam } from '../session';
@@ -64,6 +64,7 @@ export default function ConnectOrg() {
       } else {
         const out = await shellClient().useLink(link, display);
         instances.save({ url: out.instance, orgName: out.orgName, role: out.role, vtnDid: out.vtnDid ?? null });
+        currentOrg.set(out.instance);
         router.replace(`/org/${orgParam(out.instance)}`);
       }
     } catch (e) { setLinkErr((e as Error).message); }

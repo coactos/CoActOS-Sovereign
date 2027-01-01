@@ -436,6 +436,15 @@ export interface SpaceAsset {
   contentRef: string; contentDigest: string | null; mime: string | null;
   binding: 'reference' | 'pinned'; status: 'active' | 'archived' | 'deleted'; version: number;
   attested: boolean; createdAt: string; updatedAt: string;
+  // The rest is missing from servers before 1.0.24.
+  addedBy?: { did: string | null; displayName: string | null };
+  /** A copy of a link in someone's Personal Space. Only their phone changes it. */
+  shared?: boolean;
+  mine?: boolean;
+  /** Only for the person's own: what their phone calls this act of sharing. */
+  shareId?: string;
+  canChange?: boolean;
+  canRemove?: boolean;
 }
 
 /** A copy of a Personal Space asset that an earlier app sent, or a browser added. Assets now stay on the device. */
@@ -1692,10 +1701,16 @@ export class InstanceClient {
     return this.#call<SpaceSkills>('POST', `/api/v1/circles/${encodeURIComponent(circleId)}/skills`, { token, body });
   }
   spaceAssets(token: string, circleId: string) {
-    return this.#call<{ assets: SpaceAsset[] }>('GET', `/api/v1/circles/${encodeURIComponent(circleId)}/assets`, { token });
+    return this.#call<{ assets: SpaceAsset[]; canAdd?: boolean }>('GET', `/api/v1/circles/${encodeURIComponent(circleId)}/assets`, { token });
   }
-  createSpaceAsset(token: string, circleId: string, body: { name: string; kind?: SpaceAsset['kind']; contentRef: string; contentDigest?: string | null; mime?: string | null }) {
-    return this.#call<{ assets: SpaceAsset[] }>('POST', `/api/v1/circles/${encodeURIComponent(circleId)}/assets`, { token, body });
+  updateSpaceAsset(token: string, circleId: string, assetId: string, body: { name?: string; contentRef?: string; contentDigest?: string | null; shareId?: string }) {
+    return this.#call<{ assets: SpaceAsset[] }>('PATCH', `/api/v1/circles/${encodeURIComponent(circleId)}/assets/${encodeURIComponent(assetId)}`, { token, body });
+  }
+  removeSpaceAsset(token: string, circleId: string, assetId: string) {
+    return this.#call<{ removed: true }>('DELETE', `/api/v1/circles/${encodeURIComponent(circleId)}/assets/${encodeURIComponent(assetId)}`, { token });
+  }
+  createSpaceAsset(token: string, circleId: string, body: { name: string; kind?: SpaceAsset['kind']; contentRef: string; contentDigest?: string | null; mime?: string | null; shareId?: string }) {
+    return this.#call<{ id?: string; assets: SpaceAsset[] }>('POST', `/api/v1/circles/${encodeURIComponent(circleId)}/assets`, { token, body });
   }
   addSpaceAssetVersion(token: string, circleId: string, assetId: string, body: { contentRef?: string; contentDigest?: string | null; note?: string }) {
     return this.#call<{ assets: SpaceAsset[] }>('POST', `/api/v1/circles/${encodeURIComponent(circleId)}/assets/${encodeURIComponent(assetId)}/versions`, { token, body });
@@ -1767,16 +1782,16 @@ export class InstanceClient {
 
   documents(token: string, circleId?: string) {
     const path = circleId ? `/api/v1/circles/${encodeURIComponent(circleId)}/documents` : '/api/v1/me/documents';
-    return this.#call<{ documents: DocumentSummary[] }>('GET', path, { token });
+    return this.#call<{ documents: DocumentSummary[]; canAdd?: boolean }>('GET', path, { token });
   }
   document(token: string, docId: string, circleId?: string) {
     const path = circleId ? `/api/v1/circles/${encodeURIComponent(circleId)}/documents/${encodeURIComponent(docId)}` : `/api/v1/me/documents/${encodeURIComponent(docId)}`;
     return this.#call<{ document: DocumentDetail }>('GET', path, { token });
   }
-  createDocument(token: string, circleId: string, body: { title: string; description?: string; content?: string; docType?: DocumentDetail['docType']; tags?: string[] }) {
+  createDocument(token: string, circleId: string, body: { title: string; description?: string; content?: string; docType?: DocumentDetail['docType']; tags?: string[]; shareId?: string }) {
     return this.#call<{ document: DocumentDetail }>('POST', `/api/v1/circles/${encodeURIComponent(circleId)}/documents`, { token, body });
   }
-  updateDocument(token: string, docId: string, body: { title?: string; description?: string; content?: string; docType?: DocumentDetail['docType']; tags?: string[] }, circleId: string) {
+  updateDocument(token: string, docId: string, body: { title?: string; description?: string; content?: string; docType?: DocumentDetail['docType']; tags?: string[]; shareId?: string }, circleId: string) {
     return this.#call<{ document: DocumentDetail }>('PATCH', `/api/v1/circles/${encodeURIComponent(circleId)}/documents/${encodeURIComponent(docId)}`, { token, body });
   }
   deleteDocument(token: string, docId: string, circleId?: string) {

@@ -28,6 +28,8 @@ const SKIP = {
   'v1.0.10': { files: ['push.test.ts'], tests: ['gets a content-free push', 'gets a push for the next message', 'push only to devices that are not connected'] },
   // That test took the server's version from the app. Fixed in 1.0.17; with one version on both sides it still runs.
   'v1.0.16': { files: [], tests: ['an admin turns nightly updates off'] },
+  // Its only test also checks that members cannot add links. Since 1.0.24 they can, unless a Space's rules say otherwise.
+  'v1.0.23': { files: ['space-content.test.ts'], tests: [] },
 };
 
 const skip = { files: [], tests: [], ...SKIP[tag] };
