@@ -53,8 +53,8 @@ export function PageTitle({ children, about, action }: { children: string; about
  * `scroller` lets the page scroll itself. Inside an organization its name is at the top;
  * `orgName` says it for a page that belongs to one from outside.
  */
-export function Screen({ title, orgName, onBack, children, wide, footer, scroller, onContentSizeChange }: {
-  title?: string; orgName?: string | null; onBack?: () => void; children: ReactNode; wide?: boolean; footer?: ReactNode;
+export function Screen({ title, about, orgName, onBack, children, wide, footer, scroller, onContentSizeChange }: {
+  title?: string; /** Opened with an information icon next to the title. */ about?: ReactNode; orgName?: string | null; onBack?: () => void; children: ReactNode; wide?: boolean; footer?: ReactNode;
   scroller?: Ref<ScrollView>; onContentSizeChange?: () => void;
 }) {
   const t = useTheme();
@@ -70,7 +70,7 @@ export function Screen({ title, orgName, onBack, children, wide, footer, scrolle
         </>) : <Text style={{ color: t.deep, fontFamily: HEADING, fontSize: 18, fontWeight: '700', marginLeft: 8 }}>CoActOS</Text>}
       </TopBar>
       <ScrollView ref={scroller} onContentSizeChange={onContentSizeChange} contentContainerStyle={[page(wide), { paddingTop: 22, paddingBottom: footer ? 16 : 56 }]} keyboardShouldPersistTaps="handled">
-        {title ? <PageTitle>{title}</PageTitle> : null}
+        {title ? <PageTitle about={about}>{title}</PageTitle> : null}
         {withActions(children)}
       </ScrollView>
       {footer ? <View style={{ backgroundColor: t.card, borderTopWidth: 1, borderTopColor: t.border }}><View style={[page(wide), { paddingTop: 10, paddingBottom: 14 }]}>{footer}</View></View> : null}
@@ -104,7 +104,7 @@ export function Fold({ title, preview, children }: { title: string; preview?: Re
  * icon and a way to add one. Its content is made only while it is open.
  */
 export function ListSection({ icon, title, summary, about, addLabel, onAdd, children }: {
-  icon: ReactNode; title: string; summary: string; about: string; addLabel: string; onAdd: () => void; children: ReactNode;
+  icon: ReactNode; title: string; summary: string; about: string; addLabel?: string; onAdd?: () => void; children: ReactNode;
 }) {
   const t = useTheme();
   const [open, setOpen] = useState(false);
@@ -124,7 +124,7 @@ export function ListSection({ icon, title, summary, about, addLabel, onAdd, chil
             </View>
             <View pointerEvents="none"><Text style={{ color: t.muted, fontSize: 14, lineHeight: 19, marginTop: -4 }}>{summary}</Text></View>
           </View>
-          <IconButton label={addLabel} bordered={false} icon={<PlusIcon color={t.accent} size={22} />} onPress={onAdd} />
+          {onAdd ? <IconButton label={addLabel ?? `Add to ${title}`} bordered={false} icon={<PlusIcon color={t.accent} size={22} />} onPress={onAdd} /> : null}
           <View pointerEvents="none" style={{ transform: [{ rotate: open ? '-90deg' : '90deg' }] }}><ChevronRightIcon color={t.deep} size={22} /></View>
         </View>
       </View>

@@ -15,7 +15,7 @@ export function WaysIn() {
   const visit = (url: string) => void Linking.openURL(url);
   return (
     <>
-      <Row icon={<ScanIcon color={t.accent} size={20} />} title="I have an invitation" subtitle="Scan a code or paste a link" onPress={() => router.push('/add' as never)} />
+      <Row icon={<ScanIcon color={t.accent} size={20} />} title="I have an invitation" subtitle="Scan its code, or paste its link" onPress={() => router.push('/add' as never)} />
       <Row icon={<SearchIcon color={t.accent} size={20} />} title="Find an organization" subtitle="See who is there at directory.coactos.com" onPress={() => visit(DIRECTORY)} />
       <Row icon={<PlusIcon color={t.accent} size={20} />} title="Start an organization" subtitle="Have it hosted, or host it yourself. See how at sovereign.coactos.com" onPress={() => visit(START)} />
       <Row icon={<SparkIcon color={t.accent} size={20} />} title="Look around first" subtitle="Join a sample organization with made-up content" onPress={() => visit(SAMPLE)} />

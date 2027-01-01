@@ -2,6 +2,7 @@
 import { useCallback, useState } from 'react';
 import { Linking, Text, View } from 'react-native';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import { useBack } from '../../go-back';
 import { Share } from '@capacitor/share';
 import { personalSpace, type Asset, type AssetVersion } from '../../personal-space';
 import { typedAddress, webAddress } from '../../own-link';
@@ -16,6 +17,7 @@ const day = (at: number) => new Date(at * 1000).toLocaleDateString();
 export default function MyLink() {
   const t = useTheme();
   const router = useRouter();
+  const back = useBack('/personal');
   const { id } = useLocalSearchParams<{ id: string }>();
   const isNew = id === 'new';
   const { shares, load: loadShares } = useShares('link', id);
@@ -72,10 +74,10 @@ export default function MyLink() {
 
   const place = <Field label="Where it is" hint="A web address, or a few words about where you keep it." value={where} onChangeText={setWhere} autoCapitalize="none" autoCorrect={false} keyboardType="url" placeholder="https://…" />;
   const fingerprint = <Field label="Fingerprint of the content (optional)" hint="For a file that must stay exactly as it is." value={digest} onChangeText={setDigest} autoCapitalize="none" autoCorrect={false} placeholder="sha256:…" />;
-  if (IS_WEB) return <Screen title="My link" onBack={() => router.back()}><Body>Your links are on your phone. Open them in the CoActOS app.</Body></Screen>;
+  if (IS_WEB) return <Screen title="My link" onBack={back}><Body>Your links are on your phone. Open them in the CoActOS app.</Body></Screen>;
   if (isNew) {
     return (
-      <Screen title="Save a link" onBack={() => router.back()}>
+      <Screen title="Save a link" onBack={back}>
         <Field label="Name" value={name} onChangeText={setName} maxLength={200} />
         {place}
         <Fold title="More">{fingerprint}</Fold>
@@ -84,10 +86,10 @@ export default function MyLink() {
       </Screen>
     );
   }
-  if (!link) return <Screen title="My link" onBack={() => router.back()}><ErrorText error={error} /></Screen>;
+  if (!link) return <Screen title="My link" onBack={back}><ErrorText error={error} /></Screen>;
   const web = webAddress(link.contentRef);
   return (
-    <Screen title={link.name} onBack={() => router.back()}>
+    <Screen title={link.name} onBack={back}>
       <Card>
         <Text selectable style={{ color: t.fg, fontSize: 16, lineHeight: 23 }}>{link.contentRef}</Text>
         <Note>Saved {day(link.createdAt)}{link.version > 1 ? ` · changed ${day(link.updatedAt)}` : ''}</Note>

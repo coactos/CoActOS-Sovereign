@@ -14,9 +14,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
+import { useBack } from '../go-back';
 import { SvgXml } from 'react-native-svg';
 import QRCode from 'qrcode';
-import { ConnectionCeremony, type Role } from '../connection-ceremony';
+import { ConnectionCeremony, stepNumber, type Role } from '../connection-ceremony';
 import { realCeremonyActions } from '../relationship-ceremony';
 import { Body, Button, Card, ErrorText, Screen, SectionTitle, useTheme } from '../ui';
 import { QrScanner } from '../qr-scanner';
@@ -29,8 +30,8 @@ const STEP_TEXT: Record<string, string> = {
   'scan-request': 'Scan their request',
   'show-accept': 'Show your signed acceptance',
   'scan-accept': 'Scan their acceptance',
-  'show-vrc': 'Show your VRC',
-  'scan-vrc': 'Scan their VRC',
+  'show-vrc': 'Show your signed confirmation',
+  'scan-vrc': 'Scan their signed confirmation',
   done: 'Connected',
   failed: 'Something went wrong',
 };
@@ -38,6 +39,7 @@ const STEP_TEXT: Record<string, string> = {
 export default function ConnectInPerson() {
   const t = useTheme();
   const router = useRouter();
+  const back = useBack('/connections');
   const [role, setRole] = useState<Role | null>(null);
   const [step, setStep] = useState('role');
   const [frames, setFrames] = useState<string[]>([]);
@@ -111,7 +113,7 @@ export default function ConnectInPerson() {
     try {
       await ceremony.scan(text);
       refresh();
-      if (ceremony.step === 'done') router.back();
+      if (ceremony.step === 'done') back();
     } catch (e) { setError((e as Error).message); }
   };
 
@@ -125,8 +127,9 @@ export default function ConnectInPerson() {
 
   if (!role) {
     return (
-      <Screen title="Connect in person" onBack={() => router.back()}>
-        <Body muted>Meet, exchange codes, and each sign that you know the other. One of you goes first, the other second.</Body>
+      <Screen title="Connect in person" onBack={back}
+        about={<Body>You take turns showing and scanning codes. Each of you then has the other’s signature, saying that you know each other. It takes five steps and works without internet.</Body>}>
+        <Body>Sit together, each with CoActOS open. Decide who shows a code first, and who scans first.</Body>
         <SectionTitle>Who goes first?</SectionTitle>
         <Button label="I’ll show first" onPress={() => void begin('initiator')} busy={busy} />
         <Button label="I’ll scan first" kind="secondary" onPress={() => void begin('responder')} busy={busy} />
@@ -136,8 +139,8 @@ export default function ConnectInPerson() {
   }
 
   return (
-    <Screen title={step === 'done' ? 'Connected' : 'Connect in person'} onBack={() => router.back()}>
-      <Body muted>{STEP_TEXT[step] ?? step}</Body>
+    <Screen title={step === 'done' ? 'Connected' : 'Connect in person'} onBack={back}>
+      {step === 'done' ? null : <SectionTitle>{`${stepNumber(role, step)}${STEP_TEXT[step] ?? step}`}</SectionTitle>}
       <ErrorText error={error} />
 
       {step.startsWith('show-') && svgs[frameIndex] ? (
@@ -180,7 +183,7 @@ export default function ConnectInPerson() {
 
       {step === 'done' ? <Card><Body style={{ fontWeight: '600' }}>You are connected, and you checked each other in person.</Body></Card> : null}
 
-      {step === 'done' ? <Button label="Done" onPress={() => router.back()} /> : null}
+      {step === 'done' ? <Button label="Done" onPress={back} /> : null}
     </Screen>
   );
 }

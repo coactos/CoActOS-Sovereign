@@ -9,7 +9,9 @@
       "Settings have a page of their own, with the backup in it, and the app reminds people in the notifications when a backup is due. It needs the new app.",
       "People can share a link or document from their Personal Space in any Space, team or project they are in, see where it is shared, and take it back. A shared link follows the original; a document’s copy changes when its owner updates it.",
       "A new rule, “Share links and documents”, lets every member of a Space add links and documents. Admins can limit it. Adding links used to be for admins only.",
-      "Whoever creates a Space, team or project chooses what its members can do there, and can change it later under Rules. It needs the new app."
+      "Whoever creates a Space, team or project chooses what its members can do there, and can change it later under Rules. It needs the new app.",
+      "Connections and Profile are tidier in the same way, and every page opened from them has a way back. “Connect to an organization” made way for one page to join or start an organization, and one to bring back an organization that is missing from the list. It needs the new app.",
+      "Connecting with a member over an organization now completes for both people. Before, the person who asked never got the connection. Requests that are still open complete by themselves once both have the new app."
     ]
   },
   {

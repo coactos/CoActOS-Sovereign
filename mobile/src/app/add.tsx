@@ -11,6 +11,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useBack } from '../go-back';
 import { buildCoactosLink, parseCoactosLink, type CoactosLink } from '@coactos/client-core';
 import { getDevice } from '../device';
 import { orgParam } from '../session';
@@ -27,8 +28,17 @@ interface Preview {
   fingerprint?: string;
 }
 
+const ABOUT = (
+  <>
+    <Body>To join an organization, ask someone there for an invitation. They make one in the app under “For you”, and show you the code or send you the link.</Body>
+    <Body>If you are starting an organization, its server gives you a setup link once it is ready.</Body>
+    <Body>To use an organization on a computer, open its website there and scan the code it shows.</Body>
+  </>
+);
+
 export default function Add() {
   const router = useRouter();
+  const back = useBack('/personal');
   const params = useLocalSearchParams<{ link?: string }>();
   const [scanning, setScanning] = useState(false);
   const [raw, setRaw] = useState(params.link ?? '');
@@ -164,12 +174,11 @@ export default function Add() {
   }
 
   return (
-    <Screen title="Scan or paste a link" onBack={() => router.back()}>
+    <Screen title="Scan a code or paste a link" onBack={back} about={ABOUT}>
       {scanning
         ? <QrScanner onData={(text) => { setScanning(false); void inspect(text); }} onClose={() => setScanning(false)} />
         : <Button label="Scan a QR code" onPress={() => { handled.current = false; setScanning(true); }} />}
-      <Body muted style={{ marginTop: 16 }}>Or paste the link you were sent:</Body>
-      <Field label="Invitation, setup or sign-in link" value={raw} onChangeText={setRaw} autoCapitalize="none" autoCorrect={false} placeholder="coactos://…" />
+      <Field label="Or paste the link you were sent" value={raw} onChangeText={setRaw} autoCapitalize="none" autoCorrect={false} placeholder="coactos://…" />
       <ErrorText error={error} />
       {done ? <Card><Body style={{ fontWeight: '600' }}>{done}</Body></Card> : null}
       <Button label="Continue" kind="secondary" onPress={() => void inspect(raw)} disabled={!raw.trim()} />

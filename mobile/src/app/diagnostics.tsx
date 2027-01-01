@@ -1,7 +1,7 @@
-import { useRouter } from 'expo-router';
+import { useBack } from '../go-back';
 import { DiagnosticsScreen } from '../screens/diagnostics';
 
 export default function Diagnostics() {
-  const router = useRouter();
-  return <DiagnosticsScreen onBack={() => router.back()} />;
+  const back = useBack('/settings');
+  return <DiagnosticsScreen onBack={back} />;
 }

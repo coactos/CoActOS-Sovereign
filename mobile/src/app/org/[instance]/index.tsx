@@ -143,7 +143,7 @@ export default function OrgHome() {
       ) : null}
 
       <SectionTitle>More</SectionTitle>
-      <Row icon={<ConnectionsIcon color={t.accent} size={20} />} title="Connect to a member" subtitle="Meet in person and keep proof that you did" onPress={() => router.push(`${base}/connect-member` as never)} />
+      <Row icon={<ConnectionsIcon color={t.accent} size={20} />} title="Connect to a member" subtitle="Confirm that you know each other" onPress={() => router.push(`${base}/connect-member` as never)} />
       <Row icon={<LinkIcon color={t.accent} size={20} />} title={IS_WEB ? 'This browser' : 'Signed-in computers'} onPress={() => router.push(`${base}/devices` as never)} />
       {credentials ? (
         <Body muted>

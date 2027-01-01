@@ -1,6 +1,7 @@
 /** Share one of the person's own links or documents: first the organization, then the Space, team or project. */
 import { useCallback, useState } from 'react';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import { useBack } from '../go-back';
 import { documentStore, personalSpace, shareStore, type ItemShare, type ShareKind } from '../personal-space';
 import { IS_WEB, knownOrgs, openOrg } from '../session';
 import { sharePlaces, type SharePlace } from '../share-places';
@@ -55,7 +56,7 @@ export default function ShareScreen() {
     try { setDone(await shareNow({ kind, itemUuid: id, org: org!.url, groupId: place!.id, groupName: place!.name })); }
     catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   };
-  const back = () => router.back();
+  const back = useBack('/personal');
 
   if (IS_WEB) return <Screen title="Share" onBack={back}><Body>Your links and documents are on your phone. Share them from the CoActOS app.</Body></Screen>;
   if (done && place) {

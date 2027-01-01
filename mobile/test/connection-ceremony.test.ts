@@ -111,3 +111,9 @@ test('cycling codes: repeats, back-to-back and out-of-order reads still complete
   assert.equal(a.kept.length, 1);
   assert.equal(b.kept.length, 1);
 });
+test('each step says where it stands in the exchange', async () => {
+  const { stepNumber } = await import('../src/connection-ceremony.js');
+  assert.equal(stepNumber('initiator', 'show-identity'), 'Step 1 of 5: ');
+  assert.equal(stepNumber('responder', 'scan-vrc'), 'Step 5 of 5: ');
+  assert.equal(stepNumber('initiator', 'done'), '');
+});

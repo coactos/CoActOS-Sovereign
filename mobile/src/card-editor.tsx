@@ -13,12 +13,11 @@ import { IS_WEB, orgParam } from './session';
 import { useLoad } from './use-load';
 import { Actions, Body, Button, Card, CardTitle, ErrorText, Field, Note, useTheme } from './ui';
 
-/** `folded` shows the card alone until the person chooses to edit it (the Profile tab, which has the profiles themselves below). */
-export function MyOrgCard({ folded, sent }: { folded?: boolean; /** Goes up when a profile was sent, so the card is read again. */ sent?: number }) {
+/** `folded` shows the card alone, and editing opens its own page (the Profile tab). */
+export function MyOrgCard({ folded }: { folded?: boolean }) {
   const router = useRouter();
   const { session, me, error } = useOrg();
-  const card = useLoad((s, tok) => (me ? s.api.member(tok, me.did) : Promise.resolve(null)), [me?.did, me?.displayName, sent]);
-  const [open, setOpen] = useState(!folded);
+  const card = useLoad((s, tok) => (me ? s.api.member(tok, me.did) : Promise.resolve(null)), [me?.did, me?.displayName]);
   if (!card.data || !me || !session) return <ErrorText error={error ?? card.error} />;
   return (
     <>
@@ -26,14 +25,14 @@ export function MyOrgCard({ folded, sent }: { folded?: boolean; /** Goes up when
       <MemberCard member={card.data} orgName={me.org.name} />
       <Actions even>
         <Button label="Show my card" onPress={() => router.push(`/org/${orgParam(session.instance)}/my-card` as never)} />
-        {folded ? <Button label={open ? 'Done editing' : 'Edit my card'} kind="secondary" onPress={() => setOpen(!open)} /> : null}
+        {folded ? <Button label="Edit my card" kind="secondary" onPress={() => router.push(`/org/${orgParam(session.instance)}/my-profile` as never)} /> : null}
       </Actions>
-      {open ? (
+      {folded ? null : (
         <>
           <LooksEditor member={card.data} onChanged={card.reload} />
-          {IS_WEB ? <AsStored org={me.org.name} /> : <ProfileChoice org={session.instance} orgName={me.org.name} here={folded} onSent={() => void card.reload()} />}
+          {IS_WEB ? <AsStored org={me.org.name} /> : <ProfileChoice org={session.instance} orgName={me.org.name} onSent={() => void card.reload()} />}
         </>
-      ) : null}
+      )}
     </>
   );
 }

@@ -2,6 +2,7 @@
 import { useCallback, useState } from 'react';
 import { Text, View } from 'react-native';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import { useBack } from '../../go-back';
 import { agentCode } from '@coactos/vta-core';
 import { AGENT_STATE } from '../../agent-words';
 import { bringTo, lookAround, makeOwnAgent, type OrgAgents } from '../../own-agent';
@@ -12,6 +13,7 @@ import { Actions, Badge, Body, Button, Card, CardTitle, ErrorText, Field, Screen
 export default function MyAgent() {
   const t = useTheme();
   const router = useRouter();
+  const back = useBack('/personal');
   const { id } = useLocalSearchParams<{ id: string }>();
   const isNew = id === 'new';
   const [agent, setAgent] = useState<OwnAgent | null>(null);
@@ -54,10 +56,10 @@ export default function MyAgent() {
       <Field label="What it does" hint="Members of its organizations see this." value={about} onChangeText={setAbout} maxLength={500} multiline />
     </>
   );
-  if (IS_WEB) return <Screen title="My AI agent" onBack={() => router.back()}><Body>Your own AI agents are on your phone. Open them in the CoActOS app.</Body></Screen>;
+  if (IS_WEB) return <Screen title="My AI agent" onBack={back}><Body>Your own AI agents are on your phone. Open them in the CoActOS app.</Body></Screen>;
   if (isNew) {
     return (
-      <Screen title="Add your AI agent" onBack={() => router.back()}>
+      <Screen title="Add your AI agent" onBack={back}>
         <Body>Your agent gets an identity of its own, made from yours and kept on this phone. You then choose which organizations it works in.</Body>
         {fields}
         <Button label="Create its identity" onPress={() => void make()} busy={busy === 'make'} disabled={!name.trim()} />
@@ -65,11 +67,11 @@ export default function MyAgent() {
       </Screen>
     );
   }
-  if (!agent) return <Screen title="My AI agent" onBack={() => router.back()}><ErrorText error={error} /></Screen>;
+  if (!agent) return <Screen title="My AI agent" onBack={back}><ErrorText error={error} /></Screen>;
   const placeOf = (o: OrgAgents) => o.agents.find((x) => x.did === agent.did);
   const nowhere = orgs !== null && orgs.every((o) => !o.error && !placeOf(o));
   return (
-    <Screen title={agent.name} onBack={() => router.back()}>
+    <Screen title={agent.name} onBack={back}>
       <View style={{ flexDirection: 'row', marginBottom: 12 }}><Badge label="Your own AI agent" tone="accent" /></View>
       {editing ? (
         <Card>

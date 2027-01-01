@@ -11,110 +11,68 @@ import { useCallback, useState } from 'react';
 import { Text, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { browserClient, IS_WEB } from '../session';
-import { Body, Button, Card, ErrorText, SectionTitle, shortDid, useTheme } from '../ui';
-import { ProfileIcon } from '../icons';
+import { Body, Button, Card, EmptyState, ErrorText, ListSection, SectionPart, SectionRow, SectionTitle, shortDid, ShortList, useTheme } from '../ui';
+import { ConnectionsIcon, GroupsIcon, ProfileIcon } from '../icons';
 import { TabScreen } from '../tabs';
 import { connections, type Relationship } from '../connections';
-import { spaces } from '../spaces';
-import { profile } from '../profile';
+import { howMet, people } from '../connection-words';
+import { finishConnections } from '../org-connections';
+import { knownThroughSpaces, type SpacePeer } from '../people-known';
 
-/** Someone trusted through a shared Space, rather than by a face-to-face exchange. */
-interface SpacePeer { did: string; name: string; spaceName: string }
+const ABOUT = (
+  <>
+    <Body>The people you know. The strongest way to connect is to meet: you scan each other’s codes, and each of you signs that you know the other.</Body>
+    <Body>That works without internet and without any organization. The signed proof stays on your two phones. It is called a Verifiable Relationship Credential (VRC).</Body>
+  </>
+);
 
 export default function Connections() {
-  const t = useTheme();
-  const [peers, setPeers] = useState<Relationship[]>([]);
-  const [spacePeers, setSpacePeers] = useState<SpacePeer[]>([]);
-  const [error, setError] = useState<string | null>(null);
-  const router = useRouter();
+  // Connections stay on the phone; a linked browser can only show what an earlier app copied here.
+  return IS_WEB ? <WebConnections /> : <PhoneConnections />;
+}
 
-  const reload = useCallback(() => {
+function PhoneConnections() {
+  const t = useTheme();
+  const router = useRouter();
+  const [met, setMet] = useState<Relationship[] | null>(null);
+  const [known, setKnown] = useState<SpacePeer[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  useFocusEffect(useCallback(() => {
     void (async () => {
-      if (IS_WEB) return; // connections are on the phone
       try {
-        const me = await profile.identity();
         const list = await connections.list();
-        setPeers(list);
-        // People you share a Space with (but have not met in person): trusted through the Space.
-        const seen = new Set<string>([me?.did ?? '', ...list.map((p) => p.remoteDid)]);
-        const gathered: SpacePeer[] = [];
-        for (const sp of await spaces.list()) {
-          if (!sp.did) continue;
-          try {
-            const detail = await spaces.detail(sp.did);
-            for (const m of detail.members) {
-              if (!m.did || seen.has(m.did)) continue;
-              seen.add(m.did);
-              gathered.push({ did: m.did, name: m.name, spaceName: sp.name });
-            }
-          } catch { /* a Space we cannot read contributes nothing here */ }
-        }
-        setSpacePeers(gathered);
+        setMet(list);
+        setKnown(await knownThroughSpaces(list));
+        // What someone confirmed since, over an organization.
+        if (await finishConnections()) { const now = await connections.list(); setMet(now); setKnown(await knownThroughSpaces(now)); }
       } catch (e) { setError((e as Error).message); }
     })();
-  }, []);
-  useFocusEffect(reload);
+  }, []));
 
-  // Connections stay on the phone; a linked browser can only show what an earlier app copied here.
-  if (IS_WEB) return <WebConnections />;
-
-  const disconnect = async (p: Relationship) => {
-    setError(null);
-    try { await connections.disconnect(p.remoteDid); reload(); }
-    catch (e) { setError((e as Error).message); }
-  };
-
+  const meet = () => router.push('/connect-in-person' as never);
+  const open = (did: string) => () => router.push(`/my-connection/${encodeURIComponent(did)}` as never);
   return (
-    <TabScreen active="connections" title="Connections">
+    <TabScreen active="connections" title="Connections" about={ABOUT}>
       <ErrorText error={error} />
-
-      <SectionTitle>Connect in person</SectionTitle>
-      <Body muted>
-        Two people become connections by meeting and exchanging identity codes, then each signing that they know the
-        other — an offline VRC. No network and no organization is involved.
-      </Body>
-      <Button label="Connect in person" icon={<ProfileIcon color={t.onAccent} size={18} />} onPress={() => router.push('/connect-in-person' as never)} />
-
-      <SectionTitle>Your connections</SectionTitle>
-      {peers.length === 0 && spacePeers.length === 0 ? <Body muted>No connections yet — meet someone and exchange codes.</Body> : null}
-
-      {peers.length > 0 ? <Body muted style={{ fontWeight: '600', marginBottom: 4 }}>Met in person</Body> : null}
-      {peers.map((p) => (
-        <Card key={p.remoteDid}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 4 }}>
-            <ProfileIcon color={t.accent} size={18} />
-            <Text style={{ color: t.fg, fontSize: 16, fontWeight: '600', marginLeft: 8 }}>{p.remoteName ?? shortDid(p.remoteDid)}</Text>
-          </View>
-          <Text style={{ color: t.muted, fontSize: 14 }}>
-            {p.verified ? 'Verified' : 'Pending to verify'}{p.method ? ` · met ${p.method === 'relayed' ? 'through an organization' : 'in person'}` : ''}
-          </Text>
-          <Text style={{ color: t.muted, fontSize: 14, marginTop: 2 }} selectable>{shortDid(p.remoteDid)}</Text>
-          <View style={{ flexDirection: 'row', marginTop: 8 }}>
-            <Button label="Disconnect" kind="link" onPress={() => void disconnect(p)} />
-          </View>
-        </Card>
-      ))}
-
-      {spacePeers.length > 0 ? <Body muted style={{ fontWeight: '600', marginBottom: 4 }}>Through a Space (not yet met in person)</Body> : null}
-      {spacePeers.map((p) => (
-        <Card key={p.did}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 4 }}>
-            <ProfileIcon color={t.accent} size={18} />
-            <Text style={{ color: t.fg, fontSize: 16, fontWeight: '600', marginLeft: 8 }}>{p.name}</Text>
-          </View>
-          <Text style={{ color: t.muted, fontSize: 14 }}>shares {p.spaceName} with you</Text>
-          <Text style={{ color: t.muted, fontSize: 14, marginTop: 2 }} selectable>{shortDid(p.did)}</Text>
-          <Body muted style={{ fontSize: 14, marginTop: 6, marginBottom: 0 }}>
-            Not yet met in person: you know them through the Space. Meet and exchange codes to make it a direct
-            connection.
-          </Body>
-        </Card>
-      ))}
-
-      <Body muted style={{ marginTop: 12, fontSize: 14 }}>
-        A connection made in person is the strongest kind — you have met and exchanged codes. A connection through a
-        Space is the Space's own vouching for a member, and counts until you meet face to face.
-      </Body>
+      <Button full label="Connect in person" icon={<ProfileIcon color={t.onAccent} size={18} />} onPress={meet} />
+      <View style={{ height: 8 }} />
+      {met?.length === 0 && known.length === 0
+        ? <EmptyState icon={<ConnectionsIcon color={t.muted} size={30} />} title="No connections yet" hint="Meet someone who has CoActOS, and scan each other’s codes." /> : null}
+      {met && (met.length || known.length) ? (
+        <ListSection icon={<ConnectionsIcon color={t.accent} size={22} />} title="Confirmed" summary={met.length ? people(met.length) : 'Nobody yet'}
+          about="People you connected with directly. You each signed that you know the other.">
+          {met.length ? null : <SectionPart><Body muted>When you meet someone, press “Connect in person”.</Body></SectionPart>}
+          <ShortList items={met} things="people" render={(p) => (
+            <SectionRow key={p.remoteDid} title={p.remoteName || shortDid(p.remoteDid)} subtitle={`${howMet(p)}${p.verified ? '' : ' · not complete yet'}`} onPress={open(p.remoteDid)} />
+          )} />
+        </ListSection>
+      ) : null}
+      {known.length ? (
+        <ListSection icon={<GroupsIcon color={t.accent} size={22} />} title="Through your Spaces" summary={people(known.length)}
+          about="Members of Spaces you are in. You know them because the Space does. Once you meet and connect in person, they move to your confirmed connections.">
+          <ShortList items={known} things="people" render={(p) => <SectionRow key={p.did} title={p.name} subtitle={p.spaces.join(', ')} onPress={open(p.did)} />} />
+        </ListSection>
+      ) : null}
     </TabScreen>
   );
 }

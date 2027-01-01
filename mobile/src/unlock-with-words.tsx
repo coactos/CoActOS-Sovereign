@@ -37,7 +37,7 @@ export function UnlockWithWords({ name, onSetAside }: { name: string; onSetAside
   if (noWords) {
     return (
       <Screen title="Without your 24 words" onBack={busy ? undefined : () => { setNoWords(false); setError(null); }}>
-        <Body>Nobody can unlock this identity without the words, and nobody can look them up for you. If your old phone still works, you can see them there, under Profile.</Body>
+        <Body>Nobody can unlock this identity without the words, and nobody can look them up for you. If your old phone still works, you can see them there: open Profile, then Settings.</Body>
         <Body>You can start over on this phone. The locked data is moved aside on this phone, not deleted, but the app does not show it any more. You will need a new invitation from each organization.</Body>
         <ErrorText error={error} />
         <Button label="Move it aside and start over" kind="secondary" busy={busy} onPress={() => void attempt(async () => { await restore.setAside(); onSetAside(); })} />

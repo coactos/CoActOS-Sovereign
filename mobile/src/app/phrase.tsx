@@ -8,6 +8,7 @@
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useBack } from '../go-back';
 import { RecoveryPhraseScreen } from '../screens/recovery-phrase';
 import { Body, Button, ErrorText, Screen } from '../ui';
 import { getDevice } from '../device';
@@ -18,7 +19,7 @@ export default function Phrase() {
   const { confirm } = useLocalSearchParams<{ confirm?: string }>();
   const [mnemonic, setMnemonic] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const leave = () => (router.canGoBack() ? router.back() : router.replace('/profile'));
+  const leave = useBack('/settings');
   useEffect(() => {
     void getDevice()
       .then((d) => d.vta.exportSeedPhrase())

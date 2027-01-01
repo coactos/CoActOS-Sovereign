@@ -37,6 +37,12 @@ const FLOW: Record<Role, Step[]> = {
   responder: ['scan-identity', 'show-identity', 'scan-request', 'show-accept', 'scan-vrc', 'done'],
 };
 
+/** "Step 2 of 5: ", or nothing where the exchange is over. */
+export function stepNumber(role: Role, step: string): string {
+  const i = FLOW[role].indexOf(step as Step);
+  return i < 0 || step === 'done' ? '' : `Step ${i + 1} of ${FLOW[role].length - 1}: `;
+}
+
 export interface CeremonyActions {
   identity(): Promise<IdentityPacket>;
   signRequest(nonce: string, session: string, to: string): Promise<SignedHandshake>;

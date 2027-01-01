@@ -33,8 +33,7 @@ export function EarlierProfiles({ earlier, org }: { earlier: EarlierProfile[]; o
   );
 }
 
-/** `here` is on the Profile tab, where the profiles themselves are. */
-export function ProfileChoice({ org, orgName, here, onSent }: { org: string; orgName: string; here?: boolean; onSent?: () => void }) {
+export function ProfileChoice({ org, orgName, onSent }: { org: string; orgName: string; onSent?: () => void }) {
   const t = useTheme();
   const router = useRouter();
   const [profiles, setProfiles] = useState<ProfileRow[] | null>(null);
@@ -110,7 +109,7 @@ export function ProfileChoice({ org, orgName, here, onSent }: { org: string; org
         </>
       ) : null}
       <EarlierProfiles earlier={earlier} org={orgName} />
-      {here ? null : <Button label="Edit my profiles" kind="link" onPress={() => router.push('/profile' as never)} />}
+      <Button label="Edit my profiles" kind="link" onPress={() => router.push('/my-profiles' as never)} />
     </Card>
   );
 }

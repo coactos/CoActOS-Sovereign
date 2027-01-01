@@ -9,7 +9,8 @@ import { profile, type ProfileRow } from './profile';
 import { orgParam } from './session';
 import { Badge, Body, ErrorText, ListSection, SectionLabel, SectionPart, SectionRow, ShortList, useTheme } from './ui';
 
-export function MyProfilesSection({ orgs }: { orgs: Array<{ url: string; orgName: string }> }) {
+/** `only` leaves out the list of organizations, where the page has one already. */
+export function MyProfilesSection({ orgs, only }: { orgs: Array<{ url: string; orgName: string }>; only?: boolean }) {
   const t = useTheme();
   const router = useRouter();
   const [profiles, setProfiles] = useState<ProfileRow[] | null>(null);
@@ -35,8 +36,8 @@ export function MyProfilesSection({ orgs }: { orgs: Array<{ url: string; orgName
               badge={p.isDefault ? <Badge label="Default" tone="accent" /> : null} onPress={() => router.push(`/my-profiles?start=${p.uuid}` as never)} />
           );
         }} />
-        {profiles?.length && orgs.length ? <SectionLabel>What each organization gets</SectionLabel> : null}
-        {profiles?.length ? (
+        {!only && profiles?.length && orgs.length ? <SectionLabel>What each organization gets</SectionLabel> : null}
+        {!only && profiles?.length ? (
           <ShortList items={given} things="organizations" render={(o) => (
             <SectionRow key={o.url} title={o.orgName} subtitle={o.gets ? o.gets.label : 'Nothing until you choose a profile'} onPress={() => router.push(`/org/${orgParam(o.url)}/my-profile` as never)} />
           )} />

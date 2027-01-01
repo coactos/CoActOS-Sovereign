@@ -1,6 +1,7 @@
 /** One of the person's own documents, kept on this phone only. `new` starts one. */
 import { useCallback, useState } from 'react';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import { useBack } from '../../go-back';
 import { DocumentEditor, type DocumentFields } from '../../document-editor';
 import { documentStore, type OwnDocument, type OwnDocumentEvent } from '../../personal-space';
 import { IS_WEB } from '../../session';
@@ -10,6 +11,7 @@ import { Body, ErrorText, Screen } from '../../ui';
 
 export default function PersonalDocument() {
   const router = useRouter();
+  const back = useBack('/personal');
   const { id } = useLocalSearchParams<{ id: string }>();
   const isNew = id === 'new';
   const [data, setData] = useState<{ document: OwnDocument; events: OwnDocumentEvent[] } | null>(null);
@@ -27,7 +29,7 @@ export default function PersonalDocument() {
   };
 
   return (
-    <Screen title={isNew ? 'New document' : 'My document'} onBack={() => router.back()}>
+    <Screen title={isNew ? 'New document' : 'My document'} onBack={back}>
       <ErrorText error={error} />
       {IS_WEB ? <Body>Your documents are on your phone. Open them in the CoActOS app.</Body> : null}
       {!IS_WEB && (isNew || data) ? (

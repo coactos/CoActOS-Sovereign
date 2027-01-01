@@ -35,7 +35,7 @@ ${PUBLIC_ICON}<style>${PUBLIC_STYLE}
   <div class="qr">${input.qrSvg}</div>
   <div class="or">— or —</div>
   <p><a class="cta" href="${esc(input.joinUrl)}">Open in the CoActOS app</a></p>
-  <p class="hint">Or copy this link and paste it into the app’s “Connect to an organization” screen:</p>
+  <p class="hint">Or copy this link. In the app, press “Scan a code” and paste it there:</p>
   <p><code class="raw" id="app-link">${esc(input.joinUrl)}</code><button type="button" class="copy" data-copy="app-link">Copy</button></p>
   <p class="hint">This code is valid for 15 minutes and can be used once.</p>
   <p><a href="/">← Back to ${esc(input.orgName)}</a></p>

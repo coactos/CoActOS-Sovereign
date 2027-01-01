@@ -1,12 +1,13 @@
 /** Delete the identity: from every organization, and from this phone. */
 import { useCallback, useState } from 'react';
-import { useFocusEffect, useRouter } from 'expo-router';
+import { useFocusEffect } from 'expo-router';
+import { useBack } from '../go-back';
 import { checkPassphrase, deleteFromPhone, leaveEverywhere, type Stuck } from '../delete-identity';
 import { knownOrgs } from '../session';
 import { Body, Button, Card, CardTitle, ErrorText, Field, Note, Screen } from '../ui';
 
 export default function DeleteIdentity() {
-  const router = useRouter();
+  const back = useBack('/settings');
   const [orgs, setOrgs] = useState<string[]>([]);
   const [passphrase, setPassphrase] = useState('');
   const [stuck, setStuck] = useState<Stuck[] | null>(null);
@@ -38,7 +39,7 @@ export default function DeleteIdentity() {
     );
   }
   return (
-    <Screen title="Delete my identity" onBack={busy ? undefined : () => router.back()}>
+    <Screen title="Delete my identity" onBack={busy ? undefined : back}>
       <Body>This cannot be undone.</Body>
       <Card>
         <CardTitle>What is deleted</CardTitle>

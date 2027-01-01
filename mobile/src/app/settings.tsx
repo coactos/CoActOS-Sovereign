@@ -2,6 +2,7 @@
 import { useCallback, useState } from 'react';
 import { Linking } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
+import { useBack } from '../go-back';
 import { VERSION } from '@coactos/client-core';
 import { AppearanceChoice } from '../appearance-choice';
 import { backupStatus } from '../backup';
@@ -16,6 +17,7 @@ import { Button, Card, CardTitle, Checkbox, ErrorText, Note, Row, Screen, Sectio
 export default function Settings() {
   const t = useTheme();
   const router = useRouter();
+  const back = useBack();
   const [backup, setBackup] = useState<string | undefined>();
   const [remind, setRemind] = useState(() => !IS_WEB && !backupReminders.off());
   useFocusEffect(useCallback(() => {
@@ -23,7 +25,7 @@ export default function Settings() {
   }, []));
   const go = (path: string) => () => router.push(path as never);
   return (
-    <Screen title="Settings" onBack={() => (router.canGoBack() ? router.back() : router.replace('/profile'))}>
+    <Screen title="Settings" onBack={back}>
       {IS_WEB ? <AppearanceChoice /> : (
         <>
           <SectionTitle>Keep it safe</SectionTitle>
