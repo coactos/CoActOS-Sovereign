@@ -31,20 +31,6 @@ export interface Config {
   agentsToken: string | undefined;
   /** The service that reaches phones whose app is closed (see push/push.ts). Unset = they are not told. */
   pushUrl: string | undefined;
-  /** The org's attached trust hub (utility server) — Option A. Unset = standalone. */
-  trustHub: TrustHubConfig;
-}
-
-/**
- * Option A: CoActOS's app service runs *alongside* the org's utility server (the
- * VTN hub). The app service owns app-only data; **all trust** goes through the
- * hub via the stack (TSP/libp2p). See docs/utility-server-integration.md.
- */
-export interface TrustHubConfig {
-  /** Base URL of the org's utility server, e.g. `http://hub:8787`. Unset = standalone. */
-  url: string | undefined;
-  /** The VTN this instance is attached to (a label; the hub knows its own VTN). */
-  vtn: string | undefined;
 }
 
 function required(name: string): string {
@@ -73,10 +59,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     controlToken: env.COACTOS_CONTROL_TOKEN?.trim() || undefined,
     agentsToken: env.COACTOS_AGENTS_TOKEN?.trim() || undefined,
     pushUrl: pushUrl === 'off' ? undefined : pushUrl.replace(/\/+$/, ''),
-    trustHub: {
-      url: env.COACTOS_TRUST_HUB_URL?.trim().replace(/\/+$/, '') || undefined,
-      vtn: env.COACTOS_TRUST_HUB_VTN?.trim() || undefined,
-    },
   };
 }
 
