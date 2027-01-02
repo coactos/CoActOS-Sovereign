@@ -108,6 +108,24 @@ figcaption{justify-self:center;margin-top:30px;font-size:.9rem;color:#e6e3ff}
 .start .join a{color:#fff}
 code{font-size:.93em;overflow-wrap:anywhere}
 
+.price{background:var(--peach)}
+.price .free{background:#fff;border-left:8px solid var(--green);border-radius:14px;padding:18px 22px;margin-bottom:24px;max-width:46rem}
+.plans{display:grid;grid-template:auto auto/repeat(2,minmax(0,1fr));grid-auto-flow:column;gap:24px 20px}
+.plans article{background:#fff;border-radius:22px;padding:clamp(24px,3vw,38px)}
+.plans h3{font-size:1.6rem}
+.plans p{margin-top:8px;color:var(--soft)}
+.plans dl{margin:22px 0 0}
+.plans dl div{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:2px 16px;padding:14px 0;border-top:1px solid var(--line)}
+.plans dt{font-weight:600}
+.plans dd{margin:0;color:var(--soft)}
+.plans dd b{font-size:1.9rem;line-height:1.1;color:var(--ink);letter-spacing:-.02em}
+.plans ul{margin:14px 0 0;padding-left:1.15em;color:var(--soft)}
+.plans li{margin-top:5px}
+.plans li::marker{color:var(--orange)}
+.plans .nofee h3{font-size:1.2rem}
+.plans .nofee p{margin-top:6px;color:#454163}
+.price .change{margin-top:30px;max-width:46rem}
+
 .faq .in{max-width:800px}
 details{border-bottom:1px solid var(--line)}
 summary{cursor:pointer;font-weight:650;font-size:1.1rem;padding:18px 0}
@@ -123,11 +141,14 @@ footer nav{flex-wrap:wrap;gap:4px 24px}
 @media(max-width:900px){
   .hero .in,.id .in{grid-template-columns:minmax(0,1fr)}
   .steps{grid-template-columns:repeat(2,minmax(0,1fr))}
-  header nav a:not(.btn){display:none}
 }
+@media(max-width:1020px){header nav a:not(.btn){display:none}}
 @media(max-width:640px){
   .steps,.tools,.ways{grid-template-columns:minmax(0,1fr)}
   .acts .btn{width:100%}
+  .plans{grid-template:none/minmax(0,1fr);grid-auto-flow:row;gap:18px}
+  .plans article:nth-of-type(2){margin-top:16px}
+  .plans dd b{font-size:1.6rem}
   header img{width:142px}
   footer nav{margin-left:0}
 }
@@ -142,6 +163,7 @@ footer nav{flex-wrap:wrap;gap:4px 24px}
     <a href="#how">How it works</a>
     <a href="#inside">What’s inside</a>
     <a href="#identity">Your identity</a>
+    <a href="#pricing">Pricing</a>
     <a href="#questions">Questions</a>
     <a href="https://directory.coactos.com">Directory</a>
     <a class="btn" href="#start">Get started</a>
@@ -246,13 +268,42 @@ footer nav{flex-wrap:wrap;gap:4px 24px}
   <p class="join">Looking for a group to join? <a href="https://directory.coactos.com">Browse the directory</a>.</p>
 </div></section>
 
+<section class="price band" id="pricing"><div class="in">
+  <div class="intro">
+    <h2>What will it cost?</h2>
+    <p>CoActOS is in testing, so nobody is charged yet. These are the prices we plan to charge later.</p>
+  </div>
+  <p class="free"><strong>Hosting is free until at least April 1, 2027.</strong> We’ll email your group’s admin at least 30 days before charges start.</p>
+  <div class="plans">
+    <article>
+      <h3>Hosting</h3><p>We run the server for your group. The price is for the whole group, not for each person.</p>
+      <dl>
+        <div><dt>Up to 30 members</dt><dd><b>$19</b> a month</dd></div>
+        <div><dt>Up to 200 members</dt><dd><b>$39</b> a month</dd></div>
+      </dl>
+      <p>Larger group? <a href="mailto:team@coactos.com">Talk to us</a>.</p>
+    </article>
+    <div class="nofee"><h3>Hosting it yourself?</h3><p>There’s no hosting fee from us. You pay for your own server. Businesses that can’t follow the open source license can ask for a <a href="https://github.com/coactos/CoActOS-Sovereign/blob/main/COMMERCIAL-LICENSE.md">commercial license</a>.</p></div>
+    <article>
+      <h3>Hired AI agents</h3><p>Optional helpers that take on a role in your group. They’re added to a hosted plan.</p>
+      <dl>
+        <div><dt>Your first agent</dt><dd><b>$29</b> a month</dd></div>
+        <div><dt>Each one after that</dt><dd><b>$19</b> a month</dd></div>
+      </dl>
+      <ul><li>Each adds $10 of AI use a month, shared by all your hired agents</li><li>Agents pause when it runs out, unless your admin chooses to add more</li><li>During testing, hired agents are by invitation</li></ul>
+    </article>
+    <div class="nofee"><h3>Already pay for an AI service like Claude?</h3><p>Connect your own agent at no charge from us.</p></div>
+  </div>
+  <p class="change">Prices may change before we start charging. If they don’t suit your group, you can leave, or ask us to help you move to your own server.</p>
+</div></section>
+
 <section class="faq band" id="questions"><div class="in">
   <div class="intro"><h2>Good questions to ask</h2></div>
   <details open><summary>Do our members need to be technical?</summary><p>No. Members use an app on their phone, and join by scanning a code or opening an invitation. Only self-hosting needs someone with technical skills.</p></details>
   <details><summary>Can it replace our Signal group?</summary><p>CoActOS has the foundations to replace Signal: private one-to-one and group chat with end-to-end encryption. It then adds what a chat app leaves out, such as decisions, tasks and agreements.</p><p>Two things to know today: a single chat works with up to 200 people, and the encryption hasn’t had an independent outside review yet. If your safety depends on your messages staying secret, wait for that review.</p></details>
   <details><summary>Who can see our information?</summary><p>Chat messages can be read only by the people in the chat. Whoever runs the server can see who is messaging whom and when, but not what they say.</p><p>If your group brings in an AI agent, it can’t read your chats. It works with the tasks and documents of the groups where it has a role, and the AI service behind it receives what it reads.</p><p>Shared work such as decisions, documents and agreements is stored on your group’s server. Whoever runs that server should be someone you trust. If you want that to be you, host it yourself.</p></details>
-  <details><summary>Is the phone app in the app stores?</summary><p>Not yet. We’re preparing the iPhone and Android releases. Until then, the app can be built from the public code.</p></details>
-  <details><summary>What does it cost?</summary><p>There’s no charge for a hosted instance while CoActOS is in early development. We’ll set a price later.</p><p>Hosting it yourself is free for community and non-commercial use, apart from what you pay for your server. A <a href="https://github.com/coactos/CoActOS-Sovereign/blob/main/COMMERCIAL-LICENSE.md">commercial license</a> is available for businesses.</p></details>
+  <details><summary>Is the phone app in the app stores?</summary><p>The Android app is in open testing, and you can <a href="https://play.google.com/store/apps/details?id=org.coactos.sovereign">get it on Google Play</a>. We’re still preparing the iPhone version.</p></details>
+  <details><summary>What does it cost?</summary><p>It’s free during testing. <a href="#pricing">See the prices we plan to charge later</a>.</p></details>
   <details><summary>What does “sovereign” mean?</summary><p>It means being in charge of your own affairs. Your group controls its own copy of CoActOS, and each person controls their own identity.</p></details>
 </div></section>
 </main>
