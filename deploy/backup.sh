@@ -14,6 +14,10 @@
 # is a consistent snapshot taken while the server runs.
 set -eu
 cd "$(dirname "$0")"
+# Git Bash on Windows would turn paths inside a container, such as /data, into Windows ones.
+export MSYS_NO_PATHCONV=1
+# A path on this computer, written so that Docker understands it. Only Windows needs that.
+native() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s' "$1"; fi; }
 PROJECT="${COMPOSE_PROJECT_NAME:-coactos}"
 # A hosted instance has its settings in ../instances/<domain>/.env; one on a computer of its own in ./.env.
 if [ -z "${ENV_FILE:-}" ]; then
@@ -28,12 +32,12 @@ mkdir -p "$dest"
 
 echo "→ app database"
 compose exec -T app node server/bin/start.mjs backup-app /data/backup-app.sqlite >/dev/null
-compose cp app:/data/backup-app.sqlite "$dest/app.sqlite"
+compose cp app:/data/backup-app.sqlite "$(native "$dest/app.sqlite")"
 compose exec -T app rm -f /data/backup-app.sqlite
 
 echo "→ trust database"
 compose exec -T app node server/bin/start.mjs backup-trust /data/backup-trust.db >/dev/null
-compose cp app:/data/backup-trust.db "$dest/trust.db"
+compose cp app:/data/backup-trust.db "$(native "$dest/trust.db")"
 compose exec -T app rm -f /data/backup-trust.db
 
 echo "→ secrets"

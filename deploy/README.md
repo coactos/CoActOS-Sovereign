@@ -4,26 +4,8 @@ One organization per instance. People's identities and keys stay on their
 phones; the instance hosts the organization's shared work (governance,
 decisions, agreements, meetings, encrypted chat) and relays between people.
 
-Setting up a fresh server for the first time? Follow [QUICKSTART.md](QUICKSTART.md)
-step by step (DNS first, install Docker, deploy, claim). The rest of this file is
-the operator reference.
-
-## Install
-
-You need a server with Docker (Compose v2), a DNS name pointing at it, and
-ports 80 and 443 open.
-
-```bash
-cp .env.example .env          # set COACTOS_DOMAIN=org.example.com
-docker compose up -d
-docker compose logs app | grep "Setup code"
-```
-
-Open `https://<your domain>/setup`, enter the setup code and the organization's
-name, and scan the QR code with the CoActOS app. The person who scans it becomes
-the organization's founding admin. The setup code works once; after setup it
-is deleted and never regenerated. Guessing it is limited to 10 tries a minute
-per address.
+To set up a new server, follow [the README](../README.md#install-it) step by step. This file
+is the reference for running one.
 
 ## What runs
 
@@ -31,29 +13,66 @@ per address.
 |---|---|
 | `init` | Runs once per start: creates any missing generated secrets, then exits |
 | `app` | The instance server (setup, API, web app, encrypted chat relay) — its data is SQLite in `appdata` |
-| `caddy` | HTTPS on 80/443 using the Cloudflare Origin Certificate in deploy/certs; the only service with open ports |
+| `caddy` | HTTPS on 80/443; the only service with open ports |
 
-## Cloudflare Origin Certificates
+## HTTPS
 
-This instance serves HTTPS from a Cloudflare Origin Certificate you provide —
-a pair of files mounted read-only into Caddy. It is **not** issued or renewed by
-Let's Encrypt, so there is no rate limit, and it survives image rebuilds because
-it is bind-mounted, not container state.
+HTTPS is required: browsers allow the encryption that CoActOS uses only on a secure page, and
+phones check the server's certificate. With the included web server there are two ways, chosen in `.env`:
 
-1. In Cloudflare: **SSL/TLS → Origin Certificates → Create Certificate** for
-   `*.coactos.com` (a wildcard covers any one subdomain such as
-   `truststackers.coactos.com`), then download the PEM and the key.
-2. Save them as, e.g.:
-   - `deploy/certs/truststackers.coactos.com.pem`
-   - `deploy/certs/truststackers.coactos.com.key`
-   The filename must be `<COACTOS_DOMAIN>.pem` / `.key` (the Caddyfile looks it up
-   by the domain). The directory is gitignored — the key is a secret.
-3. Set Cloudflare's **SSL/TLS mode to `Full (strict)`**, then
-   `docker compose up -d`.
+| `COACTOS_CADDYFILE` | Certificate | Use it when |
+|---|---|---|
+| `./Caddyfile.auto` (set in `.env.example`) | Caddy gets and renews one by itself | The name points straight at this server |
+| not set | A Cloudflare Origin Certificate you put in `certs/` | The name is behind Cloudflare's proxy |
 
-Losing the origin certificate is not catastrophic: regenerate it in Cloudflare.
-The organization's identity and keys live in `appdata` and `secrets`, never in
-the certificate.
+[certs/README.md](certs/README.md) explains the second way. Losing a certificate does no harm:
+the organization's identity and keys are in `appdata` and `secrets`.
+
+## Using your own web server
+
+If a web server or a tunnel on this computer already handles HTTPS, let it pass the name on to
+CoActOS and leave the included one out:
+
+1. If the included web server has been running, remove it with `docker compose rm -sf caddy`.
+   Then delete the line `COMPOSE_PROFILES=standalone` from `.env`, and run
+   `docker compose up -d --build`. CoActOS now listens on
+   `http://127.0.0.1:3000`, which only this computer can reach. To use another port, set
+   `APP_PORT`.
+2. Point your web server at that address. It has to have a certificate that phones and browsers
+   trust, and pass on the original name.
+
+For Caddy, this is all it needs:
+
+```
+coactos.example.com {
+	reverse_proxy 127.0.0.1:3000
+}
+```
+
+For nginx:
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name coactos.example.com;
+    ssl_certificate     /path/to/certificate.pem;
+    ssl_certificate_key /path/to/key.pem;
+    client_max_body_size 10m;
+
+    location / {
+        proxy_pass http://127.0.0.1:3000;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 120s;
+    }
+}
+```
+
+With a tunnel, such as Cloudflare Tunnel, set `http://127.0.0.1:3000` as the service it leads to.
+
+If your web server runs in a Docker container itself, `127.0.0.1` means that container. On
+Docker Desktop, use `host.docker.internal:3000` instead.
 
 ## Data and backups
 
@@ -61,7 +80,7 @@ the certificate.
 |---|---|---|
 | `appdata` | The app SQLite DB (including chat history as ciphertext) and the instance trust DB (the organization's identity, members' public keys, credentials) | Yes |
 | `secrets` | Generated keys: the session secret, the community-key secret and the one-time setup code | Yes: without it the organization's keys cannot be decrypted |
-| `caddydata`, `caddyconfig` | (unused) ACME state | Optional — can be removed now that TLS is a mounted Cloudflare cert |
+| `caddydata`, `caddyconfig` | The certificate Caddy got by itself | No: it gets a new one |
 
 Back up while the instance runs:
 
@@ -92,11 +111,11 @@ them, or gets into this computer, can't read them. Admins see the last one in th
 **[BACKUPS.md](BACKUPS.md) is the guide**: how to choose a place, what each needs, and how to get a backup back.
 
 ```bash
-./offsite-setup.sh
+./offsite-setup.sh              # on Linux, put sudo in front of this and the commands below
 ```
 
 It asks for everything, makes the first backup, and runs every night from then on (systemd on Linux, launchd on a
-Mac). It uses `age` and `rclone` where they are installed, and a small Docker image where they are not.
+Mac, Task Scheduler on Windows). It uses `age` and `rclone` where they are installed, and a small Docker image where they are not.
 
 ```bash
 ./offsite-backup.sh                                # all of them now
@@ -122,12 +141,14 @@ phrase.
 
 ```bash
 ./backup.sh
-docker compose pull             # or set COACTOS_VERSION in .env to a newer version
-docker compose up -d
+git pull
+docker compose up -d --build
 ```
 
-Database migrations run automatically when the app starts. Pin
-`COACTOS_VERSION` in production so upgrades happen only when you choose.
+Database changes run automatically when the app starts. The server is built from the source
+code, so its version is that of the code you have. If your `.env` was made before January 2027,
+remove its `COACTOS_VERSION` line, which labels every build with an old number. If you start with
+`--profile standalone`, you can add `COMPOSE_PROFILES=standalone` there instead.
 
 After upgrading to 1.0.5 or later from an earlier version, check the identities
 the instance already holds. This only reads:
@@ -170,10 +191,9 @@ chat or private tensions. With a local model nothing leaves your server.
 
 ## Local test run
 
-For local testing set `COACTOS_DOMAIN=localhost` and generate a certificate for it
-(e.g. `mkcert localhost`), placing it as `deploy/certs/localhost.pem` /
-`deploy/certs/localhost.key`. To finish setup without the phone app (throwaway
-identity, for testing only):
+For local testing, set `COACTOS_DOMAIN=localhost` and keep `COACTOS_CADDYFILE=./Caddyfile.auto`.
+Caddy then makes a certificate of its own, which browsers
+warn about. To finish setup without the phone app (throwaway identity, for testing only):
 
 ```bash
 NODE_TLS_REJECT_UNAUTHORIZED=0 npm run dev-enroll -w @coactos/server -- '<coactos://setup?... link>' "Your Name"

@@ -2,7 +2,7 @@
 #
 #   1. Point DNS for your domain at this server (ports 80 and 443 open).
 #   2. cp .env.example .env   and set COACTOS_DOMAIN.
-#   3. docker compose --profile standalone up -d
+#   3. docker compose up -d --build     (.env.example turns the `standalone` profile on)
 #   4. docker compose logs app | grep "Setup code"   →  open https://<domain>/setup
 #
 # Everything else (the session and community-key secrets, and the one-time
@@ -70,7 +70,8 @@ services:
     environment:
       COACTOS_DOMAIN: ${COACTOS_DOMAIN}
     volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # Unset: a Cloudflare Origin Certificate from ./certs. Caddyfile.auto: one Caddy gets by itself.
+      - ${COACTOS_CADDYFILE:-./Caddyfile}:/etc/caddy/Caddyfile:ro
       - ./certs:/etc/caddy/certs:ro
       - caddydata:/data
       - caddyconfig:/config

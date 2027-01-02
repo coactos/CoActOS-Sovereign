@@ -5,7 +5,7 @@ scripts or trackers) served by **Cloudflare** at `sovereign.coactos.com`.
 Two paths:
 
 - **Launch a hosted instance** → the control-plane wizard (`https://control.coactos.com/launch`).
-- **Self-host** → the repository README / `deploy/README.md`.
+- **Self-host** → the repository README.
 
 Cloudflare publishes this folder from GitHub as a Worker with static files only (it replaced
 Pages for new sites). `wrangler.jsonc` holds the settings, `.assetsignore` what is not published.

@@ -8,6 +8,8 @@
 # or broken instance; it asks before overwriting anything.
 set -eu
 cd "$(dirname "$0")"
+# Git Bash on Windows would turn paths inside a container, such as /data, into Windows ones.
+export MSYS_NO_PATHCONV=1
 PROJECT="${COMPOSE_PROJECT_NAME:-coactos}"
 # A hosted instance has its settings in ../instances/<domain>/.env; one on a computer of its own in ./.env.
 if [ -z "${ENV_FILE:-}" ]; then

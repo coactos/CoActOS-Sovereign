@@ -1,5 +1,8 @@
 # The org's trust hub, alongside CoActOS (Option A)
 
+> **Planned, not working yet.** The CoActOS server reads the two trust hub settings but does not
+> use them so far. You do not need any of this to run CoActOS.
+
 The **hub** is the org's VTN: a `utility-server` — a first-class VTA on libp2p/TSP
 that owns trust (L1–L4) and composes app views (L5). CoActOS's app service runs
 **alongside** it and owns only app-only data. See

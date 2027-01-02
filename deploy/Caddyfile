@@ -6,8 +6,8 @@
 # Place the certificate and key at (the directory is gitignored — the key is a
 # secret):
 #   deploy/certs/<COACTOS_DOMAIN>.pem   and   deploy/certs/<COACTOS_DOMAIN>.key
-# The certificate must cover COACTOS_DOMAIN (a *.coactos.com wildcard covers
-# truststackers.coactos.com). In Cloudflare set SSL/TLS mode to Full (strict).
+# The certificate must cover COACTOS_DOMAIN (a *.example.com wildcard covers
+# coactos.example.com). In Cloudflare set SSL/TLS mode to Full (strict).
 {$COACTOS_DOMAIN} {
 	encode zstd gzip
 	tls /etc/caddy/certs/{$COACTOS_DOMAIN}.pem /etc/caddy/certs/{$COACTOS_DOMAIN}.key

@@ -6,6 +6,8 @@
 # old for today's packages. Everything goes through pipes: some Docker setups can't see every folder.
 # Places one signs in to (OFFSITE_SIGNED_IN) always use that image: they change often, and an rclone that
 # came with an older system falls behind. What signing in gave is in a Docker volume, renewed as it is used.
+# Git Bash on Windows would turn paths inside a container, such as /data, into Windows ones.
+export MSYS_NO_PATHCONV=1
 TOOLS_IMAGE=coactos-backup-tools:2
 TOOLS_VOLUME=coactos-backup-signin
 
@@ -17,7 +19,8 @@ OFFSITE_PLACE="${OFFSITE_PLACE:-Cloudflare R2}"
 quiet_age() { said="$(mktemp)"; ok=0; "$@" 2>"$said" || ok=$?; grep -v 'pq-warning' "$said" >&2 || true; rm -f "$said"; return "$ok"; }
 
 use_tools() { # once OFFSITE_SIGNED_IN is known
-  if [ -z "${OFFSITE_SIGNED_IN:-}" ] && command -v age >/dev/null 2>&1 && command -v age-keygen >/dev/null 2>&1 && command -v rclone >/dev/null 2>&1; then
+  # On Windows (cygpath) always the image: programs there don't understand the paths used here.
+  if [ -z "${OFFSITE_SIGNED_IN:-}" ] && ! command -v cygpath >/dev/null 2>&1 && command -v age >/dev/null 2>&1 && command -v age-keygen >/dev/null 2>&1 && command -v rclone >/dev/null 2>&1; then
     make_tools() { :; }
     new_key() { age-keygen -pq=false 2>/dev/null || age-keygen 2>/dev/null; }
     public_part() { age-keygen -y "$1"; }

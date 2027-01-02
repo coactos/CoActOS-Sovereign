@@ -1,285 +1,260 @@
-# CoActOS-Sovereign
+# CoActOS Sovereign
 
-Self-hostable decision-making, governance, teams & projects, agreements,
-meetings and encrypted chat, built on the P2P Trust Stack. People bring their
-own app-neutral identity (VTA) on their phone; CoActOS is one app context on it.
+CoActOS Sovereign gives a community or organization one place for its private chat,
+decisions, shared work, agreements and meetings. Each organization has its own
+separate copy of CoActOS, which can run on any computer you choose. People use it through an
+app on their phone, and can sign in on a computer from there.
 
-> **Direction (2026-11-29).** CoActOS is moving to a **Trust App on the published
-> P2P Trust Stack** (`@p2p-trust-stack` 0.2.0, stack schema 24), organised around a
-> personal **PersonalSpace** and shared group **Spaces**, running in a **Capacitor
-> shell** with an embedded Node agent. See **[docs/plan.md](docs/plan.md)** — it
-> supersedes `docs/coactos-sovereign-plan.md`. The sections below describe the build
-> **as it exists today**.
+This page explains how to host it yourself. If you would rather not do that, see
+[sovereign.coactos.com](https://sovereign.coactos.com) for hosting by us.
 
-- [Layout](#layout)
-- [Prerequisites](#prerequisites)
-- [Run it locally (development)](#run-it-locally-development)
-- [Stop everything cleanly](#stop-everything-cleanly)
-- [Tests](#tests)
-- [Production (Docker Compose)](#production-docker-compose)
-- [Troubleshooting](#troubleshooting)
+- [What you need](#what-you-need)
+- [Install it](#install-it)
+- [Set up backups](#set-up-backups)
+- [Update it](#update-it)
+- [Everyday commands](#everyday-commands)
+- [If something goes wrong](#if-something-goes-wrong)
+- [More guides](#more-guides)
+- [License](#license)
 
-## Layout
+## What you need
 
-| Path | What |
+- **A computer that runs Docker** and can stay switched on. CoActOS runs in Docker containers,
+  so it works on a Mac, a Windows or a Linux computer, at home, in an office or in a data
+  center. Plan for at least 2 GB of free memory and 20 GB of free disk space.
+- **A name for it on the internet**, such as `coactos.example.com`. You need to be able to
+  change the DNS records of the domain.
+- **A way in from the internet.** People's phones have to reach your computer over HTTPS.
+  Setting that up is your part, and [step 2](#2-let-people-reach-it) explains it.
+- **The CoActOS app on your phone.** The Android app is in open testing:
+  [join the test on Google Play](https://play.google.com/apps/testing/org.coactos.sovereign),
+  which then leads you to the download. The iPhone app is not in the App Store yet. Until it is, you can
+  [build it yourself](device-shell/README.md) on a Mac with Xcode.
+
+> **Choose the name carefully.** It can't be changed once the organization is set up, because
+> it is part of everything the organization signs.
+
+## Install it
+
+In every example, replace `coactos.example.com` with your own name. Run the commands in a
+terminal on the computer that will run CoActOS.
+
+### 1. Install Docker and Git
+
+**On a Mac:** install [Docker Desktop](https://docs.docker.com/desktop/setup/install/mac-install/)
+and open it. In its settings, turn on starting Docker Desktop when you sign in. For Git, run
+`xcode-select --install`. In the Mac's energy settings, keep it from going to sleep: nobody can
+reach CoActOS while it sleeps.
+
+**On Windows:** install
+[Docker Desktop](https://docs.docker.com/desktop/setup/install/windows-install/) and open it. In
+its settings, turn on starting Docker Desktop when you sign in. Then install
+[Git for Windows](https://git-scm.com/downloads/win). It comes with a terminal called **Git
+Bash**: run every command in this guide there. In the Windows power settings, keep the computer
+from going to sleep.
+
+**On Linux:** install [Docker Engine](https://docs.docker.com/engine/install/) with the Compose
+plugin, and Git. To use Docker without `sudo`, run `sudo usermod -aG docker "$USER"`, then sign
+out and back in.
+
+Check that both of these print a version number:
+
+```bash
+docker compose version
+git --version
+```
+
+### 2. Let people reach it
+
+This part depends on your network, so CoActOS can't do it for you. There are three things to set up.
+
+**The name.** Where you manage your domain's DNS, add an **A record** for the name, with the
+public IP address of your network. At home or in an office, that is the address of your router,
+not the one your computer has inside the network. Many home connections get a new address from
+time to time. If yours does, use a dynamic DNS service or ask your internet provider for a fixed
+address.
+
+**The way to your computer.** HTTPS uses port 443, and port 80 is needed to get a certificate.
+Both have to reach your computer:
+
+- **Router:** if the computer is behind one, forward ports 80 and 443 to it.
+- **Firewall:** allow incoming connections on ports 80 and 443, on the computer and anywhere
+  else your network has a firewall. Some hosting companies have a separate one in their control
+  panel.
+
+**The web server.** Something on your computer has to answer on those ports and handle HTTPS.
+Choose one:
+
+| | Choose it when |
 |---|---|
-| `vta-core/` | App-neutral VTA layer for devices: identity, context keys, credentials (memberships, signatures, relationships), device trust DB |
-| `client-core/` | CoActOS on the device: instance protocol, `coactos://` links, API client, sign-in, encrypted chat |
-| `app-core/` | CoActOS app data layer for devices: the PersonalSpace SQLite app DB + the asset registry |
-| `device-shell/` | The device app: Capacitor 8 + embedded Node agent (the published P2P Trust Stack) + the UI web export |
-| `server/` | The instance server (Fastify; **SQLite** app DB; SQLite instance trust DB) |
-| `mobile/` | The UI source for iOS, Android and web (Expo) — built to a web export for the device shell and the browser |
-| `deploy/` | Docker Compose stack, backups and the operator guide ([deploy/README.md](deploy/README.md); [fresh-machine quickstart](deploy/QUICKSTART.md)) |
-| `docs/` | [Plan](docs/plan.md), [decisions](docs/decisions.md), [utility-server integration](docs/utility-server-integration.md), [security review](docs/security-review.md), [releasing & updates](docs/releases-and-updates.md) |
+| **The included web server** (Caddy). It gets a certificate and renews it by itself. | Nothing else on this computer uses ports 80 and 443. This is the simplest way, and the steps below use it. |
+| **Your own web server or tunnel**, such as nginx, Caddy, Apache or Cloudflare Tunnel. | You already run one, or you can't open ports. Set it up as in [Using your own web server](deploy/README.md#using-your-own-web-server). |
+| **The included web server with a Cloudflare certificate.** | The name is behind Cloudflare's proxy (the orange cloud). Follow [the Cloudflare instructions](deploy/certs/README.md). |
 
-The P2P Trust Stack is consumed as the published **[`@p2p-trust-stack/core`](https://www.npmjs.com/package/@p2p-trust-stack/core)** / **`app-api`** (0.2.0), not a vendored copy.
-
-## Prerequisites
-
-- **Node.js 24 LTS** (the server needs ≥ 22.6 for type stripping; the app's
-  React Native toolchain wants 20.19+, 22.13+ or 24.3+).
-- **Docker** (for the production Compose stack).
-- For the phone app: **Xcode** with an iOS Simulator (macOS) and/or **Android
-  Studio** with an emulator, plus the **Expo Go** app on the simulator or a phone.
-- Optional, for the AI assistant: [Ollama](https://ollama.com) with a model
-  (for example `ollama pull qwen2.5:7b`), or an Anthropic/OpenAI API key.
-
-Install once:
+### 3. Get CoActOS
 
 ```bash
-npm install
+git clone https://github.com/coactos/CoActOS-Sovereign.git
+cd CoActOS-Sovereign/deploy
 ```
 
-## Run it locally (development)
+Every command from here on runs in this `deploy` folder.
 
-Three pieces: the instance server (which also serves the web app and owns its
-SQLite app DB), the device app (the Capacitor shell in `device-shell/`), and,
-optionally, a local AI model. Run each in its own terminal from the repository
-root. No external database is needed — the server uses SQLite.
-
-### 1. The web app (build it for the instance to serve)
+### 4. Enter your name
 
 ```bash
-cd mobile && CI=1 EXPO_OFFLINE=1 EXPO_NO_TELEMETRY=1 npx expo export --platform web && cd ..
+cp .env.example .env
+nano .env
 ```
 
-Repeat after changing app code, then restart the server (it registers the
-built files when it starts).
-
-### 2. The instance server
-
-First time only, create the generated secrets (setup code, session and key secrets):
+Change the first setting to your name, without `https://`:
 
 ```bash
-COACTOS_SECRETS_DIR=$PWD/.dev/secrets npm run init-secrets -w @coactos/server
+COACTOS_DOMAIN=coactos.example.com
 ```
 
-Start it (every time):
+Save with Ctrl+O and Enter, and leave with Ctrl+X. If you use the included web server, the other
+settings can stay as they are. Passwords and keys are made for you the first time it starts.
+
+### 5. Start it
 
 ```bash
-COACTOS_DOMAIN=localhost COACTOS_PUBLIC_URL=http://localhost:3001 HOST=127.0.0.1 PORT=3001 COACTOS_DATA_DIR=$PWD/.dev/data COACTOS_SECRETS_DIR=$PWD/.dev/secrets COACTOS_WEB_DIR=$PWD/mobile/dist npm start -w @coactos/server
+docker compose up -d --build
 ```
 
-On first start it prints a **setup code**. Open <http://localhost:3001/setup>,
-enter the code and the organization's name, and scan the QR code with the
-phone app (next step). The person who scans becomes the founding admin. After
-that, <http://localhost:3001> is the web app: sign in by scanning its code with
-the phone.
-
-`.dev/` holds the instance trust DB and the secrets; it is ignored by git.
-
-### 3. The device app (the Capacitor shell)
-
-The device app is `device-shell/` — the CoActOS UI (a web export of `mobile/`)
-in a WebView with the embedded agent. Build and install it as in
-[Part 2 of the runbook](docs/end-to-end-runbook.md) (`npm run build:web` then
-`npm run android:build`). For UI work alone, `cd mobile && npm run start` runs
-the Expo dev server (the browser target works without the shell).
-
-- The iOS Simulator reaches the instance at `http://localhost:3001` directly.
-- For the Android emulator, forward the port first: `adb reverse tcp:3001 tcp:3001`.
-- On a real device, the instance must be reachable from it: run it with
-  `COACTOS_PUBLIC_URL=http://<your computer's LAN address>:3001` and `HOST=0.0.0.0`.
-
-### 4. Optional: a local AI model
-
-Start Ollama (the macOS app, or `ollama serve`) and pull a model once:
+The first time takes several minutes, because your computer builds CoActOS from the source code.
+Then look at how it is doing:
 
 ```bash
-ollama pull qwen2.5:7b
+docker compose ps
 ```
 
-In the app, as an organization admin: **AI assistant → Add a provider →
-Local / compatible server**, address `http://localhost:11434/v1`, model
-`qwen2.5:7b`, then **Test**.
+After about half a minute, `app` should say **healthy** and `caddy` should say **Up**. With your
+own web server, only `app` is listed.
 
-## Stop everything cleanly
+Now check it from outside your network. On your phone, turn off Wi-Fi and open
+`https://coactos.example.com/healthz`. It should show a short line of text, without a security
+warning. If it doesn't, see [If something goes wrong](#if-something-goes-wrong).
 
-Stop in the reverse order.
+### 6. Set up your organization
 
-| What | How to stop | What is kept |
-|---|---|---|
-| Metro (phone app) | `Ctrl+C` in its terminal | Nothing to keep; the app on the simulator keeps its identity and wallet |
-| Simulator / emulator | Quit Simulator (or `xcrun simctl shutdown all`); close the emulator | The app's data on the simulator |
-| Instance server | `Ctrl+C` in its terminal. It closes the app DB and trust DB cleanly | Everything in `.dev/` |
-| Ollama | Quit the Ollama app (or stop `ollama serve` with `Ctrl+C`); `ollama stop qwen2.5:7b` only unloads the model | Downloaded models |
+1. Show your one-time setup code:
 
-If a server or Metro was started in the background, stop it by port (it
-receives SIGTERM and shuts down the same way as `Ctrl+C`):
+   ```bash
+   docker compose logs app | grep "Setup code"
+   ```
+
+2. On your **phone**, open the CoActOS app and create your identity. Write down the 24 words it
+   shows you. They are the only way to get your identity back if you lose the phone.
+3. On a **computer**, open `https://coactos.example.com/setup`. Enter the setup code and your
+   organization's name. A QR code appears. It works for 15 minutes.
+4. On your **phone**, open **Settings → Scan a code** and scan it. Enter the name you want to
+   use, and choose **Set up and become admin**.
+
+You are now the organization's first admin. The setup code works only once.
+
+To use CoActOS on a computer, open `https://coactos.example.com` there and scan the code it
+shows with your phone. To bring people in, choose **Make an invitation** on your
+organization's page.
+
+## Set up backups
+
+Do this before people start using it. If the computer breaks and there is no backup, everything
+the organization has is gone.
 
 ```bash
-lsof -ti tcp:3001 | xargs kill      # instance server
+./offsite-setup.sh              # on a Mac or Windows
+sudo ./offsite-setup.sh         # on Linux
 ```
+
+It asks where the backups should go, makes the first one, and then makes an encrypted backup
+every night. [The backup guide](deploy/BACKUPS.md) helps you choose a place, and explains how
+to get a backup back.
+
+Keep the private key it gives you in a password manager. Without it, nobody can open the
+backups.
+
+## Update it
+
+In the `deploy` folder:
 
 ```bash
-lsof -ti tcp:8081 | xargs kill      # Metro
+./backup.sh
+git pull
+docker compose up -d --build
 ```
 
-To start over from nothing (deletes the development organization, its data
-and secrets; people's identities on simulators are not affected):
+CoActOS is away for a minute or so while it restarts. Your data stays where it is.
 
-```bash
-rm -rf .dev        # the development instance: app DB, trust DB and secrets
-```
+`backup.sh` saves a copy in `deploy/backups/`. That copy is **not encrypted** and contains the
+organization's keys, so delete old ones once you know the update works.
 
-## Tests
+## Everyday commands
 
-```bash
-npm test -w @coactos/server                 # the server suite runs on SQLite; no Docker needed
-npm test                                   # app-core + vta-core + portability gate + client-core + server
-```
+Run these in the `deploy` folder.
 
-Tests use their own temporary SQLite databases and never touch `.dev/`.
-
-The AI assistant also has an opt-in test against real models:
-
-```bash
-COACTOS_LIVE_OLLAMA=http://127.0.0.1:11434/v1 COACTOS_LIVE_OLLAMA_MODEL=qwen2.5:7b node --no-warnings --loader ../test-loader.mjs --test test/ai-live.test.ts
-```
-
-Run it from `server/`. Use `COACTOS_LIVE_ANTHROPIC_KEY=sk-ant-…` for Claude.
-
-## Production (Docker Compose)
-
-The instance deploys as one **Docker Compose stack** — three containers and no
-database service:
-
-| Service | Purpose |
+| To | Run |
 |---|---|
-| `init` | one-shot: creates any missing generated secrets, then exits |
-| `app` | the instance server — setup, API, web app, encrypted-chat relay; app data and the **self-hosted trust DB** are both SQLite in the `appdata` volume |
-| `caddy` | HTTPS on 80/443 using a Cloudflare Origin Certificate in `deploy/certs` (the only service with open ports) |
+| See whether it is running | `docker compose ps` |
+| Read its messages | `docker compose logs app` |
+| Stop it | `docker compose stop` |
+| Start it again | `docker compose start` |
+| Apply a change in `.env` | `docker compose up -d` |
 
-One organization per instance. People identities and keys stay on their phones;
-the instance hosts the organization's shared work and **self-hosts the P2P Trust
-Stack in-process** (it issues and holds the VTCs, VMCs and VICs in its own SQLite
-trust DB), so no separate database or utility server is required to stand it up.
+It starts by itself whenever Docker starts.
 
-### Deploy from scratch (e.g. `truststackers.coactos.com`)
+> **`docker compose down -v` deletes everything**, including the organization's identity and
+> keys. Use it only if you want to start over from nothing.
 
-0. **Server + DNS.** A Linux host with Docker Compose v2, and an `A` record for
-   `truststackers.coactos.com` pointing at its public IP. Ports 80 and 443 (and
-   UDP 443) must be open — HTTPS is mandatory (the web app needs `crypto.subtle`
-   and the phone verifies the certificate).
+## If something goes wrong
 
-1. **Get the code** and enter the deploy directory:
+**Nobody can reach it, or the browser says the site isn't secure.** Without a way in from the
+internet, the included web server can't get a certificate either. Check these in order:
 
-   ```bash
-   git clone https://github.com/ebjune/CoActOS-Sovereign.git
-   cd CoActOS-Sovereign/deploy
-   ```
+- The name points at your network's public address. `nslookup coactos.example.com` shows
+  where it points.
+- Your router forwards ports 80 and 443 to this computer, and no firewall blocks them.
+- This computer is awake, and Docker is running.
+- Cloudflare's proxy (the orange cloud) is off for this name, unless you use a
+  [Cloudflare certificate](deploy/certs/README.md).
+- Your internet provider lets you receive connections. Some block these ports or share one
+  address between customers. A tunnel gets around both.
 
-2. **Configure** the one required setting:
+`docker compose logs caddy` shows why there is no certificate. After fixing the cause, run
+`docker compose restart caddy`.
 
-   ```bash
-   cp .env.example .env
-   # edit .env:
-   COACTOS_DOMAIN=truststackers.coactos.com
-   # recommended for production: pin the image you deploy
-   # COACTOS_VERSION=1.0.0
-   ```
+**It works from outside, but not from the same network.** Some routers can't send you back to
+your own address. Look for "NAT loopback" or "hairpin NAT" in the router's settings, or make the
+name point at the computer's local address inside your network.
 
-   Everything else (the session secret, the community-key secret and the
-   one-time setup code) is generated into the `secrets` volume on first start —
-   operators never handle them.
+**You opened it by its IP address.** That doesn't work. Use the name.
 
-3. **Build and start** (the first build is slow — it installs dependencies and
-   exports the web UI into the image; allow a few minutes and ~2 GB RAM):
+**`docker compose ps` doesn't list `caddy`, and you don't use your own web server.** The line `COMPOSE_PROFILES=standalone` is missing
+from `.env`. Add it, and run `docker compose up -d`.
 
-   ```bash
-   docker compose up -d --build
-   docker compose ps                  # wait for app -> healthy, caddy -> running
-   ```
+**Port 80 or 443 is already in use.** Another web server is running on this computer. Let
+it [serve CoActOS too](deploy/README.md#using-your-own-web-server), or stop it.
 
-4. **Verify before claiming** (these do not consume the setup code):
+**`app` doesn't become healthy.** Look for the reason in `docker compose logs app`.
 
-   ```bash
-   dig +short truststackers.coactos.com                 # must print the server's public IP
-   curl -sSI https://truststackers.coactos.com/healthz  # expect HTTP/... 200
-   docker compose logs app | grep "Setup code"          # your one-time setup code
-   ```
+**The setup page says the organization is already set up.** Someone has used the setup code. If
+that wasn't you, and nothing in it is worth keeping, run `docker compose down -v` and
+start again from step 5.
 
-   A freshly created DNS record can appear missing just from resolver caching;
-   [deploy/QUICKSTART.md](deploy/QUICKSTART.md) §5 explains how to rule that out.
+## More guides
 
-5. **Claim the instance — this creates the admin VTA.** Open
-   `https://truststackers.coactos.com/setup`, enter the setup code and the
-   organization name ("Trust Stackers"), and a QR appears. On the phone, open
-   CoActOS, create your identity (write down the 24-word recovery phrase), scan
-   the QR, and choose *Set up and become admin*. That phone's VTA is now the
-   organization's founding admin. The setup code works once and is then deleted.
+- [Running CoActOS](deploy/README.md): what runs, your own web server, restoring, the AI assistant and
+  security
+- [Backups](deploy/BACKUPS.md)
+- [Using a Cloudflare certificate](deploy/certs/README.md)
+- [Developing CoActOS](DEVELOPMENT.md): the source code, running it locally, and tests
 
-6. **Verify a Space (VTC) end-to-end.** Sign in on the web (scan the sign-in QR),
-   create a Space (a team) and **Make it formal**. Formalizing funds the
-   community's VTC on the instance's trust DB and gives every member a verifiable
-   VMC — proving the sovereign trust path works end-to-end.
+## License
 
-### Day-to-day
+CoActOS Sovereign is available under the [AGPL 3.0](LICENSE), or under a
+[commercial license](COMMERCIAL-LICENSE.md). You are welcome to read, check and host the code.
+It has one maintainer and doesn't accept code contributions, as
+[CONTRIBUTING.md](CONTRIBUTING.md) explains.
 
-| To… | Run (in `deploy/`) | Data |
-|---|---|---|
-| Start, or apply an upgrade | `docker compose up -d` | kept |
-| Stop, keeping the containers | `docker compose stop` | kept |
-| Start again after `stop` | `docker compose start` | kept |
-| Stop and remove the containers | `docker compose down` | kept (in volumes) |
-| Back up | `./backup.sh` | → `./backups/<UTC timestamp>/` |
-
-`docker compose down -v` **deletes all data and the organization's secrets** —
-only to wipe an instance on purpose, after a backup. Back up daily
-(`0 3 * * * cd /opt/coactos/deploy && ./backup.sh`), keep it encrypted and
-off-site, and restore with `./restore.sh ./backups/<stamp>`. Updates:
-`./backup.sh && docker compose pull && docker compose up -d`.
-
-### The trust hub (optional, later)
-
-By default the instance runs standalone. When you want cross-app interop,
-namespaces, VTA recovery or TSP relaying, run the org's own **utility server**
-co-located on the same host — **one hub per instance**, per the sovereign
-topology decision — and point the instance at it:
-
-```bash
-# .env
-COACTOS_TRUST_HUB_URL=http://host.docker.internal:8787
-COACTOS_TRUST_HUB_VTN=truststackers.coactos.com
-```
-
-See [deploy/utility-hub/README.md](deploy/utility-hub/README.md) and
-[deploy/README.md](deploy/README.md) for the full operator reference (backups,
-the AI assistant, security).
-
-
-## Troubleshooting
-
-- **The web app shows old screens after an export:** restart the instance server.
-- **The phone app shows old code:** Metro started in CI mode (`CI=1`) does not
-  reload on changes; stop and start Metro, then reopen the app.
-- **"Unable to resolve module" in the app after adding a file:** restart Metro.
-- **`EBADENGINE` warnings on `npm install`:** you are on an odd-numbered Node
-  release; use Node 24 LTS.
-
-## License & contributing
-
-CoActOS-Sovereign is **source-available** under `AGPL-3.0-only OR
-LicenseRef-CoActOS-Commercial`. It is a single-maintainer project: the source is
-published so it can be read, audited and self-hosted, but **external code
-contributions are not accepted** — see [CONTRIBUTING.md](CONTRIBUTING.md).
+Identities and membership credentials use parts of the open source
+[P2P Trust Stack](https://www.npmjs.com/package/@p2p-trust-stack/core).

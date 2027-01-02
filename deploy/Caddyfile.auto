@@ -1,0 +1,9 @@
+# HTTPS with a certificate that Caddy gets and renews by itself (Let's Encrypt or ZeroSSL).
+# Chosen with COACTOS_CADDYFILE=./Caddyfile.auto in .env. It needs a public DNS name that
+# points straight at this server, and ports 80 and 443 reachable from the internet.
+#
+# Behind Cloudflare's proxy, use ./Caddyfile with a Cloudflare Origin Certificate instead.
+{$COACTOS_DOMAIN} {
+	encode zstd gzip
+	reverse_proxy app:3000
+}

@@ -120,7 +120,8 @@ Google may warn that the app is not verified. It is your own, so you can go on. 
 ### A folder on this computer
 
 An external disk that stays connected, or a network drive that is always there. Make a folder for the backups on it.
-The setup asks for its full path. On a Mac you can drag the folder into the Terminal window instead of typing it.
+The setup asks for its full path. On a Mac you can drag the folder into the Terminal window instead of typing it. On
+Windows, write `D:\Backups` as `/d/Backups`.
 
 - If the disk is not connected at night, that backup fails, and nothing is written elsewhere instead.
 - The setup warns you when the folder is on the same disk as the server itself. Such a backup helps when someone
@@ -137,8 +138,11 @@ The setup asks for its full path. On a Mac you can drag the folder into the Term
 On the computer your server runs on, in the folder `deploy` of CoActOS:
 
 ```bash
-./offsite-setup.sh
+./offsite-setup.sh              # on a Mac, or in Git Bash on Windows
+sudo ./offsite-setup.sh         # on Linux, which lets only an administrator add the nightly run
 ```
+
+On Linux, put `sudo` in front of the other `offsite` commands in this guide too.
 
 It asks which place you want and what that place needs. When you paste a secret, nothing appears on the screen.
 
@@ -183,7 +187,7 @@ changes nothing. Do it once in a while, and delete the key file again afterwards
 
 ## When you need a backup
 
-1. If the computer is lost, set up a new one with [QUICKSTART.md](QUICKSTART.md), with the same address
+1. If the computer is lost, set up a new one with [the README](../README.md#install-it), with the same address
    (`COACTOS_DOMAIN`), up to and including **Start**. Don't claim it.
 2. Run `./offsite-setup.sh` with the same place. For the key, paste the public one. It is in the private key's file,
    behind "public key". The setup then also makes a backup of the still empty server, so in the next step don't use
@@ -209,7 +213,7 @@ doesn't lose them. Each person has their own recovery words.
 The app says so after two days. Look at what went wrong:
 
 - on Linux: `journalctl -u coactos-offsite-backup`
-- on a Mac: `~/.config/coactos/offsite.log`
+- on a Mac or Windows: `~/.config/coactos/offsite.log`
 
 The usual reasons: Docker was not running, the computer was off, a disk was not connected, the space is full, or a
 password change ended the sign-in. For the last one, run `./offsite-setup.sh` again.

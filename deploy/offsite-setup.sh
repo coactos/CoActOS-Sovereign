@@ -201,6 +201,13 @@ PLIST
     done ;;
   esac
   echo "It runs every night at 3:15, or when this Mac wakes up after that. Docker has to be running. The log is $log"
+elif command -v cygpath >/dev/null 2>&1; then
+  # Windows, in Git Bash. The task runs a file, because its own command line may not be long.
+  night="$(dirname "$OFFSITE_CONF")/offsite-backup.cmd"
+  printf '@echo off\r\n"%s" -lc "OFFSITE_CONF='"'%s' '%s' >> '%s'"' 2>&1"\r\n' \
+    "$(cygpath -w "$(command -v bash)")" "$OFFSITE_CONF" "$here/offsite-backup.sh" "$log" > "$night"
+  schtasks /Create /F /SC DAILY /ST 03:15 /TN 'CoActOS backup' /TR "\"$(cygpath -w "$night")\"" >/dev/null
+  echo "It runs every night at 3:15, while you are signed in to Windows. Docker has to be running. The log is $log"
 elif [ -d /run/systemd/system ]; then
   cat > /etc/systemd/system/coactos-offsite-backup.service <<UNIT
 [Unit]
