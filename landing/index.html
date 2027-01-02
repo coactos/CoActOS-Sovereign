@@ -50,7 +50,11 @@ nav .btn:hover{background:var(--deep);text-decoration:none}
 .hero .in{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,.9fr);gap:clamp(32px,6vw,80px);align-items:center}
 .hero p.lead{font-size:1.22rem;margin-top:20px;max-width:34rem}
 .acts{display:flex;flex-wrap:wrap;gap:14px;margin-top:30px}
-.hero .note{margin-top:18px;font-size:1rem;max-width:32rem;color:#e6e3ff}
+.hero .app{display:flex;align-items:center;gap:20px;margin-top:30px;max-width:34rem}
+.hero .app a{flex:none;display:block;width:172px;height:52px;overflow:hidden;border-radius:7px}
+.hero .app img{display:block;width:198px;height:auto;margin:-12px 0 0 -13px}
+.hero .app p{font-size:1rem;line-height:1.5}
+.hero .note{margin-top:24px;font-size:1rem;max-width:32rem;color:#e6e3ff}
 
 .phone{justify-self:center;width:100%;max-width:350px;background:#fff;color:var(--ink);border:9px solid var(--ink);border-radius:42px;padding:20px 16px;box-shadow:16px 16px 0 var(--deep);font-size:.94rem;line-height:1.45}
 .phone .top{font-weight:700;font-size:1.05rem;padding:0 4px 12px;border-bottom:1px solid var(--line);margin-bottom:14px}
@@ -151,6 +155,7 @@ footer nav{flex-wrap:wrap;gap:4px 24px}
   .plans dd b{font-size:1.6rem}
   header img{width:142px}
   footer nav{margin-left:0}
+  .hero .app{flex-direction:column;align-items:flex-start;gap:14px}
 }
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
 </style>
@@ -178,6 +183,10 @@ footer nav{flex-wrap:wrap;gap:4px 24px}
     <div class="acts">
       <a class="btn main" href="https://control.coactos.com/launch">Launch a hosted instance</a>
       <a class="btn ghost" href="https://github.com/coactos/CoActOS-Sovereign#readme">Host it yourself</a>
+    </div>
+    <div class="app">
+      <a href="https://play.google.com/store/apps/details?id=org.coactos.sovereign"><img src="google-play.png" alt="Get it on Google Play" width="646" height="250"></a>
+      <p>Everyone starts with the app. It sets up your identity, which you need to create or join an organization. Android is in open testing, and iPhone is coming.</p>
     </div>
     <p class="note">For choirs, co-ops, clubs, neighbourhood groups, nonprofits and teams that want everyone to have a real say.</p>
   </div>
